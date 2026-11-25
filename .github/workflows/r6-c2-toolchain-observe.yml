@@ -1,0 +1,355 @@
+name: R6 NEXT-22-A toolchain observation only
+
+# Standalone parentless branch: never merge this tree into the application branch.
+# Owner-authorized observation only. No installed tool is thereby approved for C2.
+"on":
+  push:
+    branches: [r6-next22a-toolchain-observation-v3-20261125]
+    paths: [.github/workflows/r6-c2-toolchain-observe.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: r6-next22a-observation-v3-20261125
+  cancel-in-progress: false
+
+jobs:
+  observe:
+    if: >-
+      github.repository == 'sssssssssh/ssh_stock' &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/r6-next22a-toolchain-observation-v3-20261125'
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            platform: linux
+            python: python3
+          - os: windows-2022
+            platform: windows
+            python: python
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    env:
+      R6_PLATFORM: ${{ matrix.platform }}
+      R6_RUNNER_LABEL: ${{ matrix.os }}
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - name: Initialize bounded failure evidence
+        id: init
+        shell: bash
+        run: |
+          ${{ matrix.python }} -I -B - <<'R6_PYTHON'
+          import json, os, pathlib, re
+          e = os.environ
+          assert e['GITHUB_REPOSITORY'] == 'sssssssssh/ssh_stock'
+          assert e['GITHUB_EVENT_NAME'] == 'push'
+          assert e['GITHUB_REF'] == 'refs/heads/r6-next22a-toolchain-observation-v3-20261125'
+          assert re.fullmatch('[1-9][0-9]*', e['GITHUB_RUN_ATTEMPT'])
+          assert re.fullmatch('[0-9a-f]{40}', e['GITHUB_SHA'])
+          assert re.fullmatch('[1-9][0-9]*', e['GITHUB_RUN_ID'])
+          base = pathlib.Path(e['RUNNER_TEMP']) / ('r6-next22a-' + e['GITHUB_RUN_ID'] + '-' + e['GITHUB_RUN_ATTEMPT'] + '-' + e['R6_PLATFORM'])
+          assert not base.exists() and not base.is_symlink()
+          base.mkdir(exist_ok=False)
+          receipt = dict(schema=1, status='INCOMPLETE', admission='NOT_ADMITTED_TO_RUN',
+              pin_review='PIN_REVIEW_REQUIRED', baseline_sha='45ff428d0e09b7adc5e7e1ed18a89ef35fa2f908',
+              probe_sha=e['GITHUB_SHA'], run_id=e['GITHUB_RUN_ID'], attempt=e['GITHUB_RUN_ATTEMPT'],
+              platform=e['R6_PLATFORM'], runner_label=e['R6_RUNNER_LABEL'],
+              image_os=e.get('ImageOS'), image_version=e.get('ImageVersion'),
+              commands=[], files=[], blockers=[], observations={})
+          (base / 'receipt.json').write_text(json.dumps(receipt, sort_keys=True), encoding='utf-8')
+          with open(e['GITHUB_ENV'], 'a', encoding='utf-8') as f:
+              f.write('R6_PROBE_ROOT=' + str(base) + '\n')
+          with open(e['GITHUB_OUTPUT'], 'a', encoding='utf-8') as f:
+              f.write('receipt=' + str(base / 'receipt.json') + '\n')
+          R6_PYTHON
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+          submodules: false
+          persist-credentials: false
+      - name: Observe installed tools without installing or building application sources
+        id: probe
+        shell: bash
+        run: |
+          ${{ matrix.python }} -I -B - <<'R6_PYTHON'
+          import hashlib, json, os, pathlib, re, shutil, subprocess, time
+          e = os.environ
+          base = pathlib.Path(e['R6_PROBE_ROOT'])
+          public = base / 'receipt.json'
+          r = json.loads(public.read_text(encoding='utf-8'))
+          started = time.monotonic()
+          hashed_bytes = 0
+          replacements = [(str(pathlib.Path.cwd()), '<CHECKOUT>'),
+                          (str(base), '<PROBE_TEMP>'), (e['RUNNER_TEMP'], '<RUNNER_TEMP>')]
+
+          def sanitize(value):
+              if isinstance(value, str):
+                  for old, new in replacements:
+                      value = value.replace(old, new)
+                  return value
+              if isinstance(value, list):
+                  return [sanitize(v) for v in value]
+              if isinstance(value, dict):
+                  return {k: sanitize(v) for k, v in value.items()}
+              return value
+
+          def save():
+              raw = (json.dumps(sanitize(r), sort_keys=True, ensure_ascii=True, allow_nan=False) + '\n').encode()
+              if len(raw) > 5 * 1024 * 1024:
+                  raise RuntimeError('EVIDENCE_LIMIT')
+              pending = base / 'receipt.pending'
+              pending.write_bytes(raw)
+              pending.replace(public)
+
+          def budget():
+              remaining = 360 - (time.monotonic() - started)
+              if remaining <= 0:
+                  raise RuntimeError('OBSERVATION_TIME_BUDGET')
+              return min(30, remaining)
+
+          def command(name, argv, required=True, raw_output=False):
+              if len(r['commands']) >= 80:
+                  raise RuntimeError('COMMAND_COUNT_LIMIT')
+              row = dict(name=name, argv=list(argv), exit_code=None, output='')
+              r['commands'].append(row)
+              save()
+              try:
+                  done = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                      stderr=subprocess.STDOUT, timeout=budget(), check=False, shell=False)
+                  row['exit_code'] = done.returncode
+                  raw = done.stdout
+              except subprocess.TimeoutExpired as ex:
+                  row['error'] = 'TIMEOUT'
+                  raw = ex.stdout or b''
+              except OSError as ex:
+                  row['error'] = type(ex).__name__
+                  raw = b''
+              row['output'] = '' if raw_output else raw[:65536].decode('utf-8', errors='replace')
+              if raw_output:
+                  row['output_bytes'] = len(raw)
+              if len(raw) > 65536:
+                  row['error'] = 'OUTPUT_LIMIT'
+              save()
+              if row['exit_code'] != 0 or row.get('error'):
+                  r['blockers'].append(name + ':' + str(row.get('error', row['exit_code'])))
+                  save()
+                  if required:
+                      raise RuntimeError('COMMAND_FAILED:' + name)
+              return raw if raw_output else row['output'].strip()
+
+          def binary(name):
+              found = shutil.which(name)
+              if not found:
+                  raise RuntimeError('MISSING_TOOL:' + name)
+              return str(pathlib.Path(found).resolve(strict=True))
+
+          def digest(name, path):
+              global hashed_bytes
+              budget()
+              p = pathlib.Path(path)
+              resolved = p.resolve(strict=True)
+              if not resolved.is_file() or len(r['files']) >= 64:
+                  raise RuntimeError('FILE_IDENTITY_OR_COUNT:' + name)
+              before = resolved.stat()
+              if before.st_size > 128 * 1024 * 1024:
+                  raise RuntimeError('FILE_SIZE_LIMIT:' + name)
+              hashed_bytes += before.st_size
+              if hashed_bytes > 512 * 1024 * 1024:
+                  raise RuntimeError('HASH_READ_LIMIT')
+              h = hashlib.sha256()
+              with resolved.open('rb') as f:
+                  for block in iter(lambda: f.read(1024 * 1024), b''):
+                      budget()
+                      h.update(block)
+              after = resolved.stat()
+              if (before.st_size, before.st_mtime_ns, before.st_ino) != (after.st_size, after.st_mtime_ns, after.st_ino):
+                  raise RuntimeError('FILE_CHANGED:' + name)
+              row = dict(name=name, path=str(p), resolved=str(resolved),
+                  size=after.st_size, sha256=h.hexdigest())
+              r['files'].append(row)
+              save()
+              return row
+
+          try:
+              if not r['image_os'] or not r['image_version']:
+                  raise RuntimeError('RUNNER_IMAGE_ID_MISSING')
+              git = binary('git')
+              head = command('checkout_sha', [git, 'rev-parse', 'HEAD'])
+              if head != r['probe_sha']:
+                  raise RuntimeError('SOURCE_SHA_MISMATCH')
+              tree = command('checkout_tree', [git, 'ls-tree', '-r', '--name-only', 'HEAD'])
+              expected = '.github/workflows/r6-c2-toolchain-observe.yml'
+              if tree != expected:
+                  raise RuntimeError('ROOT_TREE_NOT_PROBE_ONLY')
+              commit = command('root_commit', [git, 'cat-file', '-p', 'HEAD'])
+              if any(line.startswith('parent ') for line in commit.split('\n\n', 1)[0].splitlines()):
+                  raise RuntimeError('COMMIT_HAS_PARENT')
+              # Hash Git's raw blob bytes; checkout bytes may have platform CRLF conversion.
+              blob_spec = 'HEAD:' + expected
+              blob_size = command('probe_workflow_blob_size', [git, 'cat-file', '-s', blob_spec])
+              if not re.fullmatch('[0-9]+', blob_size) or not 0 < int(blob_size) <= 65536:
+                  raise RuntimeError('WORKFLOW_BLOB_SIZE_LIMIT')
+              blob = command('probe_workflow_git_blob', [git, 'cat-file', 'blob', blob_spec], raw_output=True)
+              if len(blob) != int(blob_size):
+                  raise RuntimeError('WORKFLOW_BLOB_SIZE_MISMATCH')
+              r['observations']['probe_workflow_git_blob_sha256'] = hashlib.sha256(blob).hexdigest()
+              save()
+              digest('probe_workflow_checkout_file', expected)
+              r['observations']['physical_resources'] = 'NOT_ATTESTED_OR_RESERVED'
+              if r['platform'] == 'linux':
+                  gcc, ssl, pkg, dpkg = (binary(n) for n in ('gcc-13', 'openssl', 'pkg-config', 'dpkg-query'))
+                  command('gcc_version', [gcc, '--version'])
+                  command('gcc_exact', [gcc, '-dumpfullversion', '-dumpversion'])
+                  command('gcc_target', [gcc, '-dumpmachine'])
+                  command('openssl_version', [ssl, 'version', '-a'])
+                  command('openssl_providers', [ssl, 'list', '-providers', '-verbose'])
+                  command('pkg_config_version', [pkg, '--version'])
+                  command('openssl_pkg_version', [pkg, '--modversion', 'openssl'])
+                  command('openssl_flags', [pkg, '--cflags', '--libs', 'openssl'])
+                  libdir = pathlib.Path(command('openssl_libdir', [pkg, '--variable=libdir', 'openssl']))
+                  incdir = pathlib.Path(command('openssl_includedir', [pkg, '--variable=includedir', 'openssl']))
+                  modules = pathlib.Path(command('openssl_modulesdir', [ssl, 'info', '-modulesdir']))
+                  for p in (libdir, incdir, modules):
+                      if not p.is_absolute() or not p.resolve().is_relative_to('/usr'):
+                          raise RuntimeError('UNEXPECTED_TOOLCHAIN_PATH')
+                  command('package_versions', [dpkg, '-W', '-f=${binary:Package}\t${Version}\t${Architecture}\t${Status}\n',
+                      'gcc-13', 'binutils', 'libc6', 'libc6-dev', 'libssl-dev', 'libssl3t64', 'openssl', 'pkgconf'])
+                  entries = [('gcc', gcc), ('openssl', ssl), ('pkg_config', pkg), ('linker', binary('ld')),
+                      ('evp_header', incdir / 'openssl/evp.h'), ('openssl_version_header', incdir / 'openssl/opensslv.h'),
+                      ('libcrypto', libdir / 'libcrypto.so'), ('libssl', libdir / 'libssl.so'),
+                      ('libc', pathlib.Path('/usr/lib/x86_64-linux-gnu/libc.so.6'))]
+                  cc1 = command('gcc_cc1_path', [gcc, '-print-prog-name=cc1'])
+                  if not pathlib.Path(cc1).is_absolute():
+                      raise RuntimeError('CC1_PATH_UNKNOWN')
+                  entries.append(('gcc_cc1', cc1))
+                  provider_files = sorted(modules.glob('*.so'))
+                  if len(provider_files) > 8:
+                      raise RuntimeError('PROVIDER_COUNT_LIMIT')
+                  entries += [('provider_' + p.name, p) for p in provider_files]
+                  r['observations']['provider_limit'] = 'Default provider may be built into libcrypto; listed module files are not proof of loaded identity.'
+                  for name, path in entries:
+                      row = digest(name, path)
+                      row['package_owner'] = command('owner_' + name, [dpkg, '-S', str(path)], required=False)
+                      save()
+                  command('linker_version', [binary('ld'), '--version'])
+                  r['observations']['provenance_limit'] = 'Installed dpkg metadata and file hashes only; package repository signatures were not independently reverified.'
+              elif r['platform'] == 'windows':
+                  pf = e.get('ProgramFiles(x86)')
+                  if not pf:
+                      raise RuntimeError('PROGRAM_FILES_LOCATION_UNKNOWN')
+                  vswhere = pathlib.Path(pf) / 'Microsoft Visual Studio/Installer/vswhere.exe'
+                  digest('vswhere', vswhere)
+                  instances = json.loads(command('vswhere', [str(vswhere), '-all', '-products', '*',
+                      '-requires', 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64', '-format', 'json', '-utf8']))
+                  instances = [v for v in instances if str(v.get('installationVersion', '')).startswith('17.')]
+                  if len(instances) != 1:
+                      raise RuntimeError('VS2022_INSTANCE_AMBIGUOUS')
+                  vs = instances[0]
+                  vsroot = pathlib.Path(vs['installationPath'])
+                  devcmd = vsroot / 'Common7/Tools/VsDevCmd.bat'
+                  digest('vsdevcmd', devcmd)
+                  r['observations']['visual_studio'] = {k: vs.get(k) for k in
+                      ('instanceId', 'installationVersion', 'productId', 'channelId', 'isComplete', 'isLaunchable')}
+                  source = base / 'version_probe.c'
+                  source.write_text('int r6_version_probe(void) { return 0; }\n', encoding='ascii')
+                  batch = base / 'version_probe.cmd'
+                  batch.write_text('@echo off\ncall "' + str(devcmd) + '" -no_logo -arch=x64 -host_arch=x64\n'
+                      'if errorlevel 1 exit /b 91\n'
+                      'echo R6_VCTOOLS=%VCToolsInstallDir%\necho R6_VCTOOLSVERSION=%VCToolsVersion%\n'
+                      'echo R6_SDK=%WindowsSdkDir%\necho R6_SDKVERSION=%WindowsSDKVersion%\n'
+                      'cl /Bv /Zs /TC "' + str(source) + '"\nexit /b %ERRORLEVEL%\n', encoding='ascii')
+                  output = command('msvc_syntax_version_probe', ['cmd.exe', '/d', '/c', str(batch)])
+                  fields = {}
+                  for line in output.splitlines():
+                      if line.startswith('R6_') and '=' in line:
+                          key, value = line.split('=', 1)
+                          if key in fields:
+                              raise RuntimeError('DUPLICATE_TOOLCHAIN_FIELD')
+                          fields[key] = value.strip()
+                  if set(fields) != {'R6_VCTOOLS', 'R6_VCTOOLSVERSION', 'R6_SDK', 'R6_SDKVERSION'}:
+                      raise RuntimeError('MISSING_TOOLCHAIN_FIELD')
+                  toolset = pathlib.Path(fields['R6_VCTOOLS'])
+                  sdk = pathlib.Path(fields['R6_SDK'])
+                  sdkver = fields['R6_SDKVERSION'].rstrip('\\/')
+                  if not toolset.resolve().is_relative_to(vsroot.resolve()) or not re.fullmatch(r'10\.0\.\d+\.\d+', sdkver):
+                      raise RuntimeError('TOOLCHAIN_PATH_OR_SDK_INVALID')
+                  r['observations']['toolset_fields'] = fields
+                  compilers = re.findall(r'Compiler Version ([0-9.]+) for x64', output)
+                  if len(set(compilers)) != 1:
+                      raise RuntimeError('CL_EXACT_VERSION_UNAVAILABLE')
+                  r['observations']['cl_exact'] = compilers[0]
+                  signing = base / 'file_identity.ps1'
+                  signing.write_text('param([string]$Path)\n$ErrorActionPreference="Stop"\n'
+                      '$s=Get-AuthenticodeSignature -LiteralPath $Path\n$v=(Get-Item -LiteralPath $Path).VersionInfo\n'
+                      '[pscustomobject]@{status=[string]$s.Status;signer=$s.SignerCertificate.Subject;'
+                      'thumbprint=$s.SignerCertificate.Thumbprint;file_version=$v.FileVersion;'
+                      'product_version=$v.ProductVersion}|ConvertTo-Json -Compress\n', encoding='utf-8')
+                  bindir = toolset / 'bin/Hostx64/x64'
+                  bcrypt_headers = [sdk / 'Include' / sdkver / part / 'bcrypt.h'
+                      for part in ('shared', 'um')]
+                  bcrypt_headers = [p for p in bcrypt_headers if p.is_file()]
+                  if len(bcrypt_headers) != 1:
+                      raise RuntimeError('BCRYPT_HEADER_IDENTITY_AMBIGUOUS')
+                  entries = [('cl', bindir / 'cl.exe'), ('link', bindir / 'link.exe'),
+                      ('c1', bindir / 'c1.dll'), ('c2', bindir / 'c2.dll'),
+                      ('msvc_stdint', toolset / 'include/stdint.h'),
+                      ('msvc_vcruntime', toolset / 'include/vcruntime.h'),
+                      ('msvc_libcmt', toolset / 'lib/x64/libcmt.lib'),
+                      ('windows_header', sdk / 'Include' / sdkver / 'um/Windows.h'),
+                      ('bcrypt_header', bcrypt_headers[0]),
+                      ('winsvc_header', sdk / 'Include' / sdkver / 'um/winsvc.h'),
+                      ('sdk_version_header', sdk / 'Include' / sdkver / 'shared/sdkddkver.h'),
+                      ('bcrypt_import', sdk / 'Lib' / sdkver / 'um/x64/bcrypt.lib'),
+                      ('advapi32_import', sdk / 'Lib' / sdkver / 'um/x64/advapi32.lib'),
+                      ('kernel32_import', sdk / 'Lib' / sdkver / 'um/x64/kernel32.lib'),
+                      ('ucrt_import', sdk / 'Lib' / sdkver / 'ucrt/x64/ucrt.lib'),
+                      ('cng_runtime', pathlib.Path(e['SystemRoot']) / 'System32/bcrypt.dll')]
+                  for name, path in entries:
+                      row = digest(name, path)
+                      if pathlib.Path(path).suffix.lower() in {'.exe', '.dll'}:
+                          row['authenticode'] = json.loads(command('signature_' + name,
+                              ['pwsh', '-NoProfile', '-NonInteractive', '-File', str(signing), '-Path', str(path)]))
+                          save()
+                  r['observations']['provenance_limit'] = 'vswhere metadata, exact file hashes and Authenticode observations; SDK/header/import-library vendor package hashes not independently reverified.'
+              else:
+                  raise RuntimeError('PLATFORM_UNKNOWN')
+              r['status'] = 'OBSERVATIONS_COLLECTED_REVIEW_REQUIRED' if not r['blockers'] else 'OBSERVATION_BLOCKED'
+          except Exception as ex:
+              r['status'] = 'OBSERVATION_BLOCKED'
+              r['blockers'].append(type(ex).__name__ + ':' + str(ex)[:1024])
+          finally:
+              r['elapsed_seconds'] = round(time.monotonic() - started, 3)
+              r['hash_read_bytes'] = hashed_bytes
+              save()
+          print(json.dumps({'status': r['status'], 'admission': r['admission'], 'pin_review': r['pin_review']}))
+          raise SystemExit(0 if r['status'] == 'OBSERVATIONS_COLLECTED_REVIEW_REQUIRED' else 1)
+          R6_PYTHON
+      - name: Validate bounded public receipt even on observation failure
+        if: always() && steps.init.outputs.receipt != ''
+        shell: bash
+        run: |
+          ${{ matrix.python }} -I -B - <<'R6_PYTHON'
+          import json, os, pathlib
+          e = os.environ
+          p = pathlib.Path(e['R6_PROBE_ROOT']) / 'receipt.json'
+          assert p.is_file() and not p.is_symlink() and p.stat().st_size <= 5 * 1024 * 1024
+          raw = p.read_bytes()
+          assert not raw.startswith(b'\xef\xbb\xbf')
+          r = json.loads(raw.decode('utf-8'))
+          assert (r['probe_sha'], r['run_id'], r['attempt'], r['platform']) == (
+              e['GITHUB_SHA'], e['GITHUB_RUN_ID'], e['GITHUB_RUN_ATTEMPT'], e['R6_PLATFORM'])
+          assert r['admission'] == 'NOT_ADMITTED_TO_RUN' and r['pin_review'] == 'PIN_REVIEW_REQUIRED'
+          print('PUBLIC_RECEIPT_BOUND', len(raw))
+          R6_PYTHON
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always() && steps.init.outputs.receipt != ''
+        with:
+          name: r6-next22a-${{ matrix.platform }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.init.outputs.receipt }}
+          if-no-files-found: error
+          retention-days: 7
