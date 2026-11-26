@@ -150,7 +150,8 @@ class ToolchainProbeContract(unittest.TestCase):
         for value in (None, 12, '', '/home/private', 'C:\\Users\\private', '../1.0',
                       '1/2', '1\\2', '1\n2', '1\r2', '1\t2', '1\x002', '1\x1b2',
                       '1' * 161, 'abc', 'x:1.0', ':1.0', '1:', '1.0-',
-                      '1.0-1:2', '1.0 2', '1.0;echo', '1.0_2', '1.0$X'):
+                      '1:3:0.13', '1:3.0:foo', '1::3.0',
+                      '1.0-1:2', '1:1.0-1:2', '1.0 2', '1.0;echo', '1.0_2', '1.0$X'):
             with self.subTest(value=repr(value)):
                 namespace = dict(r=dict(observations={}, missing=[]), re=re)
                 function('valid_debian_version', namespace)
@@ -158,6 +159,65 @@ class ToolchainProbeContract(unittest.TestCase):
                 scalar('package', value, 'fixture', debian_version=True)
                 self.assertEqual(namespace['r']['observations']['package']['value'], 'UNAVAILABLE')
                 self.assertIn('package', namespace['r']['missing'])
+
+    def architecture_fixture(self, platform, machine):
+        calls = []
+
+        def fake_machine():
+            calls.append('machine')
+            return machine
+
+        namespace = dict(r=dict(image={}, observations={}, missing=[]), re=re,
+                         sys=types.SimpleNamespace(platform=platform),
+                         platform=types.SimpleNamespace(machine=fake_machine))
+        function('scalar', namespace)
+        start = next(i for i, n in enumerate(TREE.body) if isinstance(n, ast.Expr)
+                     and isinstance(n.value, ast.Call) and isinstance(n.value.func, ast.Name)
+                     and n.value.func.id == 'scalar'
+                     and n.value.args[0].value == 'runner_architecture')
+        end = next(i for i, n in enumerate(TREE.body)
+                   if isinstance(n, ast.FunctionDef) and n.name == 'query')
+        exec(compile(ast.Module(body=TREE.body[start:end], type_ignores=[]),
+                     '<architecture-fixture>', 'exec'), namespace)
+        self.assertEqual(calls, ['machine'])
+        collection_status(namespace['r'])
+        return json.loads(json.dumps(namespace['r']))
+
+    def test_linux_architecture_is_observed_in_receipt_image(self):
+        receipt = self.architecture_fixture('linux', 'x86_64')
+        self.assertEqual(receipt['observations']['runner_architecture']['value'], 'x86_64')
+        self.assertIn('platform.machine()', receipt['observations']['runner_architecture']['provenance'])
+        self.assertEqual(receipt['image']['runner_architecture'], 'x86_64')
+        self.assertEqual(receipt['missing'], [])
+        self.assertEqual(receipt['collection_status'], 'COLLECTED_UNREVIEWED')
+
+    def test_windows_architecture_is_observed_in_receipt_image(self):
+        receipt = self.architecture_fixture('win32', 'AMD64')
+        self.assertEqual(receipt['observations']['runner_architecture']['value'], 'AMD64')
+        self.assertEqual(receipt['image']['runner_architecture'], 'AMD64')
+        self.assertEqual(receipt['missing'], [])
+        self.assertEqual(receipt['collection_status'], 'COLLECTED_UNREVIEWED')
+
+    def test_missing_or_unsafe_architecture_fails_closed(self):
+        for platform in ('linux', 'win32'):
+            for machine in (None, '', 'x86/64', 'x86\\64', 'AMD64\n', 'x\x00y', 'x' * 161):
+                with self.subTest(platform=platform, machine=repr(machine)):
+                    receipt = self.architecture_fixture(platform, machine)
+                    self.assertEqual(receipt['observations']['runner_architecture']['value'], 'UNAVAILABLE')
+                    self.assertEqual(receipt['image']['runner_architecture'], 'UNAVAILABLE')
+                    self.assertEqual(receipt['missing'], ['runner_architecture'])
+                    self.assertEqual(receipt['collection_status'], 'INCOMPLETE')
+
+    def test_unsupported_architecture_preserves_real_token_and_fails_closed(self):
+        for platform, machine in (('linux', 'aarch64'), ('win32', 'ARM64'),
+                                  ('linux', 'unknown'), ('win32', 'unknown'),
+                                  ('linux', 'AMD64'), ('win32', 'x86_64')):
+            with self.subTest(platform=platform, machine=machine):
+                receipt = self.architecture_fixture(platform, machine)
+                self.assertEqual(receipt['observations']['runner_architecture']['value'], machine)
+                self.assertEqual(receipt['image']['runner_architecture'], machine)
+                self.assertEqual(receipt['missing'], ['unsupported_architecture'])
+                self.assertEqual(receipt['collection_status'], 'INCOMPLETE')
 
     def sdk_fixture(self, files):
         # In-memory files exercise selection and the real hashing function; no host I/O.

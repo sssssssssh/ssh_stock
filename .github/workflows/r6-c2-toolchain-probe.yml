@@ -37,7 +37,7 @@ jobs:
           R6_INPUTS: ${{ toJSON(inputs) }}
           R6_LABEL: ${{ matrix.runner }}
         run: |
-          import hashlib, json, os, pathlib, re, shutil, subprocess, sys
+          import hashlib, json, os, pathlib, platform, re, shutil, subprocess, sys
           e = os.environ
           def require(ok):
               if not ok:
@@ -73,8 +73,7 @@ jobs:
                   upstream = value
               elif re.fullmatch(r'[A-Za-z0-9+.~]+', revision) is None:
                   return False
-              pattern = r'[0-9][A-Za-z0-9.+:~\-]*' if has_epoch else r'[0-9][A-Za-z0-9.+~\-]*'
-              return re.fullmatch(pattern, upstream) is not None
+              return re.fullmatch(r'[0-9][A-Za-z0-9.+~\-]*', upstream) is not None
           def scalar(name, value, provenance, *, debian_version=False):
               # Public version tokens only, never arbitrary environment or paths.
               good = (valid_debian_version(value) if debian_version else
@@ -85,6 +84,11 @@ jobs:
           for key in ('ImageOS', 'ImageVersion'):
               scalar(key, e.get(key), 'hosted runner injected image metadata; unverified')
               r['image'][key] = r['observations'][key]['value']
+          scalar('runner_architecture', platform.machine(), 'platform.machine(); observed architecture, not toolchain approval')
+          architecture = r['observations']['runner_architecture']['value']
+          r['image']['runner_architecture'] = architecture
+          if 'runner_architecture' not in r['missing'] and architecture != {'linux': 'x86_64', 'win32': 'AMD64'}[sys.platform]:
+              r['missing'].append('unsupported_architecture')
           def query(name, argv):
               # Fixed read-only metadata queries. Raw output/paths are never published.
               outcome = dict(operation=name, exit_code=None, outcome='UNAVAILABLE', timeout_seconds=10)
