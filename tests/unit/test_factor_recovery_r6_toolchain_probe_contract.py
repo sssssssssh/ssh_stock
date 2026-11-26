@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import ast
+import hashlib
+import io
 import json
 import pathlib
 import re
@@ -42,6 +44,15 @@ def gate(env, platform='linux'):
     exec(compile(ast.Module(body=TREE.body[start:end], type_ignores=[]), '<dispatch-gate>', 'exec'), namespace)
 
 
+def collection_status(receipt):
+    node = next(n for n in TREE.body if isinstance(n, ast.Assign)
+                and any(isinstance(t, ast.Subscript) and isinstance(t.value, ast.Name)
+                        and t.value.id == 'r' and isinstance(t.slice, ast.Constant)
+                        and t.slice.value == 'collection_status' for t in n.targets))
+    exec(compile(ast.Module(body=[node], type_ignores=[]), '<receipt-status>', 'exec'), {'r': receipt})
+    return receipt['collection_status']
+
+
 class ToolchainProbeContract(unittest.TestCase):
     def test_inline_python_parses(self):
         self.assertTrue(TREE.body)
@@ -67,12 +78,151 @@ class ToolchainProbeContract(unittest.TestCase):
                 env['R6_LABEL'] = label
                 gate(env, platform=platform)
 
-    def test_ubuntu_openssl_package_inventory_uses_libssl3(self):
+    def test_ubuntu_openssl_package_inventory_uses_libssl3t64(self):
         package_loop = next(n for n in ast.walk(TREE) if isinstance(n, ast.For)
                             and isinstance(n.target, ast.Name) and n.target.id == 'package')
         packages = ast.literal_eval(package_loop.iter)
-        self.assertIn('libssl3', packages)
-        self.assertNotIn('libssl3t64', packages)
+        self.assertIn('libssl3t64', packages)
+        self.assertNotIn('libssl3', packages)
+
+    def package_fixture(self, result):
+        calls = []
+
+        def fake_run(argv, **kwargs):
+            calls.append(argv)
+            self.assertEqual(kwargs['timeout'], 10)
+            self.assertFalse(kwargs['check'])
+            if isinstance(result, Exception):
+                raise result
+            return result
+
+        namespace = dict(r=dict(observations={}, commands={}, missing=[]), re=re,
+                         e={}, os=types.SimpleNamespace(devnull='null'),
+                         subprocess=types.SimpleNamespace(run=fake_run, TimeoutExpired=TimeoutError))
+        function('valid_debian_version', namespace)
+        function('scalar', namespace)
+        function('query', namespace)
+        loop = next(n for n in ast.walk(TREE) if isinstance(n, ast.For)
+                    and isinstance(n.target, ast.Name) and n.target.id == 'package')
+        exec(compile(ast.Module(body=[loop], type_ignores=[]), '<package-fixture>', 'exec'), namespace)
+        return namespace['r'], calls
+
+    def test_package_queries_collect_exact_versions(self):
+        version = '1:3.0.13-0ubuntu3.6~esm1'
+        receipt, calls = self.package_fixture(types.SimpleNamespace(
+            returncode=0, stdout=version.encode(), stderr=b''))
+        packages = ('gcc', 'gcc-13', 'binutils', 'libssl-dev', 'libssl3t64', 'openssl', 'pkgconf')
+        self.assertEqual(calls, [['dpkg-query', '-W', '-f=${Version}', p] for p in packages])
+        self.assertEqual(receipt['missing'], [])
+        self.assertEqual(collection_status(receipt), 'COLLECTED_UNREVIEWED')
+        for package in packages:
+            self.assertEqual(receipt['observations']['package_' + package]['value'], version)
+            self.assertEqual(receipt['commands']['package_' + package]['outcome'], 'OBSERVED')
+
+    def test_package_failures_remain_missing(self):
+        for result in (types.SimpleNamespace(returncode=1, stdout=b'', stderr=b'not installed'),
+                       types.SimpleNamespace(returncode=0, stdout=b'', stderr=b''),
+                       types.SimpleNamespace(returncode=0, stdout=b'/private/path', stderr=b''),
+                       types.SimpleNamespace(returncode=0, stdout=b'x:3.0~rc1', stderr=b''),
+                       types.SimpleNamespace(returncode=0, stdout=b'x' * 16385, stderr=b''),
+                       TimeoutError()):
+            with self.subTest(result=type(result).__name__):
+                receipt, _ = self.package_fixture(result)
+                self.assertIn('package_libssl3t64', receipt['missing'])
+                self.assertNotIn('package_libssl3', receipt['observations'])
+                self.assertEqual(receipt['observations']['package_libssl3t64']['value'], 'UNAVAILABLE')
+                self.assertEqual(collection_status(receipt), 'INCOMPLETE')
+
+    def test_debian_version_field_accepts_epoch_and_tilde(self):
+        namespace = dict(r=dict(observations={}, missing=[]), re=re)
+        function('valid_debian_version', namespace)
+        scalar = function('scalar', namespace)
+        for version in ('1:3.0.13-0ubuntu3.6~esm1', '3.0.13-0ubuntu3.6',
+                        '2:1.0~rc1+dfsg-2ubuntu1', '13.3.0', '1.0-1~bpo'):
+            with self.subTest(version=version):
+                scalar('package', version, 'fixture', debian_version=True)
+                self.assertEqual(namespace['r']['observations']['package']['value'], version)
+                self.assertNotIn('package', namespace['r']['missing'])
+        scalar('ordinary', '1:3.0~rc1', 'fixture')
+        self.assertEqual(namespace['r']['observations']['ordinary']['value'], 'UNAVAILABLE')
+
+    def test_debian_version_field_rejects_invalid_or_unsafe_tokens(self):
+        for value in (None, 12, '', '/home/private', 'C:\\Users\\private', '../1.0',
+                      '1/2', '1\\2', '1\n2', '1\r2', '1\t2', '1\x002', '1\x1b2',
+                      '1' * 161, 'abc', 'x:1.0', ':1.0', '1:', '1.0-',
+                      '1.0-1:2', '1.0 2', '1.0;echo', '1.0_2', '1.0$X'):
+            with self.subTest(value=repr(value)):
+                namespace = dict(r=dict(observations={}, missing=[]), re=re)
+                function('valid_debian_version', namespace)
+                scalar = function('scalar', namespace)
+                scalar('package', value, 'fixture', debian_version=True)
+                self.assertEqual(namespace['r']['observations']['package']['value'], 'UNAVAILABLE')
+                self.assertIn('package', namespace['r']['missing'])
+
+    def sdk_fixture(self, files):
+        # In-memory files exercise selection and the real hashing function; no host I/O.
+        class MemoryPath:
+            def __init__(self, path):
+                self.path = path.path if isinstance(path, MemoryPath) else str(path)
+
+            def __truediv__(self, part):
+                return MemoryPath(self.path + '/' + str(part))
+
+            def is_file(self):
+                return self.path in files
+
+            def stat(self):
+                return types.SimpleNamespace(st_size=len(files[self.path]))
+
+            def open(self, mode):
+                self_outer.assertEqual(mode, 'rb')
+                return io.BytesIO(files[self.path])
+
+        self_outer = self
+        namespace = dict(r=dict(files={}, missing=[]), hashlib=hashlib,
+                         pathlib=types.SimpleNamespace(Path=MemoryPath),
+                         subprocess=types.SimpleNamespace(TimeoutExpired=TimeoutError))
+        select = function('select_sdk_bcrypt_header', namespace)
+        fingerprint = function('fingerprint', namespace)
+        selected = select(MemoryPath('kits'), '10.0.12345.0')
+        fingerprint('sdk_bcrypt_header', selected, 'selected installed SDK artifact')
+        return selected, namespace['r']
+
+    def test_sdk_header_prefers_shared_and_fingerprints_selected_bytes(self):
+        path = 'kits/Include/10.0.12345.0/shared/bcrypt.h'
+        selected, receipt = self.sdk_fixture({path: b'shared fixture',
+            'kits/Include/10.0.12345.0/um/bcrypt.h': b'other fixture'})
+        self.assertEqual(selected.path, path)
+        self.assertEqual(receipt['files']['sdk_bcrypt_header']['sha256'],
+                         hashlib.sha256(b'shared fixture').hexdigest())
+        self.assertEqual(receipt['files']['sdk_bcrypt_header']['status'], 'OBSERVED')
+        self.assertEqual(receipt['missing'], [])
+        self.assertEqual(collection_status(receipt), 'COLLECTED_UNREVIEWED')
+
+    def test_sdk_header_fallback_fingerprints_existing_um(self):
+        path = 'kits/Include/10.0.12345.0/um/bcrypt.h'
+        selected, receipt = self.sdk_fixture({path: b'fallback fixture'})
+        self.assertEqual(selected.path, path)
+        self.assertEqual(receipt['files']['sdk_bcrypt_header']['sha256'],
+                         hashlib.sha256(b'fallback fixture').hexdigest())
+        self.assertEqual(receipt['missing'], [])
+        self.assertEqual(collection_status(receipt), 'COLLECTED_UNREVIEWED')
+
+    def test_sdk_header_both_missing_records_no_fabricated_hash(self):
+        selected, receipt = self.sdk_fixture({
+            'kits/Include/10.0.99999.0/shared/bcrypt.h': b'wrong SDK'})
+        self.assertIsNone(selected)
+        self.assertEqual(receipt['files']['sdk_bcrypt_header']['status'], 'UNAVAILABLE')
+        self.assertIsNone(receipt['files']['sdk_bcrypt_header']['sha256'])
+        self.assertIn('sdk_bcrypt_header', receipt['missing'])
+        self.assertEqual(collection_status(receipt), 'INCOMPLETE')
+
+    def test_sdk_inventory_uses_selection_helper(self):
+        entries = [value for n in ast.walk(TREE) if isinstance(n, ast.Dict)
+                   for key, value in zip(n.keys, n.values)
+                   if isinstance(key, ast.Constant) and key.value == 'sdk_bcrypt_header']
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(ast.unparse(entries[0]), 'select_sdk_bcrypt_header(kits, sdk)')
 
     def test_reject_event_repo_ref_and_sha_mutations(self):
         for key, value in (

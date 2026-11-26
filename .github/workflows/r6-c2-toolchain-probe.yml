@@ -59,9 +59,26 @@ jobs:
                    image={}, observations={}, files={}, commands={}, missing=[],
                    independent_official_image_comparison='REQUIRED',
                    native_build='NOT_RUN', pin_approval='NOT_GRANTED')
-          def scalar(name, value, provenance):
+          def valid_debian_version(value):
+              # Debian package fields only: optional numeric epoch, upstream, revision.
+              if not isinstance(value, str) or not 1 <= len(value) <= 160:
+                  return False
+              has_epoch = ':' in value
+              if has_epoch:
+                  epoch, value = value.split(':', 1)
+                  if re.fullmatch(r'[0-9]+', epoch) is None:
+                      return False
+              upstream, separator, revision = value.rpartition('-')
+              if not separator:
+                  upstream = value
+              elif re.fullmatch(r'[A-Za-z0-9+.~]+', revision) is None:
+                  return False
+              pattern = r'[0-9][A-Za-z0-9.+:~\-]*' if has_epoch else r'[0-9][A-Za-z0-9.+~\-]*'
+              return re.fullmatch(pattern, upstream) is not None
+          def scalar(name, value, provenance, *, debian_version=False):
               # Public version tokens only, never arbitrary environment or paths.
-              good = isinstance(value, str) and re.fullmatch(r'[A-Za-z0-9_.+() -]{1,160}', value)
+              good = (valid_debian_version(value) if debian_version else
+                      isinstance(value, str) and re.fullmatch(r'[A-Za-z0-9_.+() -]{1,160}', value))
               r['observations'][name] = dict(value=value if good else 'UNAVAILABLE', provenance=provenance)
               if not good:
                   r['missing'].append(name)
@@ -110,6 +127,13 @@ jobs:
               except (OSError, ValueError, subprocess.TimeoutExpired, UnicodeError):
                   row['status'] = 'UNAVAILABLE'
                   r['missing'].append(name)
+          def select_sdk_bcrypt_header(kits, sdk):
+              if sdk:
+                  for section in ('shared', 'um'):
+                      path = kits / 'Include' / sdk / section / 'bcrypt.h'
+                      if path.is_file():
+                          return path
+              return None
           if sys.platform == 'linux':
               gcc = shutil.which('gcc')
               selected_ld = query('gcc_linker_selection', ['gcc', '-print-prog-name=ld'])
@@ -120,8 +144,8 @@ jobs:
               scalar('linker_exact', versions[-1] if versions else '', 'selected GNU ld first-line version token')
               fingerprint('gcc', gcc, 'PATH-selected compiler binary, symlink target bytes')
               fingerprint('linker', ld, 'PATH-selected linker binary, symlink target bytes')
-              for package in ('gcc', 'gcc-13', 'binutils', 'libssl-dev', 'libssl3', 'openssl', 'pkgconf'):
-                  scalar('package_' + package, query('package_' + package, ['dpkg-query', '-W', '-f=${Version}', package]), 'dpkg installed package database')
+              for package in ('gcc', 'gcc-13', 'binutils', 'libssl-dev', 'libssl3t64', 'openssl', 'pkgconf'):
+                  scalar('package_' + package, query('package_' + package, ['dpkg-query', '-W', '-f=${Version}', package]), 'dpkg installed package database', debian_version=True)
               for name, argv in (
                   ('openssl_pkgconfig', ['pkg-config', '--modversion', 'openssl']),
                   ('pkgconfig_exact', ['pkg-config', '--version'])):
@@ -176,7 +200,7 @@ jobs:
               sdk = candidates[-1] if candidates else ''
               scalar('selected_sdk', sdk, 'highest installed matching Include/Lib directory; selection only, not approved pin')
               for name, path in {
-                  'sdk_bcrypt_header': kits / 'Include' / sdk / 'um/bcrypt.h',
+                  'sdk_bcrypt_header': select_sdk_bcrypt_header(kits, sdk),
                   'sdk_windows_header': kits / 'Include' / sdk / 'um/Windows.h',
                   'sdk_bcrypt_import_library': kits / 'Lib' / sdk / 'um/x64/bcrypt.lib',
                   'sdk_advapi_import_library': kits / 'Lib' / sdk / 'um/x64/advapi32.lib',
