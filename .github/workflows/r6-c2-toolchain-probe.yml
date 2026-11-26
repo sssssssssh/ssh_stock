@@ -1,0 +1,214 @@
+name: R6 C2 unreviewed toolchain metadata probe
+# NEXT-22-A PREP only. Hosted labels are mutable. Independently compare receipts
+# with official runner-images metadata later; no observation approves any pin.
+on:
+  workflow_dispatch:
+    inputs:
+      target_sha:
+        description: Exact lowercase master SHA equal to dispatch github.sha
+        required: true
+        type: string
+      confirm_metadata_only:
+        description: Confirm metadata inventory only; no native build or tests
+        required: true
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: r6-c2-toolchain-probe-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  inventory:
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, windows-2022]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 5
+    steps:
+      # No checkout: only this bounded inline inventory executes, never repo code.
+      - name: Bind dispatch and collect narrow public metadata
+        id: inventory
+        shell: python
+        env:
+          R6_INPUTS: ${{ toJSON(inputs) }}
+          R6_LABEL: ${{ matrix.runner }}
+        run: |
+          import hashlib, json, os, pathlib, re, shutil, subprocess, sys
+          e = os.environ
+          def require(ok):
+              if not ok:
+                  raise ValueError('DISPATCH_BINDING_INVALID')
+          values = json.loads(e['R6_INPUTS'])
+          require(e['GITHUB_EVENT_NAME'] == 'workflow_dispatch')
+          require(e['GITHUB_REPOSITORY'] == 'sssssssssh/ssh_stock')
+          require(e['GITHUB_REF'] == 'refs/heads/master')
+          require(re.fullmatch(r'[0-9a-f]{40}', e['GITHUB_SHA']) is not None)
+          require(set(values) == {'target_sha', 'confirm_metadata_only'})
+          require(values['target_sha'] == e['GITHUB_SHA'])
+          require(values['confirm_metadata_only'] is True)
+          require(all(re.fullmatch(r'[1-9][0-9]*', e[k]) for k in ('GITHUB_RUN_ID', 'GITHUB_RUN_ATTEMPT')))
+          require((sys.platform, e['R6_LABEL']) in {('linux', 'ubuntu-24.04'), ('win32', 'windows-2022')})
+          r = dict(schema=1, status='UNREVIEWED', failure_code='PIN_REVIEW_REQUIRED',
+                   purpose='METADATA_ONLY', requested_sha=values['target_sha'],
+                   dispatch_sha=e['GITHUB_SHA'], run_id=e['GITHUB_RUN_ID'],
+                   attempt=e['GITHUB_RUN_ATTEMPT'], runner_label=e['R6_LABEL'],
+                   image={}, observations={}, files={}, commands={}, missing=[],
+                   independent_official_image_comparison='REQUIRED',
+                   native_build='NOT_RUN', pin_approval='NOT_GRANTED')
+          def scalar(name, value, provenance):
+              # Public version tokens only, never arbitrary environment or paths.
+              good = isinstance(value, str) and re.fullmatch(r'[A-Za-z0-9_.+() -]{1,160}', value)
+              r['observations'][name] = dict(value=value if good else 'UNAVAILABLE', provenance=provenance)
+              if not good:
+                  r['missing'].append(name)
+          for key in ('ImageOS', 'ImageVersion'):
+              scalar(key, e.get(key), 'hosted runner injected image metadata; unverified')
+              r['image'][key] = r['observations'][key]['value']
+          def query(name, argv):
+              # Fixed read-only metadata queries. Raw output/paths are never published.
+              outcome = dict(operation=name, exit_code=None, outcome='UNAVAILABLE', timeout_seconds=10)
+              r['commands'][name] = outcome
+              try:
+                  query_env = dict(e, OPENSSL_CONF=os.devnull, OPENSSL_MODULES='/usr/lib/x86_64-linux-gnu/ossl-modules')
+                  p = subprocess.run(argv, env=query_env, capture_output=True, timeout=10, check=False)
+                  outcome['exit_code'] = p.returncode
+                  if p.returncode != 0 or len(p.stdout) + len(p.stderr) > 16384:
+                      raise ValueError('UNAVAILABLE')
+                  outcome['outcome'] = 'OBSERVED'
+                  return p.stdout.decode('utf-8', errors='strict').strip()
+              except (OSError, ValueError, subprocess.TimeoutExpired, UnicodeError):
+                  r['missing'].append(name)
+                  return ''
+          def fingerprint(name, path, provenance, file_version=False):
+              p = pathlib.Path(path) if path else None
+              row = dict(status='UNAVAILABLE', provenance=provenance, sha256=None)
+              r['files'][name] = row
+              try:
+                  if p is None or not p.is_file() or p.stat().st_size > 128 * 1024 * 1024:
+                      raise ValueError('UNAVAILABLE')
+                  digest = hashlib.sha256()
+                  with p.open('rb') as stream:
+                      for chunk in iter(lambda: stream.read(1024 * 1024), b''):
+                          digest.update(chunk)
+                  row.update(status='OBSERVED', sha256=digest.hexdigest())
+                  if file_version:
+                      # Literal path passed via process environment, never code interpolation.
+                      env = dict(e, R6_VERSION_FILE=str(p))
+                      script = '[Diagnostics.FileVersionInfo]::GetVersionInfo($env:R6_VERSION_FILE).FileVersion'
+                      r['commands'][name + '_file_version'] = dict(operation='FileVersionInfo', exit_code=None,
+                                                                   outcome='UNAVAILABLE', timeout_seconds=10)
+                      result = subprocess.run(['pwsh', '-NoProfile', '-NonInteractive', '-Command', script],
+                                              env=env, capture_output=True, timeout=10, check=False)
+                      r['commands'][name + '_file_version'] = dict(operation='FileVersionInfo', exit_code=result.returncode,
+                                                                   outcome='OBSERVED' if result.returncode == 0 else 'UNAVAILABLE', timeout_seconds=10)
+                      version = result.stdout.decode('utf-8').strip() if result.returncode == 0 and len(result.stdout) < 1024 else ''
+                      scalar(name + '_file_version', version, 'actual selected binary FileVersionInfo; never VC runtime inference')
+              except (OSError, ValueError, subprocess.TimeoutExpired, UnicodeError):
+                  row['status'] = 'UNAVAILABLE'
+                  r['missing'].append(name)
+          if sys.platform == 'linux':
+              gcc = shutil.which('gcc')
+              selected_ld = query('gcc_linker_selection', ['gcc', '-print-prog-name=ld'])
+              ld = shutil.which(selected_ld) if selected_ld else None
+              scalar('gcc_exact', query('gcc_version', ['gcc', '-dumpfullversion', '-dumpversion']), 'selected GCC version query')
+              ld_text = query('linker_version', [ld or 'ld', '--version'])
+              versions = re.findall(r'\b[0-9]+(?:\.[0-9]+){1,4}\b', ld_text.splitlines()[0] if ld_text else '')
+              scalar('linker_exact', versions[-1] if versions else '', 'selected GNU ld first-line version token')
+              fingerprint('gcc', gcc, 'PATH-selected compiler binary, symlink target bytes')
+              fingerprint('linker', ld, 'PATH-selected linker binary, symlink target bytes')
+              for package in ('gcc', 'gcc-13', 'binutils', 'libssl-dev', 'libssl3', 'openssl', 'pkgconf'):
+                  scalar('package_' + package, query('package_' + package, ['dpkg-query', '-W', '-f=${Version}', package]), 'dpkg installed package database')
+              for name, argv in (
+                  ('openssl_pkgconfig', ['pkg-config', '--modversion', 'openssl']),
+                  ('pkgconfig_exact', ['pkg-config', '--version'])):
+                  scalar(name, query(name, argv), 'installed pkg-config metadata; not binary identity')
+              text = query('openssl_cli_version', ['openssl', 'version'])
+              match = re.match(r'OpenSSL ([A-Za-z0-9.]+)', text)
+              scalar('openssl_cli_exact', match.group(1) if match else '', 'actual CLI version query')
+              provider = query('openssl_providers', ['openssl', 'list', '-providers', '-provider', 'default'])
+              scalar('default_provider', 'listed' if re.search(r'^\s+default\s*$', provider, re.M) else '', 'CLI provider listing only; not EVP test')
+              match = re.search(r'^\s+version:\s*([A-Za-z0-9.]+)\s*$', provider, re.M)
+              scalar('default_provider_reported_version', match.group(1) if match else '', 'actual default provider metadata; no crypto operation')
+              for name, path in {
+                  'openssl_cli': shutil.which('openssl'),
+                  'evp_header': '/usr/include/openssl/evp.h',
+                  'openssl_version_header': '/usr/include/openssl/opensslv.h',
+                  'libcrypto': '/usr/lib/x86_64-linux-gnu/libcrypto.so.3',
+                  'libssl': '/usr/lib/x86_64-linux-gnu/libssl.so.3',
+                  'openssl_pc': '/usr/lib/x86_64-linux-gnu/pkgconfig/openssl.pc',
+              }.items():
+                  fingerprint(name, path, 'selected Ubuntu x64 system artifact; no ABI or provider approval')
+                  if path:
+                      owner = query('owner_' + name, ['dpkg-query', '-S', str(path)])
+                      packages = sorted(set(re.findall(r'^([a-z0-9][a-z0-9+.-]*(?::[a-z0-9]+)?): ', owner, re.M)))
+                      scalar('owner_' + name, ' '.join(p.replace(':', '_') for p in packages), 'dpkg installed file ownership')
+              scalar('default_provider_storage', 'built into libcrypto', 'OpenSSL default provider design; actual provider version remains unverified')
+          elif sys.platform == 'win32':
+              vswhere = pathlib.Path(e.get('ProgramFiles(x86)', '')) / 'Microsoft Visual Studio/Installer/vswhere.exe'
+              raw = query('visual_studio_metadata', [str(vswhere), '-latest', '-products', '*', '-requires',
+                          'Microsoft.VisualStudio.Component.VC.Tools.x86.x64', '-format', 'json'])
+              try:
+                  instances = json.loads(raw)
+                  require(len(instances) == 1)
+                  instance = instances[0]
+                  scalar('visual_studio_exact', instance.get('installationVersion'), 'vswhere installed instance metadata')
+                  vs = pathlib.Path(instance['installationPath'])
+                  toolset_file = vs / 'VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt'
+                  toolset = toolset_file.read_text().strip()
+                  require(re.fullmatch(r'[0-9]+(?:\.[0-9]+){2}', toolset) is not None)
+                  scalar('selected_toolset', toolset, 'installed default toolset selection file; compiler version recorded separately')
+                  base = vs / 'VC/Tools/MSVC' / toolset
+                  fingerprint('toolset_selection', toolset_file, 'installed default selection file')
+                  for name in ('cl', 'link'):
+                      fingerprint(name, base / ('bin/Hostx64/x64/' + name + '.exe'), 'selected MSVC Hostx64/x64 binary', True)
+                  fingerprint('msvc_header', base / 'include/vcruntime.h', 'selected MSVC header')
+                  fingerprint('msvc_library', base / 'lib/x64/libcmt.lib', 'selected MSVC library')
+              except (OSError, ValueError, KeyError, TypeError):
+                  r['missing'].append('visual_studio_selection')
+              kits = pathlib.Path(e.get('ProgramFiles(x86)', '')) / 'Windows Kits/10'
+              candidates = sorted((p.name for p in (kits / 'Include').glob('*') if re.fullmatch(r'10\.0\.[0-9]+\.0', p.name)
+                                   and (kits / 'Lib' / p.name / 'um/x64/bcrypt.lib').is_file()),
+                                  key=lambda s: tuple(map(int, s.split('.'))))
+              sdk = candidates[-1] if candidates else ''
+              scalar('selected_sdk', sdk, 'highest installed matching Include/Lib directory; selection only, not approved pin')
+              for name, path in {
+                  'sdk_bcrypt_header': kits / 'Include' / sdk / 'um/bcrypt.h',
+                  'sdk_windows_header': kits / 'Include' / sdk / 'um/Windows.h',
+                  'sdk_bcrypt_import_library': kits / 'Lib' / sdk / 'um/x64/bcrypt.lib',
+                  'sdk_advapi_import_library': kits / 'Lib' / sdk / 'um/x64/advapi32.lib',
+                  'os_cng_runtime': pathlib.Path(e.get('SystemRoot', '')) / 'System32/bcrypt.dll',
+              }.items():
+                  fingerprint(name, path, 'OS runtime, NOT SDK or compiler evidence' if name == 'os_cng_runtime' else 'selected installed SDK artifact', name == 'os_cng_runtime')
+          else:
+              r['missing'].append('unsupported_platform')
+          if sys.platform == 'win32':
+              for name in ('visual_studio_exact', 'selected_toolset', 'selected_sdk', 'cl_file_version', 'link_file_version', 'os_cng_runtime_file_version'):
+                  if name not in r['observations']:
+                      scalar(name, '', 'UNAVAILABLE; selection or metadata query failed')
+              for name in ('toolset_selection', 'cl', 'link', 'msvc_header', 'msvc_library', 'sdk_bcrypt_header', 'sdk_windows_header', 'sdk_bcrypt_import_library', 'sdk_advapi_import_library', 'os_cng_runtime'):
+                  if name not in r['files']:
+                      fingerprint(name, None, 'UNAVAILABLE; installed artifact selection failed')
+          r['collection_status'] = 'INCOMPLETE' if r['missing'] else 'COLLECTED_UNREVIEWED'
+          # Neither successful collection nor a green job grants build permission.
+          r['missing'] = sorted(set(r['missing']))
+          payload = json.dumps(r, sort_keys=True, indent=2).encode('utf-8')
+          require(len(payload) <= 65536)
+          base = pathlib.Path(e['RUNNER_TEMP']) / ('r6-toolchain-' + e['GITHUB_RUN_ID'] + '-' + e['GITHUB_RUN_ATTEMPT'])
+          require(not base.exists() and not base.is_symlink())
+          base.mkdir()
+          (base / 'receipt.json').write_bytes(payload)
+          with open(e['GITHUB_OUTPUT'], 'a', encoding='utf-8') as stream:
+              stream.write('receipt=' + str(base / 'receipt.json') + '\n')
+          if r['missing']:
+              raise SystemExit('METADATA_INCOMPLETE_PIN_REVIEW_REQUIRED')
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always() && steps.inventory.outputs.receipt != ''
+        with:
+          name: r6-toolchain-${{ matrix.runner }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.inventory.outputs.receipt }}
+          if-no-files-found: error
+          retention-days: 7
