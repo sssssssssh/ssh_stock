@@ -673,26 +673,62 @@ def test_approved_seventh_entry_preserves_all_original_inventory_checks():
     before = next(n for n in original.body if isinstance(n, ast.FunctionDef) and n.name == name)
     after = copy.deepcopy(next(n for n in current.body
                                if isinstance(n, ast.FunctionDef) and n.name == name))
-    addition = after.body.pop(1)
-    assert ast.unparse(addition) == "single_diagnostic = {'biz-perf-03-b-once.yml'}"
-    linux_addition = after.body.pop(1)
-    assert ast.unparse(linux_addition) == (
-        "linux_install_only = {'biz-perf-04-d-linux-install.yml'}")
-    comparison = after.body[1].test.comparators[0]
-    assert isinstance(comparison, ast.BinOp) and comparison.right.id == "linux_install_only"
-    after.body[1].test.comparators[0] = comparison.left
-    linux_loop = after.body.pop()
-    assert isinstance(linux_loop, ast.For) and linux_loop.iter.id == "linux_install_only"
-    assert ast.unparse(linux_loop) == (
+    def take_statement(source):
+        expected, = ast.parse(source).body
+        matches = [node for node in after.body if ast.dump(node) == ast.dump(expected)]
+        assert len(matches) == 1, source
+        after.body.remove(matches[0])
+        return matches[0]
+
+    def take_loop(category):
+        matches = [node for node in after.body if isinstance(node, ast.For)
+                   and isinstance(node.iter, ast.Name) and node.iter.id == category]
+        assert len(matches) == 1, category
+        after.body.remove(matches[0])
+        return matches[0]
+
+    categories = {
+        "single_diagnostic": "biz-perf-03-b-once.yml",
+        "linux_install_only": "biz-perf-04-d-linux-install.yml",
+        "metadata_only_manual": "r6-c2-toolchain-probe.yml",
+    }
+    for category, filename in categories.items():
+        take_statement(f"{category} = {{{filename!r}}}")
+    authorized = take_statement(
+        "authorized = (set(EXPENSIVE) | contracts_only | single_diagnostic "
+        "| linux_install_only | metadata_only_manual)")
+    local = take_statement(
+        'local = {p.name for p in (ROOT / ".github/workflows").glob("*.yml")}')
+    take_statement("pending_untracked = {'r6-c2-native.yml'}")
+    take_statement(
+        "tracked = {Path(path).name for path in subprocess.check_output("
+        "['git', 'ls-files', '--', '.github/workflows/*.yml'], cwd=ROOT, text=True"
+        ").splitlines()}")
+    take_statement("assert tracked == authorized")
+    take_statement("assert local - tracked <= pending_untracked")
+    take_statement("assert local <= authorized | pending_untracked")
+
+    linux_loop = take_loop("linux_install_only")
+    expected_linux_loop, = ast.parse(
         "for name in linux_install_only:\n"
         "    from tests.unit.test_biz_perf_04_d_linux_install import workflow_contract\n"
         "    assert name in inventory and name not in EXPENSIVE\n"
-        "    workflow_contract(workflow(name))")
-    comparison = after.body[1].test.comparators[0]
-    assert isinstance(comparison, ast.BinOp) and comparison.right.id == "single_diagnostic"
-    after.body[1].test.comparators[0] = comparison.left
-    assert isinstance(after.body[-1], ast.For) and after.body[-1].iter.id == "single_diagnostic"
-    after.body.pop()
+        "    workflow_contract(workflow(name))").body
+    assert ast.dump(linux_loop) == ast.dump(expected_linux_loop)
+    take_loop("single_diagnostic")
+    take_loop("metadata_only_manual")
+
+    # Project only the verified additions back to the original inventory equality.
+    comparison = authorized.value
+    for category in reversed(categories):
+        assert isinstance(comparison, ast.BinOp) and isinstance(comparison.op, ast.BitOr)
+        assert isinstance(comparison.right, ast.Name) and comparison.right.id == category
+        comparison = comparison.left
+    after.body.append(ast.Assert(test=ast.Compare(
+        left=local.value, ops=[ast.Eq()], comparators=[comparison]), msg=None))
+    # Statement order and formatting do not change the historical AST contracts.
+    before.body.sort(key=ast.dump)
+    after.body.sort(key=ast.dump)
     assert ast.dump(before) == ast.dump(after)
 
 

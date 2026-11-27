@@ -159,3 +159,25 @@ CPython 3.12.14 x64、20分钟、contents:read，无Environment/services/matrix/
 不配置GitHub Environment，不安装真实67包，不启动容器/数据库/业务服务。
 正式04-D transitive_lock_complete仍false、target_installation仍NOT_VERIFIED；普通CI不替代
 真实目标平台安装。新入口未来执行必须另行批准；本次无容量、性能、生产或04-E/F授权。
+
+## 当前状态（截至 2026-11-27）：R6 C2 工具链元数据清单
+
+`r6-c2-toolchain-probe.yml` / `R6 C2 unreviewed toolchain metadata probe` 独立归类为
+`metadata_only_manual`，只接受手动 `workflow_dispatch`。输入 `target_sha` 必须是与
+dispatch `github.sha` 完全相同的小写完整 master SHA，并显式确认 metadata-only；
+没有自动 push/PR、schedule、workflow_run 或 repository_dispatch 触发。
+
+唯一 `inventory` Job 在两个 hosted runner（`ubuntu-24.04`、`windows-2022`）上分别采集
+工具链元数据；矩阵 fail-fast=false，Job 最长5分钟，并发 cancel-in-progress=false。
+Workflow 与 Job 权限均仅为 `contents: read`。没有 checkout、仓库代码或本地 Action 执行，
+只有有界内联 Python 元数据查询、文件摘要及两个独立的 v1/v2 元数据 artifact 上传；
+上传固定官方 Action 完整 SHA、精确 receipt 路径、保留7天。v2 包含已选工具链校验和
+MSVC 编译器/链接器帮助信息查询；没有源文件输入、编译、链接或 native build，
+没有数据库、Worker、Tushare、pytest、Alembic、Docker 或业务计算。
+
+观测保持 UNREVIEWED / pin_approval=NOT_GRANTED / native_build=NOT_RUN；
+这不是 pin 批准，不授权 S3/S4 或 native C2 运行。普通 CI 通过也不改变这些边界。
+精确已跟踪清单为原八份加本元数据入口，未知已跟踪工作流继续拒绝；本地只允许
+`r6-c2-native.yml` 作为待审、未跟踪文件存在，不纳入已授权清单，也不赋予运行许可。
+该文件一旦被跟踪即违反当前精确清单；GitHub CI checkout 中没有它时同样校验。
+历史段落完整保留；本次仅修复离线合同和清单登记，不修改工作流，不 dispatch。

@@ -11,7 +11,6 @@ import textwrap
 import types
 import unittest
 
-
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 WORKFLOW = ROOT / '.github/workflows/r6-c2-toolchain-probe.yml'
 TEXT = WORKFLOW.read_text(encoding='utf-8')
@@ -21,7 +20,9 @@ TREE = ast.parse(SCRIPT)
 
 def function(name, namespace):
     node = next(n for n in TREE.body if isinstance(n, ast.FunctionDef) and n.name == name)
-    exec(compile(ast.Module(body=[node], type_ignores=[]), '<inventory-function>', 'exec'), namespace)
+    exec(
+        compile(ast.Module(body=[node], type_ignores=[]), '<inventory-function>', 'exec'), namespace
+    )
     return namespace[name]
 
 
@@ -41,7 +42,10 @@ def gate(env, platform='linux'):
                  and any(isinstance(t, ast.Name) and t.id == 'values' for t in n.targets))
     end = next(i for i, n in enumerate(TREE.body) if isinstance(n, ast.Assign)
                and any(isinstance(t, ast.Name) and t.id == 'r' for t in n.targets))
-    exec(compile(ast.Module(body=TREE.body[start:end], type_ignores=[]), '<dispatch-gate>', 'exec'), namespace)
+    exec(
+        compile(ast.Module(body=TREE.body[start:end], type_ignores=[]), '<dispatch-gate>', 'exec'),
+        namespace,
+    )
 
 
 def collection_status(receipt):
@@ -49,7 +53,10 @@ def collection_status(receipt):
                 and any(isinstance(t, ast.Subscript) and isinstance(t.value, ast.Name)
                         and t.value.id == 'r' and isinstance(t.slice, ast.Constant)
                         and t.slice.value == 'collection_status' for t in n.targets))
-    exec(compile(ast.Module(body=[node], type_ignores=[]), '<receipt-status>', 'exec'), {'r': receipt})
+    exec(
+        compile(ast.Module(body=[node], type_ignores=[]), '<receipt-status>', 'exec'),
+        {'r': receipt}
+    )
     return receipt['collection_status']
 
 
@@ -98,13 +105,17 @@ class ToolchainProbeContract(unittest.TestCase):
 
         namespace = dict(r=dict(observations={}, commands={}, missing=[]), re=re,
                          e={}, os=types.SimpleNamespace(devnull='null'),
-                         subprocess=types.SimpleNamespace(run=fake_run, TimeoutExpired=TimeoutError))
+                         subprocess=types.SimpleNamespace(
+                             run=fake_run, TimeoutExpired=TimeoutError))
         function('valid_debian_version', namespace)
         function('scalar', namespace)
         function('query', namespace)
         loop = next(n for n in ast.walk(TREE) if isinstance(n, ast.For)
                     and isinstance(n.target, ast.Name) and n.target.id == 'package')
-        exec(compile(ast.Module(body=[loop], type_ignores=[]), '<package-fixture>', 'exec'), namespace)
+        exec(
+            compile(ast.Module(body=[loop], type_ignores=[]), '<package-fixture>', 'exec'),
+            namespace
+        )
         return namespace['r'], calls
 
     def test_package_queries_collect_exact_versions(self):
@@ -130,7 +141,8 @@ class ToolchainProbeContract(unittest.TestCase):
                 receipt, _ = self.package_fixture(result)
                 self.assertIn('package_libssl3t64', receipt['missing'])
                 self.assertNotIn('package_libssl3', receipt['observations'])
-                self.assertEqual(receipt['observations']['package_libssl3t64']['value'], 'UNAVAILABLE')
+                self.assertEqual(
+                    receipt['observations']['package_libssl3t64']['value'], 'UNAVAILABLE')
                 self.assertEqual(collection_status(receipt), 'INCOMPLETE')
 
     def test_debian_version_field_accepts_epoch_and_tilde(self):
@@ -186,7 +198,8 @@ class ToolchainProbeContract(unittest.TestCase):
     def test_linux_architecture_is_observed_in_receipt_image(self):
         receipt = self.architecture_fixture('linux', 'x86_64')
         self.assertEqual(receipt['observations']['runner_architecture']['value'], 'x86_64')
-        self.assertIn('platform.machine()', receipt['observations']['runner_architecture']['provenance'])
+        self.assertIn(
+            'platform.machine()', receipt['observations']['runner_architecture']['provenance'])
         self.assertEqual(receipt['image']['runner_architecture'], 'x86_64')
         self.assertEqual(receipt['missing'], [])
         self.assertEqual(receipt['collection_status'], 'COLLECTED_UNREVIEWED')
@@ -203,7 +216,8 @@ class ToolchainProbeContract(unittest.TestCase):
             for machine in (None, '', 'x86/64', 'x86\\64', 'AMD64\n', 'x\x00y', 'x' * 161):
                 with self.subTest(platform=platform, machine=repr(machine)):
                     receipt = self.architecture_fixture(platform, machine)
-                    self.assertEqual(receipt['observations']['runner_architecture']['value'], 'UNAVAILABLE')
+                    self.assertEqual(
+                        receipt['observations']['runner_architecture']['value'], 'UNAVAILABLE')
                     self.assertEqual(receipt['image']['runner_architecture'], 'UNAVAILABLE')
                     self.assertEqual(receipt['missing'], ['runner_architecture'])
                     self.assertEqual(receipt['collection_status'], 'INCOMPLETE')
@@ -279,7 +293,7 @@ class ToolchainProbeContract(unittest.TestCase):
 
     def test_sdk_inventory_uses_selection_helper(self):
         entries = [value for n in ast.walk(TREE) if isinstance(n, ast.Dict)
-                   for key, value in zip(n.keys, n.values)
+                   for key, value in zip(n.keys, n.values, strict=True)
                    if isinstance(key, ast.Constant) and key.value == 'sdk_bcrypt_header']
         self.assertEqual(len(entries), 1)
         self.assertEqual(ast.unparse(entries[0]), 'select_sdk_bcrypt_header(kits, sdk)')
@@ -301,7 +315,8 @@ class ToolchainProbeContract(unittest.TestCase):
         for value in (False, 'true', 'false', 1, None):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 env = fixture()
-                env['R6_INPUTS'] = json.dumps(dict(target_sha='a' * 40, confirm_metadata_only=value))
+                env['R6_INPUTS'] = json.dumps(
+                    dict(target_sha='a' * 40, confirm_metadata_only=value))
                 gate(env)
 
     def test_input_shape_and_requested_sha(self):
@@ -318,7 +333,8 @@ class ToolchainProbeContract(unittest.TestCase):
         self.assertNotIn('importlib', SCRIPT)
         self.assertNotIn('require_reviewed_runner_pins', SCRIPT)
         actions = re.findall(r'uses: (\S+)', TEXT)
-        self.assertEqual(actions, ['actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02'] * 2)
+        self.assertEqual(
+            actions, ['actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02'] * 2)
 
     def test_read_only_permissions_and_time_bound(self):
         self.assertEqual(re.findall(r'^\s+contents: (\S+)', TEXT, re.M), ['read', 'read'])
@@ -337,7 +353,8 @@ class ToolchainProbeContract(unittest.TestCase):
             self.assertFalse(any(k.arg == 'shell' for k in call.keywords))
         # Every inline query call has a fixed metadata-only operation identifier.
         for token in ('-dumpfullversion', '-dumpversion', '-print-prog-name=ld',
-                      "['ld', '--version']", 'dpkg-query', '--modversion', '-providers', 'FileVersionInfo'):
+                      "['ld', '--version']", 'dpkg-query', '--modversion', '-providers',
+                      'FileVersionInfo'):
             if token == "['ld', '--version']":
                 token = "[ld or 'ld', '--version']"
             self.assertIn(token, SCRIPT)
@@ -353,7 +370,8 @@ class ToolchainProbeContract(unittest.TestCase):
         self.assertEqual(fields['failure_code'].value, 'PIN_REVIEW_REQUIRED')
         self.assertEqual(fields['pin_approval'].value, 'NOT_GRANTED')
         for key in ('requested_sha', 'dispatch_sha', 'run_id', 'attempt', 'image',
-                    'commands', 'observations', 'files', 'missing', 'independent_official_image_comparison'):
+                    'commands', 'observations', 'files', 'missing',
+                    'independent_official_image_comparison'):
             self.assertIn(key, fields)
         self.assertNotRegex(SCRIPT, r"r\[['\"](?:status|failure_code|pin_approval)['\"]\]\s*=")
         self.assertNotIn('C2_BUILD_AND_BOUNDED_TESTS_PASS', TEXT)
@@ -372,13 +390,15 @@ class ToolchainProbeContract(unittest.TestCase):
             pass
 
         for result in (types.SimpleNamespace(returncode=1, stdout=b'', stderr=b''),
-                       types.SimpleNamespace(returncode=0, stdout=b'x' * 16385, stderr=b''), Timeout()):
-            def fake_run(*args, **kwargs):
+                       types.SimpleNamespace(returncode=0, stdout=b'x' * 16385, stderr=b''),
+                       Timeout()):
+            def fake_run(*args, result=result, **kwargs):
                 self.assertEqual(kwargs['timeout'], 10)
                 if isinstance(result, Exception):
                     raise result
                 return result
-            namespace = dict(r=dict(commands={}, missing=[]), e={}, os=types.SimpleNamespace(devnull='null'),
+            namespace = dict(r=dict(commands={}, missing=[]), e={},
+                             os=types.SimpleNamespace(devnull='null'),
                              subprocess=types.SimpleNamespace(run=fake_run, TimeoutExpired=Timeout))
             query = function('query', namespace)
             self.assertEqual(query('fixture', ['inert']), '')
@@ -402,14 +422,18 @@ class ToolchainProbeContract(unittest.TestCase):
         self.assertIn('path: ${{ steps.inventory.outputs.receipt }}', TEXT)
         self.assertNotIn('**', TEXT)
         self.assertIn('retention-days: 7', TEXT)
-        self.assertLess(SCRIPT.index("require(e['GITHUB_REPOSITORY']"), SCRIPT.index('subprocess.run'))
-        self.assertLess(SCRIPT.index("require(values['confirm_metadata_only'] is True)"), SCRIPT.index('base.mkdir()'))
+        self.assertLess(
+            SCRIPT.index("require(e['GITHUB_REPOSITORY']"), SCRIPT.index('subprocess.run'))
+        self.assertLess(
+            SCRIPT.index("require(values['confirm_metadata_only'] is True)"),
+            SCRIPT.index('base.mkdir()'))
 
 
 
 # v1 contracts above continue to exercise the original emitter. v2 is a separate
 # artifact and is intentionally never accepted by the unchanged native v1 parser.
-SELECTED_SCRIPT = textwrap.dedent(TEXT.split('        run: |-\n', 1)[1].split('      - uses:', 1)[0])
+SELECTED_SCRIPT = textwrap.dedent(
+    TEXT.split('        run: |-\n', 1)[1].split('      - uses:', 1)[0])
 SELECTED_TREE = ast.parse(SELECTED_SCRIPT)
 
 
@@ -507,32 +531,37 @@ class SelectedProbeBehavior(unittest.TestCase):
     """Execute actual v2 Python with all process and filesystem effects mocked."""
 
     def run_selected(self, platform='linux', mutation=None, failure=None):
-        from unittest import mock
         import contextlib
         import os
         import subprocess
+        from unittest import mock
 
         memory = SelectedMemory(platform)
         root = '/runner' if platform == 'linux' else 'C:/runner'
         env = dict(fixture(), RUNNER_TEMP=root, GITHUB_OUTPUT='memory-output')
         env.update(R6_LABEL='ubuntu-24.04' if platform == 'linux' else 'windows-2022')
         env['R6_V1_RECEIPT'] = str(memory.pure(root) / 'r6-toolchain-123-1/receipt.json')
-        old = dict(schema=1, status='UNREVIEWED', purpose='METADATA_ONLY', pin_approval='NOT_GRANTED',
+        old = dict(schema=1, status='UNREVIEWED', purpose='METADATA_ONLY',
+                   pin_approval='NOT_GRANTED',
                    native_build='NOT_RUN', collection_status='COLLECTED_UNREVIEWED', missing=[],
                    requested_sha='a' * 40, dispatch_sha='a' * 40, run_id='123', attempt='1',
-                   runner_label=env['R6_LABEL'], image={'runner_architecture': 'x86_64' if platform == 'linux' else 'AMD64'},
+                   runner_label=env['R6_LABEL'],
+                   image={'runner_architecture': 'x86_64' if platform == 'linux' else 'AMD64'},
                    observations={}, files={})
         outputs, calls = {}, []
 
         def artifact(name, path):
             memory.put(path, ('synthetic:' + name).encode())
-            old['files'][name] = dict(status='OBSERVED', sha256=hashlib.sha256(memory.files[str(memory.pure(path))]).hexdigest())
+            old['files'][name] = dict(
+                status='OBSERVED',
+                sha256=hashlib.sha256(memory.files[str(memory.pure(path))]).hexdigest())
 
         def observation(name, value):
             old['observations'][name] = dict(value=value)
 
         if platform == 'linux':
-            for name, value in (('gcc_exact', '13.3.0'), ('linker_exact', '2.42'), ('openssl_pkgconfig', '3.0.13')):
+            for name, value in (('gcc_exact', '13.3.0'), ('linker_exact', '2.42'),
+                                ('openssl_pkgconfig', '3.0.13')):
                 observation(name, value)
             for name, path in (('gcc', '/usr/bin/x86_64-linux-gnu-gcc-13'),
                                ('linker', '/usr/bin/x86_64-linux-gnu-ld.bfd'),
@@ -544,21 +573,28 @@ class SelectedProbeBehavior(unittest.TestCase):
                 artifact(name, path)
             for name in ('libssl', 'libcrypto'):
                 memory.put('/usr/lib/x86_64-linux-gnu/pkgconfig/' + name + '.pc')
-                memory.alias('/usr/lib/x86_64-linux-gnu/' + name + '.so', '/usr/lib/x86_64-linux-gnu/' + name + '.so.3')
+                memory.alias('/usr/lib/x86_64-linux-gnu/' + name + '.so',
+                             '/usr/lib/x86_64-linux-gnu/' + name + '.so.3')
             memory.alias('/usr/bin/gcc', '/usr/bin/x86_64-linux-gnu-gcc-13')
             memory.alias('/usr/bin/ld', '/usr/bin/x86_64-linux-gnu-ld.bfd')
             memory.put('/usr/bin/pkgconf')
             memory.alias('/usr/bin/pkg-config', '/usr/bin/pkgconf')
-            gcc, ld, pkg = '/usr/bin/x86_64-linux-gnu-gcc-13', '/usr/bin/x86_64-linux-gnu-ld.bfd', '/usr/bin/pkgconf'
+            gcc = '/usr/bin/x86_64-linux-gnu-gcc-13'
+            ld, pkg = '/usr/bin/x86_64-linux-gnu-ld.bfd', '/usr/bin/pkgconf'
             outputs.update({(gcc, '-print-prog-name=ld'): 'ld',
-                            (gcc, '--version'): 'x86_64-linux-gnu-gcc-13 (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0\nCopyright',
+                            (gcc, '--version'): (
+                                'x86_64-linux-gnu-gcc-13 '
+                                '(Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0\nCopyright'),
                             (gcc, '-dumpmachine'): 'x86_64-linux-gnu',
                             (ld, '--version'): 'GNU ld (GNU Binutils for Ubuntu) 2.42\nCopyright',
-                            (pkg, '--cflags', 'openssl'): '', (pkg, '--libs', 'openssl'): '-lssl -lcrypto'})
+                            (pkg, '--cflags', 'openssl'): '',
+                            (pkg, '--libs', 'openssl'): '-lssl -lcrypto'})
             for name in ('openssl', 'libssl', 'libcrypto'):
                 outputs[(pkg, '--modversion', name)] = '3.0.13'
-                outputs[(pkg, '--path', name)] = '/usr/lib/x86_64-linux-gnu/pkgconfig/' + name + '.pc'
-                for key, value in (('includedir', '/usr/include'), ('libdir', '/usr/lib/x86_64-linux-gnu'),
+                outputs[(pkg, '--path', name)] = (
+                    '/usr/lib/x86_64-linux-gnu/pkgconfig/' + name + '.pc')
+                for key, value in (('includedir', '/usr/include'),
+                                   ('libdir', '/usr/lib/x86_64-linux-gnu'),
                                    ('pcfiledir', '/usr/lib/x86_64-linux-gnu/pkgconfig')):
                     outputs[(pkg, '--variable=' + key, name)] = value
             selection = None
@@ -570,35 +606,55 @@ class SelectedProbeBehavior(unittest.TestCase):
             kits = memory.pure('C:/Programs32/Windows Kits/10')
             base = vs / 'VC/Tools/MSVC/14.44.35207'
             sdk = '10.0.26100.0'
-            for name, value in (('visual_studio_exact', '17.14.37906.3'), ('selected_toolset', '14.44.35207'), ('selected_sdk', sdk)):
+            for name, value in (('visual_studio_exact', '17.14.37906.3'),
+                                ('selected_toolset', '14.44.35207'), ('selected_sdk', sdk)):
                 observation(name, value)
-            for name, path in (('cl', base / 'bin/Hostx64/x64/cl.exe'), ('link', base / 'bin/Hostx64/x64/link.exe'),
-                               ('toolset_selection', vs / 'VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt'),
-                               ('msvc_header', base / 'include/vcruntime.h'), ('msvc_library', base / 'lib/x64/libcmt.lib'),
+            for name, path in (('cl', base / 'bin/Hostx64/x64/cl.exe'),
+                               ('link', base / 'bin/Hostx64/x64/link.exe'),
+                               ('toolset_selection',
+                                vs / 'VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt'),
+                               ('msvc_header', base / 'include/vcruntime.h'),
+                               ('msvc_library', base / 'lib/x64/libcmt.lib'),
                                ('sdk_bcrypt_header', kits / 'Include' / sdk / 'shared/bcrypt.h'),
                                ('sdk_windows_header', kits / 'Include' / sdk / 'um/Windows.h'),
-                               ('sdk_bcrypt_import_library', kits / 'Lib' / sdk / 'um/x64/bcrypt.lib'),
-                               ('sdk_advapi_import_library', kits / 'Lib' / sdk / 'um/x64/advapi32.lib')):
+                               ('sdk_bcrypt_import_library',
+                                kits / 'Lib' / sdk / 'um/x64/bcrypt.lib'),
+                               ('sdk_advapi_import_library',
+                                kits / 'Lib' / sdk / 'um/x64/advapi32.lib')):
                 artifact(name, path)
             # Selection text is a fact, not binary banner inference.
             path = str(vs / 'VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt')
             memory.files[path] = b'14.44.35207\n'
-            old['files']['toolset_selection']['sha256'] = hashlib.sha256(memory.files[path]).hexdigest()
-            for path in (kits / 'Include' / sdk / 'ucrt/corecrt.h', kits / 'Lib' / sdk / 'ucrt/x64/ucrt.lib',
-                         vs / 'Common7/Tools/VsDevCmd.bat', memory.pure(env['ProgramFiles']) / 'PowerShell/7/pwsh.exe'):
+            old['files']['toolset_selection']['sha256'] = (
+                hashlib.sha256(memory.files[path]).hexdigest())
+            for path in (kits / 'Include' / sdk / 'ucrt/corecrt.h',
+                         kits / 'Lib' / sdk / 'ucrt/x64/ucrt.lib',
+                         vs / 'Common7/Tools/VsDevCmd.bat',
+                         memory.pure(env['ProgramFiles']) / 'PowerShell/7/pwsh.exe'):
                 memory.put(path)
             selection = dict(vc_root=str(base), vc_version='14.44.35207', sdk_root=str(kits),
-                             sdk_version=sdk + '\\', sdk_lib_version=sdk + '\\', ucrt_root=str(kits),
+                             sdk_version=sdk + '\\', sdk_lib_version=sdk + '\\',
+                             ucrt_root=str(kits),
                              ucrt_version=sdk, host='x64', target='x64',
-                             include=';'.join(map(str, (base / 'include', kits / 'Include' / sdk / 'ucrt',
-                                                       kits / 'Include' / sdk / 'shared', kits / 'Include' / sdk / 'um'))),
-                             lib=';'.join(map(str, (base / 'lib/x64', kits / 'Lib' / sdk / 'ucrt/x64', kits / 'Lib' / sdk / 'um/x64'))),
-                             cl=str(base / 'bin/Hostx64/x64/cl.exe'), link=str(base / 'bin/Hostx64/x64/link.exe'))
-            vswhere = str(memory.pure(env['ProgramFiles(x86)']) / 'Microsoft Visual Studio/Installer/vswhere.exe')
-            outputs[(vswhere, '-latest', '-products', '*', '-requires', 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64', '-format', 'json', '-utf8')] = json.dumps([
+                             include=';'.join(map(str, (
+                                 base / 'include', kits / 'Include' / sdk / 'ucrt',
+                                 kits / 'Include' / sdk / 'shared',
+                                 kits / 'Include' / sdk / 'um'))),
+                             lib=';'.join(map(str, (
+                                 base / 'lib/x64', kits / 'Lib' / sdk / 'ucrt/x64',
+                                 kits / 'Lib' / sdk / 'um/x64'))),
+                             cl=str(base / 'bin/Hostx64/x64/cl.exe'),
+                             link=str(base / 'bin/Hostx64/x64/link.exe'))
+            vswhere = str(memory.pure(env['ProgramFiles(x86)']) /
+                          'Microsoft Visual Studio/Installer/vswhere.exe')
+            outputs[(vswhere, '-latest', '-products', '*', '-requires',
+                     'Microsoft.VisualStudio.Component.VC.Tools.x86.x64',
+                     '-format', 'json', '-utf8')] = json.dumps([
                 dict(installationVersion='17.14.37906.3', installationPath=str(vs))])
-            outputs[(selection['cl'], '/?')] = 'Microsoft (R) C/C++ Optimizing Compiler Version 19.44.35230 for x64\nhelp'
-            outputs[(selection['link'], '/?')] = 'Microsoft (R) Incremental Linker Version 14.44.35230\nhelp'
+            outputs[(selection['cl'], '/?')] = (
+                'Microsoft (R) C/C++ Optimizing Compiler Version 19.44.35230 for x64\nhelp')
+            outputs[(selection['link'], '/?')] = (
+                'Microsoft (R) Incremental Linker Version 14.44.35230\nhelp')
 
         state = dict(memory=memory, old=old, outputs=outputs, selection=selection, env=env)
         if mutation:
@@ -634,7 +690,8 @@ class SelectedProbeBehavior(unittest.TestCase):
                 process.timeout = False
                 if failure:
                     output, process.returncode, process.timeout = failure(tuple(argv), output)
-                process.stdout = io.BytesIO(output if isinstance(output, bytes) else output.encode())
+                process.stdout = io.BytesIO(
+                    output if isinstance(output, bytes) else output.encode())
 
             def wait(process, timeout):
                 self.assertIn(timeout, (10, 2))
@@ -653,12 +710,15 @@ class SelectedProbeBehavior(unittest.TestCase):
         with (mock.patch.dict(os.environ, env, clear=True),
               mock.patch('sys.platform', 'linux' if platform == 'linux' else 'win32'),
               mock.patch.object(pathlib, 'Path', memory.Path),
-              mock.patch('shutil.which', side_effect=lambda name, **kw: '/usr/bin/' + name if '/' not in name else name),
+              mock.patch('shutil.which', side_effect=lambda name, **kw: (
+                  '/usr/bin/' + name if '/' not in name else name)),
               mock.patch('subprocess.Popen', Process),
-              mock.patch('subprocess.run', side_effect=AssertionError('No v1/other process calls in v2')),
+              mock.patch('subprocess.run', side_effect=AssertionError(
+                  'No v1/other process calls in v2')),
               mock.patch('builtins.open', return_value=contextlib.nullcontext(io.StringIO()))):
             try:
-                exec(compile(SELECTED_SCRIPT, '<selected-metadata-fixture>', 'exec', optimize=2), {})
+                exec(
+                    compile(SELECTED_SCRIPT, '<selected-metadata-fixture>', 'exec', optimize=2), {})
             except SystemExit as exc:
                 error = str(exc)
         self.assertEqual(len(memory.writes), 1)
@@ -677,7 +737,8 @@ class SelectedProbeBehavior(unittest.TestCase):
         self.assertIsNone(error)
         self.assertEqual(receipt['collection_status'], 'COLLECTED_UNREVIEWED')
         self.assertEqual(receipt['files']['linker']['identity'], 'bin/x86_64-linux-gnu-ld.bfd')
-        self.assertEqual(receipt['files']['libcrypto']['identity'], 'lib/x86_64-linux-gnu/libcrypto.so.3')
+        self.assertEqual(
+            receipt['files']['libcrypto']['identity'], 'lib/x86_64-linux-gnu/libcrypto.so.3')
         self.assertEqual(receipt['facts']['gcc_exact'], '13.3.0')
         self.assertEqual(receipt['facts']['gcc_distribution_version'], '13.3.0-6ubuntu2~24.04.1')
         self.assertEqual(receipt['facts']['linker_exact'], '2.42')
@@ -691,7 +752,8 @@ class SelectedProbeBehavior(unittest.TestCase):
         self.assertEqual(receipt['facts']['cl_banner_token'], '19.44.35230')
         self.assertEqual(receipt['facts']['link_banner_token'], '14.44.35230')
         self.assertEqual(receipt['facts']['selected_sdk'], '10.0.26100.0')
-        self.assertEqual(receipt['files']['cl']['identity'], 'VC/Tools/MSVC/14.44.35207/bin/Hostx64/x64/cl.exe')
+        self.assertEqual(
+            receipt['files']['cl']['identity'], 'VC/Tools/MSVC/14.44.35207/bin/Hostx64/x64/cl.exe')
         self.assertEqual(len(receipt['files']), 12)
         self.assertEqual(len(calls), 4)
         self.assertEqual([argv[-1] for argv, _ in calls[-2:]], ['/?', '/?'])
@@ -699,14 +761,23 @@ class SelectedProbeBehavior(unittest.TestCase):
 
     def test_linux_linker_version_arch_flags_and_pkgconfig_mismatches_fail_closed(self):
         mutations = [
-            lambda s: s['outputs'].__setitem__(('/usr/bin/x86_64-linux-gnu-gcc-13', '-print-prog-name=ld'), '/private/ld'),
-            lambda s: s['outputs'].__setitem__(('/usr/bin/x86_64-linux-gnu-gcc-13', '-dumpmachine'), 'aarch64-linux-gnu'),
-            lambda s: s['outputs'].__setitem__(('/usr/bin/x86_64-linux-gnu-ld.bfd', '--version'), 'GNU gold 2.42'),
-            lambda s: s['outputs'].__setitem__(('/usr/bin/pkgconf', '--cflags', 'openssl'), '-I/private/headers'),
-            lambda s: s['outputs'].__setitem__(('/usr/bin/pkgconf', '--libs', 'openssl'), '-lcrypto -lssl'),
-            lambda s: s['outputs'].__setitem__(('/usr/bin/pkgconf', '--variable=libdir', 'libssl'), '/usr/lib'),
-            lambda s: s['outputs'].__setitem__(('/usr/bin/pkgconf', '--modversion', 'libcrypto'), '3.0.14'),
-            lambda s: s['memory'].alias('/usr/lib/x86_64-linux-gnu/libcrypto.so', '/usr/lib/x86_64-linux-gnu/libssl.so.3'),
+            lambda s: s['outputs'].__setitem__(
+                ('/usr/bin/x86_64-linux-gnu-gcc-13', '-print-prog-name=ld'), '/private/ld'),
+            lambda s: s['outputs'].__setitem__(
+                ('/usr/bin/x86_64-linux-gnu-gcc-13', '-dumpmachine'), 'aarch64-linux-gnu'),
+            lambda s: s['outputs'].__setitem__(
+                ('/usr/bin/x86_64-linux-gnu-ld.bfd', '--version'), 'GNU gold 2.42'),
+            lambda s: s['outputs'].__setitem__(
+                ('/usr/bin/pkgconf', '--cflags', 'openssl'), '-I/private/headers'),
+            lambda s: s['outputs'].__setitem__(
+                ('/usr/bin/pkgconf', '--libs', 'openssl'), '-lcrypto -lssl'),
+            lambda s: s['outputs'].__setitem__(
+                ('/usr/bin/pkgconf', '--variable=libdir', 'libssl'), '/usr/lib'),
+            lambda s: s['outputs'].__setitem__(
+                ('/usr/bin/pkgconf', '--modversion', 'libcrypto'), '3.0.14'),
+            lambda s: s['memory'].alias(
+                '/usr/lib/x86_64-linux-gnu/libcrypto.so',
+                '/usr/lib/x86_64-linux-gnu/libssl.so.3'),
         ]
         for index, mutation in enumerate(mutations):
             with self.subTest(index=index):
@@ -716,7 +787,9 @@ class SelectedProbeBehavior(unittest.TestCase):
 
     def test_windows_wrong_compiler_sdk_arch_search_order_and_banner_deny(self):
         def shadow(s):
-            path = s['memory'].put('C:/Programs64/Microsoft Visual Studio/2022/Enterprise/VC/Tools/MSVC/14.44.35207/include/Windows.h')
+            path = s['memory'].put(
+                'C:/Programs64/Microsoft Visual Studio/2022/Enterprise/'
+                'VC/Tools/MSVC/14.44.35207/include/Windows.h')
             self.assertTrue(path.is_file())
         mutations = [shadow]
         for key, value in (('target', 'x86'), ('host', 'arm64'), ('sdk_version', '10.0.22621.0\\'),
@@ -738,7 +811,7 @@ class SelectedProbeBehavior(unittest.TestCase):
     def test_both_platforms_digest_mismatch_and_missing_selected_file_deny(self):
         for platform, name in (('linux', 'gcc'), ('windows', 'cl')):
             for operation in ('digest', 'missing'):
-                def mutate(s):
+                def mutate(s, operation=operation, name=name, platform=platform):
                     if operation == 'digest':
                         s['old']['files'][name]['sha256'] = 'f' * 64
                     else:
@@ -753,18 +826,23 @@ class SelectedProbeBehavior(unittest.TestCase):
     def test_metadata_nonzero_timeout_output_and_encoding_failures_deny(self):
         for platform in ('linux', 'windows'):
             for output, code, timeout in ((b'', 1, False), (b'', 2, False), (b'', -1, False),
-                                          (b'', 0, True), (b'x' * 65537, 0, False), (b'\xff', 0, False)):
+                                          (b'', 0, True), (b'x' * 65537, 0, False),
+                                          (b'\xff', 0, False)):
                 with self.subTest(platform=platform, code=code, timeout=timeout, size=len(output)):
-                    receipt, _, error = self.run_selected(platform, failure=lambda argv, value: (output, code, timeout))
+                    receipt, _, error = self.run_selected(
+                        platform, failure=lambda argv, value, output=output, code=code,
+                        timeout=timeout: (output, code, timeout))
                     self.assertEqual(receipt['collection_status'], 'INCOMPLETE')
                     self.assertIsNotNone(error)
-                    self.assertTrue(all(row['outcome'] == 'UNAVAILABLE' for row in receipt['commands'].values()))
+                    self.assertTrue(all(
+                        row['outcome'] == 'UNAVAILABLE' for row in receipt['commands'].values()))
 
     def test_legacy_binding_incomplete_or_approved_states_deny_before_commands(self):
         for key, value in (('schema', True), ('dispatch_sha', 'b' * 40), ('run_id', '124'),
                            ('runner_label', 'windows-2022'), ('pin_approval', 'GRANTED'),
                            ('collection_status', 'INCOMPLETE'), ('missing', ['gcc'])):
-            receipt, calls, error = self.run_selected(mutation=lambda s: s['old'].__setitem__(key, value))
+            receipt, calls, error = self.run_selected(
+                mutation=lambda s, key=key, value=value: s['old'].__setitem__(key, value))
             self.assertEqual(receipt['collection_status'], 'INCOMPLETE')
             self.assertEqual(calls, [])
             self.assertIsNotNone(error)
@@ -773,7 +851,7 @@ class SelectedProbeBehavior(unittest.TestCase):
         for tool in ('cl.exe', 'link.exe'):
             for code, timeout in ((1, False), (2, False), (-1, False),
                                   (False, False), (True, False), (0, True)):
-                def fail_help(argv, output):
+                def fail_help(argv, output, tool=tool, code=code, timeout=timeout):
                     if argv[0].endswith(tool) and argv[-1] == '/?':
                         return output, code, timeout
                     return output, 0, False
@@ -791,7 +869,7 @@ class SelectedProbeBehavior(unittest.TestCase):
         for name in names:
             with self.subTest(name=name):
                 receipt, _, error = self.run_selected(
-                    'windows', mutation=lambda s: s['old']['files'].pop(name))
+                    'windows', mutation=lambda s, name=name: s['old']['files'].pop(name))
                 self.assertEqual(receipt['collection_status'], 'INCOMPLETE')
                 self.assertIsNotNone(error)
 
@@ -813,12 +891,15 @@ class SelectedProbeBehavior(unittest.TestCase):
     def test_output_allowlist_sanitizes_paths_and_never_contains_env_or_argv(self):
         for platform in ('linux', 'windows'):
             receipt, _, _ = self.run_selected(platform)
-            self.assertEqual(set(receipt), {'schema', 'purpose', 'status', 'pin_approval', 'native_build', 'C2',
-                'host_disk_guard', 'S3_S4', 'requested_sha', 'dispatch_sha', 'run_id', 'attempt', 'runner_label',
-                'legacy_receipt_sha256', 'facts', 'files', 'commands', 'missing', 'host_api_verification',
+            self.assertEqual(set(receipt), {
+                'schema', 'purpose', 'status', 'pin_approval', 'native_build', 'C2',
+                'host_disk_guard', 'S3_S4', 'requested_sha', 'dispatch_sha', 'run_id',
+                'attempt', 'runner_label', 'legacy_receipt_sha256', 'facts', 'files',
+                'commands', 'missing', 'host_api_verification',
                 'vendor_file_provenance', 'collection_status'})
             output = json.dumps(receipt)
-            for token in ('C:', '/usr/', '/runner', 'PATH', 'INCLUDE', 'argv', 'env', 'command_line'):
+            for token in ('C:', '/usr/', '/runner', 'PATH', 'INCLUDE', 'argv', 'env',
+                          'command_line'):
                 self.assertNotIn(token, output)
             for row in receipt['files'].values():
                 self.assertEqual(set(row), {'identity', 'sha256'})
@@ -830,12 +911,14 @@ class SelectedProbeBehavior(unittest.TestCase):
             _, calls, _ = self.run_selected(platform)
             for argv, _ in calls:
                 joined = ' '.join(argv)
-                for token in ('/Bv', '/Zs', '/TC', '/OUT:', '-o ', '-E ', '-c ', '.c"', '.obj', '.o '):
+                for token in ('/Bv', '/Zs', '/TC', '/OUT:', '-o ', '-E ', '-c ', '.c"',
+                              '.obj', '.o '):
                     self.assertNotIn(token, joined)
                 if argv[0].endswith(('cl.exe', 'link.exe')):
                     self.assertEqual(argv[1:], ('/?',))
-        self.assertNotIn('FileVersion', ast.unparse(next(n for n in SELECTED_TREE.body
-                                                       if isinstance(n, ast.FunctionDef) and n.name == 'banners')).split('#')[0])
+        self.assertNotIn('FileVersion', ast.unparse(next(
+            n for n in SELECTED_TREE.body
+            if isinstance(n, ast.FunctionDef) and n.name == 'banners')).split('#')[0])
 
     def test_v1_emitter_bytes_pins_matrix_trigger_and_allowlist_preserved(self):
         legacy = WORKFLOW.read_bytes().split(b'      # Additive v2 sidecar:', 1)[0]

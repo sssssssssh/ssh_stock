@@ -164,12 +164,24 @@ def test_yaml_loader_preserves_unquoted_on_and_typed_booleans():
 
 def test_inventory_covers_every_workflow_and_no_hidden_trigger_chain():
     contracts_only = {"a4233-observer-contracts.yml"}
-    # Approved seventh entry; an eighth unknown workflow remains refused.
+    # Exact approved categories; only the pending C2 file may remain untracked.
     single_diagnostic = {"biz-perf-03-b-once.yml"}
     linux_install_only = {"biz-perf-04-d-linux-install.yml"}
-    assert {p.name for p in (ROOT / ".github/workflows").glob("*.yml")} == (
+    metadata_only_manual = {"r6-c2-toolchain-probe.yml"}
+    authorized = (
         set(EXPENSIVE) | contracts_only | single_diagnostic | linux_install_only
+        | metadata_only_manual
     )
+    local = {p.name for p in (ROOT / ".github/workflows").glob("*.yml")}
+    pending_untracked = {"r6-c2-native.yml"}
+    assert local <= authorized | pending_untracked
+    tracked = {
+        Path(path).name for path in subprocess.check_output(
+            ["git", "ls-files", "--", ".github/workflows/*.yml"], cwd=ROOT, text=True
+        ).splitlines()
+    }
+    assert tracked == authorized
+    assert local - tracked <= pending_untracked
     inventory = (ROOT / "docs/acceptance/a4_ci_workflow_inventory.md").read_text(encoding="utf-8")
     for name in EXPENSIVE:
         value = workflow(name)
@@ -204,6 +216,57 @@ def test_inventory_covers_every_workflow_and_no_hidden_trigger_chain():
 
         assert name in inventory and name not in EXPENSIVE
         workflow_contract(workflow(name))
+    for name in metadata_only_manual:
+        value = workflow(name)
+        assert name in inventory and value["name"] in inventory
+        assert set(value) == {"name", "on", "permissions", "concurrency", "jobs"}
+        assert set(value["on"]) == {"workflow_dispatch"}
+        assert set(value["jobs"]) == {"inventory"}
+        job = value["jobs"]["inventory"]
+        assert set(job) == {"permissions", "strategy", "runs-on", "timeout-minutes", "steps"}
+        assert job["runs-on"] == "${{ matrix.runner }}"
+        assert job["strategy"] == {
+            "fail-fast": False, "matrix": {"runner": ["ubuntu-24.04", "windows-2022"]}}
+        assert job["strategy"]["fail-fast"] is False
+        assert type(job["timeout-minutes"]) is int and 0 < job["timeout-minutes"] <= 5
+        assert value["permissions"] == job["permissions"] == {"contents": "read"}
+        assert value["concurrency"] == {
+            "group": "r6-c2-toolchain-probe-${{ github.ref }}", "cancel-in-progress": False}
+        assert value["concurrency"]["cancel-in-progress"] is False
+        assert "services" not in job
+        assert "secrets" not in yaml.dump(value).lower()
+        steps = job["steps"]
+        assert len(steps) == 4
+        # Reviewed actual inline sources: bounded metadata queries/file hashes only.
+        # Freeze both emitters to reject compile/link inputs, checkout/repo code,
+        # DB/Worker/Tushare/pytest/Alembic/Docker and any added business execution.
+        for index, step_id, title, digest, prefix in (
+            (0, "inventory", "Bind dispatch and collect narrow public metadata",
+             "78574e3be79f83f6cf94f81b906f812501417af0d5a200d734415db0b074e575",
+             "r6-toolchain-"),
+            (2, "selected", "Collect selected toolchain metadata v2",
+             "d59b54f196f8d6f4aa29d3c29bc4fdac0275b691de10f8f07e5102ea3b0d9576",
+             "r6-selected-toolchain-"),
+        ):
+            step = steps[index]
+            env = {"R6_INPUTS": "${{ toJSON(inputs) }}", "R6_LABEL": "${{ matrix.runner }}"}
+            if step_id == "selected":
+                env["R6_V1_RECEIPT"] = "${{ steps.inventory.outputs.receipt }}"
+            assert set(step) == {"name", "id", "shell", "env", "run"}
+            assert step["name"] == title and step["id"] == step_id
+            assert step["shell"] == "python" and step["env"] == env
+            assert hashlib.sha256(step["run"].encode("utf-8")).hexdigest() == digest
+            ast.parse(step["run"])
+            receipt = "${{ steps." + step_id + ".outputs.receipt }}"
+            assert steps[index + 1] == {
+                "uses": "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+                "if": "always() && steps." + step_id + ".outputs.receipt != ''",
+                "with": {
+                    "name": prefix + "${{ matrix.runner }}-${{ github.sha }}-"
+                            "${{ github.run_id }}-${{ github.run_attempt }}",
+                    "path": receipt, "if-no-files-found": "error", "retention-days": 7,
+                },
+            }
 
 
 @pytest.mark.parametrize("event", ["push", "pull_request"])
