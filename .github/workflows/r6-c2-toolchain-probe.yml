@@ -240,3 +240,316 @@ jobs:
           path: ${{ steps.inventory.outputs.receipt }}
           if-no-files-found: error
           retention-days: 7
+
+      # Additive v2 sidecar: v1 script/artifact stays byte-identical for old consumers.
+      # These are observations only. No selected metadata grants a native build.
+      - name: Collect selected toolchain metadata v2
+        id: selected
+        shell: python
+        env:
+          R6_INPUTS: ${{ toJSON(inputs) }}
+          R6_LABEL: ${{ matrix.runner }}
+          R6_V1_RECEIPT: ${{ steps.inventory.outputs.receipt }}
+        run: |-
+          import hashlib, json, os, pathlib, re, shutil, subprocess, sys, threading
+          e = os.environ
+          def need(ok):
+              if not ok:
+                  raise ValueError('SELECTED_METADATA_INVALID')
+          values = json.loads(e['R6_INPUTS'])
+          need(e['GITHUB_EVENT_NAME'] == 'workflow_dispatch')
+          need(e['GITHUB_REPOSITORY'] == 'sssssssssh/ssh_stock' and e['GITHUB_REF'] == 'refs/heads/master')
+          need(re.fullmatch(r'[0-9a-f]{40}', e['GITHUB_SHA']) is not None)
+          need(set(values) == {'target_sha', 'confirm_metadata_only'})
+          need(values['target_sha'] == e['GITHUB_SHA'] and values['confirm_metadata_only'] is True)
+          need(all(re.fullmatch(r'[1-9][0-9]*', e[k]) for k in ('GITHUB_RUN_ID', 'GITHUB_RUN_ATTEMPT')))
+          need((sys.platform, e['R6_LABEL']) in {('linux', 'ubuntu-24.04'), ('win32', 'windows-2022')})
+          r = dict(schema='r6.selected-toolchain.v2', purpose='METADATA_ONLY', status='UNREVIEWED',
+                   pin_approval='NOT_GRANTED', native_build='NOT_RUN', C2='NOT_ADMITTED_TO_RUN',
+                   host_disk_guard='R6_HOST_DISK_GUARD_UNAVAILABLE', S3_S4='BLOCKED',
+                   requested_sha=e['GITHUB_SHA'], dispatch_sha=e['GITHUB_SHA'], run_id=e['GITHUB_RUN_ID'],
+                   attempt=e['GITHUB_RUN_ATTEMPT'], runner_label=e['R6_LABEL'], legacy_receipt_sha256=None,
+                   facts={}, files={}, commands={}, missing=[],
+                   host_api_verification='UNVERIFIED_OFFLINE', vendor_file_provenance='NOT_ESTABLISHED')
+          # No raw output, argv, absolute path or arbitrary environment is emitted.
+          def fact(name, value):
+              need(isinstance(value, str) and re.fullmatch(r'[A-Za-z0-9_.+() ~:-]{1,160}', value) is not None)
+              r['facts'][name] = value
+          def resolved(path):
+              p = pathlib.Path(path)
+              need(p.is_absolute())
+              return p.resolve(strict=True)
+          def same(left, right):
+              need(resolved(left) == resolved(right))
+          def digest(path):
+              p = resolved(path)
+              need(p.is_file() and 0 < p.stat().st_size <= 128 * 1024 * 1024)
+              h = hashlib.sha256()
+              size = 0
+              with p.open('rb') as stream:
+                  for chunk in iter(lambda: stream.read(1024 * 1024), b''):
+                      size += len(chunk)
+                      need(size <= 128 * 1024 * 1024)
+                      h.update(chunk)
+              need(size == p.stat().st_size)
+              return h.hexdigest()
+          def record(name, path, root, legacy=None):
+              p, root = resolved(path), resolved(root)
+              identity = p.relative_to(root).as_posix()
+              need(re.fullmatch(r'[A-Za-z0-9_./+-]{1,180}', identity) is not None)
+              need('..' not in identity.split('/'))
+              value = digest(p)
+              if legacy is not None:
+                  row = old['files'][legacy]
+                  need(row['status'] == 'OBSERVED' and re.fullmatch(r'[0-9a-f]{64}', row['sha256']) is not None)
+                  need(value == row['sha256'])
+              r['files'][name] = dict(identity=identity, sha256=value)
+          def metadata(name, argv, env, accepted=(0,)):
+              # Hard 64 KiB combined pipe cap, 10 s deadline; no shell=True.
+              # cl /? uses 0; link /? uses 0. No nonzero status is accepted.
+              row = dict(exit_code=None, outcome='UNAVAILABLE', timeout_seconds=10, output_limit_bytes=65536)
+              r['commands'][name] = row
+              proc = None
+              reader = None
+              chunks, errors = [], []
+              def read_pipe():
+                  try:
+                      data = proc.stdout.read(65537)
+                      chunks.append(data)
+                      if len(data) > 65536:
+                          proc.kill()
+                  except (OSError, ValueError):
+                      errors.append(True)
+              try:
+                  need(accepted == (0,))
+                  if name == 'vsdevcmd_selection':
+                      # Avoid list2cmdline backslash-quoting: cmd uses its own quoting grammar.
+                      need(sys.platform == 'win32' and len(argv) == 6 and argv[1:5] == ['/d', '/v:off', '/s', '/c'])
+                      command_line = '"' + argv[0] + '" /d /v:off /s /c "' + argv[5] + '"'
+                      proc = subprocess.Popen(command_line, executable=argv[0], stdin=subprocess.DEVNULL,
+                                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                              env=env, cwd=e['RUNNER_TEMP'], shell=False)
+                  else:
+                      proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                              stderr=subprocess.STDOUT, env=env, cwd=e['RUNNER_TEMP'], shell=False)
+                  reader = threading.Thread(target=read_pipe, daemon=True)
+                  reader.start()
+                  try:
+                      row['exit_code'] = proc.wait(timeout=10)
+                  except subprocess.TimeoutExpired:
+                      proc.kill()
+                      proc.wait(timeout=2)
+                      raise ValueError('SELECTED_METADATA_INVALID') from None
+                  reader.join(timeout=2)
+                  need(not reader.is_alive() and not errors and len(chunks) == 1)
+                  data = chunks[0]
+                  need(type(row['exit_code']) is int and row['exit_code'] in accepted and len(data) <= 65536)
+                  result = data.decode('utf-8', errors='strict').strip()
+                  row['outcome'] = 'OBSERVED'
+                  return result
+              finally:
+                  if proc is not None:
+                      if proc.poll() is None:
+                          proc.kill()
+                          proc.wait(timeout=2)
+                      # Never wait on a pipe lock held by a surviving reader after timeout.
+                      if reader is None or not reader.is_alive():
+                          proc.stdout.close()
+          def old_value(name):
+              return old['observations'][name]['value']
+          def choose(directories, filename):
+              need(0 < len(directories) <= 32)
+              paths = [resolved(p) for p in directories]
+              need(len(paths) == len(set(paths)))
+              candidates = [p / filename for p in paths if (p / filename).is_file()]
+              need(bool(candidates))
+              return resolved(candidates[0])
+          def windows_selection(vs, kits, toolset, sdk, selection):
+              # First match in the initialized search lists must be our exact file.
+              base = vs / 'VC/Tools/MSVC' / toolset
+              need(set(selection) == {'vc_root', 'vc_version', 'sdk_root', 'sdk_version', 'sdk_lib_version',
+                   'ucrt_root', 'ucrt_version', 'host', 'target', 'include', 'lib', 'cl', 'link'})
+              need(selection['host'] == selection['target'] == 'x64')
+              need(selection['vc_version'].rstrip('\\') == toolset)
+              need(selection['sdk_version'].rstrip('\\') == sdk)
+              need(selection['sdk_lib_version'].rstrip('\\') == sdk and selection['ucrt_version'] == sdk)
+              same(selection['vc_root'], base)
+              same(selection['sdk_root'], kits)
+              same(selection['ucrt_root'], kits)
+              includes = selection['include'].split(';')
+              libraries = selection['lib'].split(';')
+              # VsDevCmd can add these documented installation directories only.
+              allowed_i = [base / 'include', base / 'atlmfc/include', vs / 'VC/Auxiliary/VS/include']
+              allowed_i += [kits / 'Include' / sdk / s for s in ('ucrt', 'shared', 'um', 'winrt', 'cppwinrt')]
+              allowed_i += [kits.parent / 'NETFXSDK/4.8/include/um']
+              allowed_l = [base / 'lib/x64', base / 'atlmfc/lib/x64', vs / 'VC/Auxiliary/VS/lib/x64',
+                           kits / 'Lib' / sdk / 'ucrt/x64', kits / 'Lib' / sdk / 'um/x64',
+                           kits.parent / 'NETFXSDK/4.8/lib/um/x64']
+              for entries, allowed in ((includes, allowed_i), (libraries, allowed_l)):
+                  permitted = {resolved(p) for p in allowed if p.is_dir()}
+                  need(all(resolved(p) in permitted for p in entries))
+              paths = {'cl': base / 'bin/Hostx64/x64/cl.exe', 'link': base / 'bin/Hostx64/x64/link.exe'}
+              for name in ('cl', 'link'):
+                  same(selection[name], paths[name])
+              for name, filename, directories, expected in (
+                  ('msvc_header', 'vcruntime.h', includes, base / 'include/vcruntime.h'),
+                  ('msvc_library', 'libcmt.lib', libraries, base / 'lib/x64/libcmt.lib'),
+                  ('sdk_bcrypt_header', 'bcrypt.h', includes, kits / 'Include' / sdk / 'shared/bcrypt.h'),
+                  ('sdk_windows_header', 'Windows.h', includes, kits / 'Include' / sdk / 'um/Windows.h'),
+                  ('sdk_bcrypt_import_library', 'bcrypt.lib', libraries, kits / 'Lib' / sdk / 'um/x64/bcrypt.lib'),
+                  ('sdk_advapi_import_library', 'advapi32.lib', libraries, kits / 'Lib' / sdk / 'um/x64/advapi32.lib'),
+                  ('sdk_ucrt_header', 'corecrt.h', includes, kits / 'Include' / sdk / 'ucrt/corecrt.h'),
+                  ('sdk_ucrt_library', 'ucrt.lib', libraries, kits / 'Lib' / sdk / 'ucrt/x64/ucrt.lib')):
+                  paths[name] = choose(directories, filename)
+                  same(paths[name], expected)
+              return paths
+          def banners(cl_text, link_text):
+              # Actual help banners, never derived from binary FileVersionInfo.
+              cl = re.findall(r'^Microsoft \(R\) C/C\+\+ Optimizing Compiler Version (19\.44\.[0-9]{5}) for x64\s*$', cl_text, re.M)
+              link = re.findall(r'^Microsoft \(R\) Incremental Linker Version (14\.44\.[0-9]{5})\s*$', link_text, re.M)
+              need(len(cl) == len(link) == 1 and cl[0].split('.')[1:] == link[0].split('.')[1:])
+              fact('cl_banner_token', cl[0])
+              fact('link_banner_token', link[0])
+          def collect_linux():
+              env = {'PATH': '/usr/bin:/bin', 'LANG': 'C', 'LC_ALL': 'C',
+                     'PKG_CONFIG_LIBDIR': '/usr/lib/x86_64-linux-gnu/pkgconfig:/usr/share/pkgconfig'}
+              gcc = resolved(shutil.which('gcc', path=env['PATH']))
+              same(gcc, '/usr/bin/x86_64-linux-gnu-gcc-13')
+              record('gcc', gcc, '/usr', 'gcc')
+              ld_name = metadata('gcc_selected_ld', [str(gcc), '-print-prog-name=ld'], env)
+              need(ld_name == 'ld' or (ld_name.startswith('/') and not any(c.isspace() for c in ld_name)))
+              ld = resolved(shutil.which(ld_name, path=env['PATH']))
+              same(ld, '/usr/bin/ld')
+              record('linker', ld, '/usr', 'linker')
+              compiler = metadata('gcc_banner', [str(gcc), '--version'], env).splitlines()[0]
+              match = re.fullmatch(r'(?:gcc|x86_64-linux-gnu-gcc-13) \(Ubuntu ([0-9A-Za-z.+~:-]+)\) (13\.3\.0)', compiler)
+              need(match is not None and old_value('gcc_exact') == match[2])
+              fact('gcc_exact', match[2])
+              fact('gcc_distribution_version', match[1])
+              fact('gcc_banner', compiler)
+              target = metadata('gcc_target', [str(gcc), '-dumpmachine'], env)
+              need(target == 'x86_64-linux-gnu')
+              fact('target', target)
+              linker = metadata('ld_banner', [str(ld), '--version'], env).splitlines()[0]
+              need(linker == 'GNU ld (GNU Binutils for Ubuntu) 2.42' and old_value('linker_exact') == '2.42')
+              fact('linker_exact', '2.42')
+              fact('linker_banner', linker)
+              pkg = resolved('/usr/bin/pkg-config')
+              libdir = pathlib.Path('/usr/lib/x86_64-linux-gnu')
+              include = pathlib.Path('/usr/include')
+              for package in ('openssl', 'libssl', 'libcrypto'):
+                  version = metadata(package + '_version', [str(pkg), '--modversion', package], env)
+                  need(version == '3.0.13' and version == old_value('openssl_pkgconfig'))
+                  fact(package + '_version', version)
+                  for key, expected in (('includedir', include), ('libdir', libdir), ('pcfiledir', libdir / 'pkgconfig')):
+                      value = metadata(package + '_' + key, [str(pkg), '--variable=' + key, package], env)
+                      same(value, expected)
+                  pc = metadata(package + '_pc_path', [str(pkg), '--path', package], env)
+                  same(pc, libdir / 'pkgconfig' / (package + '.pc'))
+                  record(package + '_pc', pc, '/usr', 'openssl_pc' if package == 'openssl' else None)
+              cflags = metadata('openssl_cflags', [str(pkg), '--cflags', 'openssl'], env).split()
+              libs = metadata('openssl_libs', [str(pkg), '--libs', 'openssl'], env).split()
+              need(cflags in ([], ['-I/usr/include']))
+              need(libs in (['-lssl', '-lcrypto'], ['-L/usr/lib/x86_64-linux-gnu', '-lssl', '-lcrypto']))
+              fact('openssl_include_selection', 'usr-include')
+              fact('openssl_library_selection', 'usr-lib-x86_64-linux-gnu')
+              fact('openssl_library_order', 'ssl crypto')
+              for name, path in (('evp_header', include / 'openssl/evp.h'),
+                                 ('openssl_version_header', include / 'openssl/opensslv.h'),
+                                 ('libcrypto', libdir / 'libcrypto.so'), ('libssl', libdir / 'libssl.so')):
+                  if name in ('libcrypto', 'libssl'):
+                      same(path, libdir / (name + '.so.3'))
+                  record(name, path, '/usr', name)
+          def collect_windows():
+              programs = resolved(e['ProgramFiles(x86)'])
+              system = resolved(e['SystemRoot'])
+              # Minimal inherited environment; no compiler flags, INCLUDE/LIB, user PATH or AutoRun.
+              env = {k: e[k] for k in ('SystemRoot', 'SystemDrive', 'TEMP', 'TMP', 'ProgramFiles', 'ProgramFiles(x86)', 'ProgramW6432') if k in e}
+              env.update(PATH=str(system / 'System32'), VSLANG='1033', VSCMD_SKIP_SENDTELEMETRY='1',
+                         __VSCMD_ARG_NO_LOGO='1')
+              vswhere = programs / 'Microsoft Visual Studio/Installer/vswhere.exe'
+              raw = metadata('selected_vs_instance', [str(vswhere), '-latest', '-products', '*', '-requires',
+                             'Microsoft.VisualStudio.Component.VC.Tools.x86.x64', '-format', 'json', '-utf8'], env)
+              instances = json.loads(raw)
+              need(type(instances) is list and len(instances) == 1)
+              instance = instances[0]
+              need(instance['installationVersion'] == '17.14.37906.3' == old_value('visual_studio_exact'))
+              vs = resolved(instance['installationPath'])
+              need(vs.is_relative_to(resolved(e['ProgramFiles']) / 'Microsoft Visual Studio/2022'))
+              need(not any(c in str(vs) for c in '"%\r\n&|<>^!'))
+              toolset = (vs / 'VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt').read_text(encoding='utf-8').strip()
+              sdk = old_value('selected_sdk')
+              need(toolset == '14.44.35207' == old_value('selected_toolset') and sdk == '10.0.26100.0')
+              kits = programs / 'Windows Kits/10'
+              devcmd = resolved(vs / 'Common7/Tools/VsDevCmd.bat')
+              pwsh = resolved(pathlib.Path(e['ProgramFiles']) / 'PowerShell/7/pwsh.exe')
+              record('vsdevcmd', devcmd, vs)
+              record('toolset_selection', vs / 'VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt', vs, 'toolset_selection')
+              # Fixed script reads only thirteen allowlisted selection values. No set/environment dump.
+              script = ("$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); "
+                        "[ordered]@{vc_root=$env:VCToolsInstallDir;vc_version=$env:VCToolsVersion;"
+                        "sdk_root=$env:WindowsSdkDir;sdk_version=$env:WindowsSDKVersion;"
+                        "sdk_lib_version=$env:WindowsSDKLibVersion;ucrt_root=$env:UniversalCRTSdkDir;"
+                        "ucrt_version=$env:UCRTVersion;host=$env:VSCMD_ARG_HOST_ARCH;target=$env:VSCMD_ARG_TGT_ARCH;"
+                        "include=$env:INCLUDE;lib=$env:LIB;"
+                        "cl=(Get-Command cl.exe -CommandType Application -ErrorAction Stop).Source;"
+                        "link=(Get-Command link.exe -CommandType Application -ErrorAction Stop).Source} | ConvertTo-Json -Compress")
+              # cmd /d disables AutoRun; /v:off disables delayed expansion. Paths cannot add cmd syntax.
+              need(not any(c in str(pwsh) for c in '"%\r\n&|<>^!'))
+              command = ('call "' + str(devcmd) + '" -no_logo -arch=x64 -host_arch=x64 '
+                         '-vcvars_ver=14.44.35207 -winsdk=10.0.26100.0 >nul && "' + str(pwsh) +
+                         '" -NoLogo -NoProfile -NonInteractive -Command "' + script + '"')
+              raw = metadata('vsdevcmd_selection', [str(system / 'System32/cmd.exe'), '/d', '/v:off', '/s', '/c', command], env)
+              selection = json.loads(raw)
+              paths = windows_selection(vs, kits, toolset, sdk, selection)
+              fact('visual_studio_exact', instance['installationVersion'])
+              fact('selected_toolset', toolset)
+              fact('selected_sdk', sdk)
+              fact('host_target', 'x64 x64')
+              for name, path in paths.items():
+                  record(name, path, vs if name in ('cl', 'link', 'msvc_header', 'msvc_library') else kits,
+                         name if name not in ('sdk_ucrt_header', 'sdk_ucrt_library') else None)
+              # /? is documented help only: no source, object, /Bv, /Zs or compile/link input.
+              # Help return-code behavior remains a hosted verification obligation; unexpected codes fail closed.
+              tool_env = dict(env, PATH=str(paths['cl'].parent) + ';' + str(system / 'System32'))
+              banners(metadata('cl_help_banner', [str(paths['cl']), '/?'], tool_env),
+                      metadata('link_help_banner', [str(paths['link']), '/?'], tool_env))
+          try:
+              legacy = pathlib.Path(e['R6_V1_RECEIPT'])
+              expected = pathlib.Path(e['RUNNER_TEMP']) / ('r6-toolchain-' + e['GITHUB_RUN_ID'] + '-' + e['GITHUB_RUN_ATTEMPT']) / 'receipt.json'
+              same(legacy, expected)
+              need(not legacy.is_symlink() and legacy.stat().st_size <= 65536)
+              raw = legacy.read_bytes()
+              old = json.loads(raw)
+              need(type(old['schema']) is int and old['schema'] == 1)
+              need(old['status'] == 'UNREVIEWED' and old['purpose'] == 'METADATA_ONLY')
+              need(old['pin_approval'] == 'NOT_GRANTED' and old['native_build'] == 'NOT_RUN')
+              need(old['collection_status'] == 'COLLECTED_UNREVIEWED' and old['missing'] == [])
+              for key in ('requested_sha', 'dispatch_sha', 'run_id', 'attempt', 'runner_label'):
+                  need(old[key] == r[key])
+              need(old['image']['runner_architecture'] == {'linux': 'x86_64', 'win32': 'AMD64'}[sys.platform])
+              r['legacy_receipt_sha256'] = hashlib.sha256(raw).hexdigest()
+              if sys.platform == 'linux':
+                  collect_linux()
+              else:
+                  collect_windows()
+          except (OSError, ValueError, KeyError, TypeError, IndexError, UnicodeError, subprocess.TimeoutExpired):
+              r['missing'].append('selected_toolchain_metadata')
+          r['collection_status'] = 'INCOMPLETE' if r['missing'] else 'COLLECTED_UNREVIEWED'
+          payload = json.dumps(r, sort_keys=True, indent=2).encode('utf-8')
+          need(len(payload) <= 65536)
+          base = pathlib.Path(e['RUNNER_TEMP']) / ('r6-selected-toolchain-' + e['GITHUB_RUN_ID'] + '-' + e['GITHUB_RUN_ATTEMPT'])
+          need(not base.exists() and not base.is_symlink())
+          base.mkdir()
+          (base / 'receipt.json').write_bytes(payload)
+          with open(e['GITHUB_OUTPUT'], 'a', encoding='utf-8') as stream:
+              stream.write('receipt=' + str(base / 'receipt.json') + '\n')
+          if r['missing']:
+              raise SystemExit('SELECTED_METADATA_INCOMPLETE_PIN_REVIEW_REQUIRED')
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always() && steps.selected.outputs.receipt != ''
+        with:
+          name: r6-selected-toolchain-${{ matrix.runner }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.selected.outputs.receipt }}
+          if-no-files-found: error
+          retention-days: 7
