@@ -4,6 +4,7 @@ import ast
 import copy
 import json
 import os
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -317,4 +318,26 @@ def test_standard_library_only_and_no_business_execution():
                                                               'popen', 'spawn', 'fork')
                    for n in ast.walk(tree))
     assert 'DATABASE_URL' not in source and '.env' not in source
-    assert len(list((ROOT / '.github/workflows').glob('*.yml'))) == 8
+    # The original eight plus the registered metadata-only C2 probe are tracked;
+    # native C2 may exist locally only while untracked.
+    expected = {
+        '.github/workflows/a4232-statistics-tail-diagnostic.yml',
+        '.github/workflows/a4233-observer-contracts.yml',
+        '.github/workflows/ab-read-a4-2.yml',
+        '.github/workflows/ab-read-a4-baseline.yml',
+        '.github/workflows/biz-perf-03-b-once.yml',
+        '.github/workflows/biz-perf-04-d-linux-install.yml',
+        '.github/workflows/ci.yml',
+        '.github/workflows/publication-v13.yml',
+        '.github/workflows/r6-c2-toolchain-probe.yml',
+    }
+    result = subprocess.run(
+        ['git', 'ls-files', '-z', '--', '.github/workflows/*.yml'],
+        cwd=ROOT, check=True, capture_output=True,
+    )
+    tracked = {os.fsdecode(path) for path in result.stdout.split(b'\0') if path}
+    assert tracked == expected
+    local = {path.relative_to(ROOT).as_posix()
+             for path in (ROOT / '.github/workflows').glob('*.yml')}
+    assert tracked <= local
+    assert local - tracked <= {'.github/workflows/r6-c2-native.yml'}
