@@ -1,3 +1,130 @@
+<a id="g02-current-20261127"></a>
+<a id="g01-current-20261127"></a>
+<a id="gp-simplify-02-current"></a>
+
+# 空间当前状态：精简整改与当前源码验证（2026-11-28）
+
+唯一任务：**GP-G03-SIMPLIFY-02**。SIMPLIFY-01 清理方案已获负责人有条件批准；本轮只实施精确清理、必要测试整改和工程验证，完成后停止。
+整体因子计算恢复仍 **OPEN / PARTIAL / PERFORMANCE_OPEN**，正式端到端性能与容量未验收。
+
+## 整体目标与已实现能力
+
+空间是 TuShare / PostgreSQL 17 的股票趋势研究系统。Raw/PIT 与质量、因子及市场/板块/趋势机会、历史研究、组合/回测/Decimal 会计与风控、实验/Walk-forward、九个只读 Agent 工具及工作台、模拟持仓和独立 API/Worker/Scheduler 已有实现。
+已有功能不等于所有业务数据、LLM、容量或生产状态均已验收；完整边界继续以章程、PRD、系统设计和 PROJECT_RULES 为准。
+
+## Git 基线与工程证据
+
+- 本轮起点 master、origin/master 与实时 GitHub master 均为 `84d8374f2954ac4996254350e3d96c575ebfead7`。
+- 该 SHA 已核查的历史工程工作流：Main CI [45936377210](https://github.com/sssssssssh/ssh_stock/actions/runs/45936377210)、Publication V1.3 [45936377177](https://github.com/sssssssssh/ssh_stock/actions/runs/45936377177)、A4-1 [45936377239](https://github.com/sssssssssh/ssh_stock/actions/runs/45936377239)、A4-2 [45936377054](https://github.com/sssssssssh/ssh_stock/actions/runs/45936377054)，均 completed/success、push/attempt 1。
+- skipped 的性能/容量作业未执行；旧 CI 和旧诊断不验证本轮源码。最终交付须按当前提交 SHA 的测试/CI 及本轮仓库外回执判断，不在文档中预填自身提交 SHA 或未来成功。
+- 本地 Docker Linux daemon 当前不可用，不启动保留容器。任务书允许在独立验证分支上通过 GitHub Actions 的隔离 PG17/完整回归验证，master 仅在必要门禁通过后接续。
+
+## 当前优化、瓶颈与输入边界
+
+保留 `backend/app/services/data_publication.py` 的单次 JSON 序列化和候选复合 PK 等值 JOIN。旧 range/LATERAL 候选 lookup 曾是历史 S2 主要瓶颈；旧 500-key 诊断从约 3.9–5.4s/297k–421k buffers 降至约 3.8–5.8ms/2.5k–3k，但不是当前整链测量。
+JSON R4 旧局部收益来自应用层重复 dumps/loads 减少，不证明 PG server-side 加速。cursor、EXPLAIN server、wall 及 Python 残余时长不能混为一谈；n_dead_tup 估算不证明物理清理，基线须有明确统计/清理口径。
+
+候选单测通过 RecordingSession 直接验证真实方法的 SQL/bind，保留独立 legacy serializer 金标，不依赖已退役 profile 镜像。新旧 SQL 用隔离 PG17 比较五种候选状态及 JSONB/DATE/UUID/原像结果，允许正确的主键 probe 或等值 Hash Join，不强行固定计划。
+JSON 的 int/bool/None 对象键遵守标准 JSON 转字符串和 JSONB 最后键胜出的原语义；重复字符串化键不宣称普遍 wire 字节相等。非法 tuple/date/Decimal 对象键及 NaN/Infinity 仍失败，值的 Decimal fallback 不转 float。序列化失败后移到批次 bind，新增第二批失败/第一批回滚验证；不改现有生产事务或业务参数。
+
+## 必须保留的历史限制和安全约束
+
+- R5 基线是旧干净 `45ff428d...`，74 case 中 68 current-subject + 6 历史 subject，包含 2 pure case；不能替代 dirty R4 或当前源码验证。R1 的 34=32 PG+2 pure；372s 与 suite 363.118s 的边界未绑定。D01/D02 历史 HOLD 仅作局限记录，不再追索缺失采集链、不重跑历史负载，不阻塞无关业务提交。
+- S1 paired publish 只约改善 1.02%，未达正式 >=30%；S2 五场景仅历史 optimized-only 诊断，**NOT_PAIRED**；S3 曾 OOM/超时、宿主磁盘耗尽/SIGBUS，仅 2/3 jobs 完成，未通过。保留数据库、容器、卷和生产数据均不属文件清理范围。
+- B 优先遮蔽 A，B NULL 不回退 A，tombstone 隐藏 A；首次 preimage、500 行边界、owner/source、锁序、原子发布/回滚保持。取消注入不能另开持锁冲突的写连接；异常、取消、未知提交不得写成空成功。
+- 唯一 owned DB 的 token/marker/OID、原 claim 和精确退出/完整 case/group 证据不齐则保留，不广域 drop/kill、不对未知删除重试。恢复探针和子进程启动/退出均受总预算约束，缺 backend/阶段证据先失败关闭，不泄露异常中的凭据。
+- 宿主物理盘/VHDX 与容器内 free space 分离；监视器身份、新鲜度、单调时钟、最大时限、失联/满盘和精确 App graceful stop 都须验证。OS flush/readback、CONFIG_ONLY、假签名/模拟 callback 不证明物理 durability 或独立运行准入。
+
+## 精简范围和仍关闭的门禁
+
+负责人批准原 CSV 的 **188 个 untracked 文件**清理（157 冗余 + 31 提取必要结论后删除）；原 201 路径保留 **13 个**，5 个 tracked 修改全部保留。必要结论已按上述主题及 [本轮决策](DECISION_LOG.md#dec-20261128-gp-simplify-02-001)归并，不拼接历史原件。
+停止 D01–D23 全量归档和 121-path 发布计划。两份恢复/盘点过程报告退役；不建立新的永久归档/审计工具。旧正式冻结 artifact、manifest、历史 Git 对象和既有备份不改。
+
+当前实际清理 **0/188**：精确路径/hash 校验后的删除命令被自动审批策略拒绝（仅返回 blocked by policy），未执行删除；受限临时恢复副本保留。退役是已批准的路线决定，文件清理尚未完成，不宣称已达到13路径的最终工作树。
+
+**Native = RETIREMENT_PENDING_LOCAL；C2 仍 NOT_ADMITTED。** 停止 C2 原生实验基础设施继续开发；未跟踪 native workflow 不进入提交。原已提交 metadata probe 工作流和测试不改，不 dispatch。
+保留 R6 contract/runner/host_disk_guard 及三个配套测试的有价值实现，本次不大重构。runner 仍属实验工具，**S3/S4 = BLOCKED**，在数据库连接前以 `R6_HOST_DISK_GUARD_UNAVAILABLE` 硬拒绝。旧 pin `45ff428d...` 不改，目录变化使旧 source manifest/admission 失效；不能静默 repin 或复用旧授权。
+**W05 = HOLD_REAL_EXECUTION**；双 Gate 未批准，不继承 R6 许可。
+
+## 后续简化路线与停止点
+
+1. 先完成当前序列化/候选写入/离线因子/磁盘保护/硬拒绝回归，再在新建或明确 owned 的隔离 PG17 验证新旧查询、JSONB、首次原像、Worker 取消/失败/恢复与事务回滚；完整 pytest、Ruff、依赖/收集及 CI 契约按当前 SHA 验收。
+2. 测试和精确范围通过后，一次稳定波次交付必要代码及治理文档；若只能由 Actions 验证，使用独立验证分支，不将未验证代码直接推 master。失败则保留有效整改/临时恢复材料，不强推。
+3. 本轮结束后，最小负载 runner 的新准入/源码身份与独立宿主资源保护另行设计审阅；围绕真实 FactorService/Worker、候选读写及 PG SQL 瓶颈逐级验证，保留正式端到端目标，不建设新 Native 大框架。
+
+原 stash 与 backup ref 保留；现有引用只覆盖 188 清理项中 5 个 raw 文件，另 183 个不完整覆盖，清理期间已在受限临时目录建立逐 hash 可恢复副本，不上传/入库，待本轮审阅后再决定其保留期限。
+下方历史文字仅为原日期事实。指向本轮退役材料的路径只作历史标识，Markdown 链接已标注退役；不构成现行任务入口、授权或当前 PASS。
+
+---
+
+## 历史状态与接续记录（以下原文完整保留）
+
+下方含 2026-11-17、2026-11-19、2026-11-24 及更早的“当前/下一步/已授权”措辞、旧基线与历史验收。
+它们仅适用于各自日期、源码及当轮范围，不替代本文件顶部 2026-11-28 现时指针，不重新授予执行或提交推送许可。
+
+## FACTOR-RECOVERY-05-PG17-ISOLATED-01 独立审阅状态（2026-11-17）
+
+**R5_REVIEWED_PASS_BASELINE_EXECUTION_ONLY_WITH_CAVEATS**。R5 的 PG17 基线执行证据已独立核验；R3/R4 已独立审阅通过。R5-R1 组合覆盖仍待完成，整体恢复仍 `OPEN / PARTIAL`。R4 源码改动未提交，HEAD/origin/master=`45ff428d0e09b7adc5e7e1ed18a89ef35fa2f908`。
+
+R5 沿用 `docs/tasks/FACTOR-RECOVERY-05-PG17-ISOLATED-01.md`，仅在本机 Docker internal PG17 中使用合成数据，验证真实 FactorService/Worker execute_claimed_job、候选原子发布、取消/失败/幂等/锁及 500/3450 行有界候选写入。专项授权不覆盖生产/云端数据库、真实 Raw/Derived、Tushare、正式长期 Worker、全市场重算、正式容量或部署。
+
+R5 回执与证据已存在：PG17 JUnit 74/74、离线 JUnit 4/4，均无失败/错误/跳过；JSON 声明的 8 个证据文件 SHA256 全部匹配。原 GP 会话 `01a1e853-1ea3-72b1-bc89-0bc8225c2083` 的 queue message `01a1e8e4-7409-7d50-a094-60f0df24f6aa` 是后续重复排入的旧 R5 请求，仍 pending，应标记为 superseded，不要重跑。
+
+R5 Docker 配置与证据一致：internal=true、无 host port、app 2 CPU/3 GiB、read-only rootfs、workspace/secret 只读、evidence volume 可写。原 app 容器已退出 137 但 OOM=false；当前 app-02 仅运行 sleep infinity，PG17 容器 healthy。当前 base DB 只读审计为 13 ABORTED publications、13 CANCELLED jobs、0 staged candidate rows、0 public factor rows、0 active jobs。旧 `ssh-stock-factor-recovery-test` 默认 bridge/无资源限制，不用于本次 PG 执行。
+
+R5 执行使用干净 HEAD `45ff428d...`，不是 R4 未提交工作树。74 个 PG 集成 case 中 6 个是 `REJECTED_CANDIDATE_NOT_CURRENT` 历史实现证明，68 个测试当前实现；4 个离线 case 来自未跟踪本地源文件。基准仅覆盖 NEW_ONLY 的 500/3450 行，3450 行 wall 慢 0.46%、SQL execute 慢 2.52%，不能据此关闭性能问题。R5 独立审阅报告：`docs/acceptance/FACTOR_RECOVERY_05_PG17_ISOLATED_01_INDEPENDENT_REVIEW.md`。下一步是 R5-R1：在隔离 PG17 中用 R4 当前工作树运行最小 Worker/FactorService 交叉集成子集；完成前不进入 R6。容器、PGDATA 和证据卷保留，不删除。
+
+---
+
+## FACTOR-RECOVERY-06 最新状态（2026-11-17 17:28）
+
+**R4_REVIEWED_PASS_SOURCE_OPTIMIZATION_DIAGNOSTIC_ONLY**：R3/R4 均已完成独立审阅。R4 在隔离 Docker PG17.12 上完成 120/120 单测、32/32 Publication 集成测试、Ruff/CLI PASS、36/36 matrix、3/3 plan-only、94/94 工件 SHA256；395 条 VACUUM VERBOSE 表级报告全部 VERIFIED，dead_not_removable 最大值 0。R4 最终审计无公开因子/候选/PUBLISHED/活动任务/preimage/scope/临时 DB/其它会话残留。
+
+R3→R4 的 3450 行 NEW_ONLY / EXISTING_ONLY / MIXED upsert wall 中位数分别改善 28.29% / 30.07% / 24.00%；12 个矩阵组全部改善 18.47%–35.37%。EXISTING_ONLY 3450 的 JSON dumps 6928→14，逐行 dumps 6900→0；全部 36 cells 的 bind bytes、SQL 分类/计数/fingerprint、输出 digest 与合成 key digest 对照一致。R4 是应用层 JSON 准备优化，不能宣称 PG server-side 加速；单个 EXISTING_ONLY store plan-only 样本为 36.139ms（R3 20.766ms）。
+
+基线 HEAD/origin/master 仍为 `45ff428d0e09b7adc5e7e1ed18a89ef35fa2f908`；R4 源码修改尚未提交，工作树 dirty；无 commit/push/CI。Live GitHub master 未独立查询。R1/R2/R3 原始库与证据均保留。
+
+**整体因子计算恢复仍 OPEN / PARTIAL。** 下一步建议 R5 有界、分级、纯合成数据的真实因子计算端到端验证；最大规模、资源预算、超时、checkpoint/cancel 和恢复协议需先形成任务书并单独批准。不得将 3450 行 SQL profile 结果外推为 144 万行容量或生产恢复。
+
+---
+
+## FACTOR-RECOVERY-06 R4 当前唯一执行接续（2026-11-17）
+
+R3 已完成并独立审阅通过：36/36 matrix、3/3 plan-only、82/82 单元测试、Ruff PASS；PG17.12、Alembic current=head=0058；五表 VACUUM VERBOSE 390 条 cell 报告全部 VERIFIED，dead-not-yet-removable=0；39 组清理和最终精确审计通过。R3 仅为隔离诊断，不代表生产恢复。
+
+当前唯一任务：FACTOR-RECOVERY-06-R4-JSON-NORMALIZATION（退役历史路径：`docs/tasks/FACTOR-RECOVERY-06-R4-JSON-NORMALIZATION.md`）。R3 的 3450 EXISTING_ONLY 测得 697.0ms upsert 中位数、113.6ms JSON dumps；逐行 row_key/row_data 产生 6900 次 dumps，批次级又重复归一化。R4 只做等价性验证后的最小 JSON 单次序列化优化，保留 preimage、SQL、500 行批次、事务和发布语义。
+
+- 当前目标 SHA：`45ff428d0e09b7adc5e7e1ed18a89ef35fa2f908`；R4 源码变更将是未提交工作树，必须记录源文件 SHA 与 diff SHA，不得冒称干净提交。
+- R4 专用 PG17 DB：`ssh_stock_recovery_profile_r4_test`；新 evidence：`/evidence/FACTOR_RECOVERY_06_PG17_SQL_PROFILE_01_R4`。
+- Codex 当前只负责实现与静态检查；不得在 Windows 执行 Python/pytest/Ruff/Docker。独立审阅者之后执行等价测试、相关单测、Ruff 和真实 PG17 36+3 对照。
+- R1/R2/R3 DB 与原始 evidence 保留；无生产数据库、正式 Worker、Tushare、部署、commit/push/CI。整体恢复仍 OPEN / PARTIAL。
+
+---
+
+## FACTOR-RECOVERY-06 最新状态（2026-11-17）
+
+**R3_REVIEWED_PASS_DIAGNOSTIC_ONLY**：目标 SHA `45ff428d0e09b7adc5e7e1ed18a89ef35fa2f908` 的隔离 Docker PG17.12 诊断已独立验收。82/82 单元测试、Ruff、CLI help 通过；36/36 matrix、3/3 plan-only 通过；94 个工件哈希匹配；390 条五表 VACUUM VERBOSE cell 报告与 5 条矩阵 gate 报告全部 VERIFIED，dead-not-yet-removable 最大值 0；39 组数据全部清理，最终公开/候选数据及活动任务均为 0。详见 DEC-20261117-002、FACTOR_RECOVERY_06_PG17_SQL_PROFILE_01_RECEIPT.md 与独立 review sidecar。
+
+R3 发现 3450 EXISTING_ONLY 中位 upsert 697.0ms；JSON dumps 113.6ms；每 3450 行出现 6900 次逐行 JSON dumps，且 lookup/store 批次又重复归一化。索引使用正常，当前更值得优化的是重复 Python/JSON 准备和完整 preimage payload。
+
+**整体因子计算恢复仍 OPEN / PARTIAL。** 下一阶段 R4 为最小 JSON normalization 优化与等价性验证；不得声称 144 万行容量或生产恢复。R1/R2 保留且不覆盖；无生产库访问、无正式 Worker、无部署、无 commit/push/CI。
+
+---
+
+## FACTOR-RECOVERY-06 R3 当前唯一执行接续（2026-11-17）
+
+负责人已在本会话明确批准在精确 SHA `45ff428d0e09b7adc5e7e1ed18a89ef35fa2f908` 上执行 R3：现有隔离 Docker PostgreSQL 17、纯合成数据、36 个 EXPLAIN-free matrix cells + 3 个独立 plan-only cells。授权记录见 [DEC-20261117-001](DECISION_LOG.md)。
+
+- 当前任务：FACTOR-RECOVERY-06 R3（退役历史路径：`docs/tasks/FACTOR-RECOVERY-06-R3-VACUUM-VERBOSE.md`），状态 `OWNER_APPROVED / IMPLEMENTED / DOCKER_REVIEW_PENDING`；本地 HEAD 与 origin/master 均为目标 SHA，工作区只有既有未跟踪交付物，无提交推送。
+- R1：36+3 执行完成但死元组污染性能基线，`INVALIDATED_FOR_PERFORMANCE_CONCLUSIONS`；原数据库与证据保留。
+- R2：估算 n_dead_tup 触发 fail-closed，候选 upsert 前停止；精确审计为空，15 组清理完成，原数据库与证据保留。
+- R3：已实现 VACUUM VERBOSE 物理清理 notice 解析、精确 COUNT(*)、setup/teardown 独立证据及失败关闭；单元测试、Ruff、CLI help 和 PG17 36+3 尚待独立 Docker 审阅者执行，不预填结果。
+- R3 数据库：`ssh_stock_recovery_profile_r3_test`；证据目录：`/evidence/FACTOR_RECOVERY_06_PG17_SQL_PROFILE_01_R3`。运行前须重新核验 PG17 版本、物理 system_identifier、`v14.test_instance`、secret、只读源码挂载、可写证据卷及目标 SHA。
+- 本次许可仅覆盖上述隔离诊断与其定向验证。禁止访问生产/云端业务库、读取主机 `.env`、启动正式 API/Scheduler/Worker、拉取 Tushare、全市场补算、容量/生产性能验收、修改业务 SQL/算法/Schema/迁移、部署、GitHub Environment 操作、提交/推送/CI。R3 是 controlled warm-cache profile，不代表 cold-cache、生产提速或因子计算恢复完成。
+- R3 完成后：独立审阅真实调用链、SQL 分类、计划与计时，形成瓶颈归因；整体因子计算恢复继续 `OPEN / PARTIAL`。若后续需要业务代码修改或业务库操作，须按其实际影响范围另行明确授权，不从 R3 许可推导。
+
+---
+
 # ssh_stock 当前状态与唯一执行指针
 
 ## G0 治理文件收口当前接续（2026-11-06）
@@ -382,3 +509,82 @@ DECISION_LOG 追加工程/性能分层判定，任务规范登记 DOC-CLOSEOUT�
 <!-- ci-opt-01:noncontract-prose:start -->
 此处可补充阅读提示，具体状态请查看各节记录。
 <!-- ci-opt-01:noncontract-prose:end -->
+
+
+## 2026-11-17 R5-R1 independent result / R6 design pointer
+- R5-R1 PASS_WITH_SCOPE_LIMITATIONS: 34/34, zero failures/errors/skips; archived review and JUnit in docs\acceptance\FACTOR_RECOVERY_05_R1_COMBINED_PG17. HEAD 45ff428d plus uncommitted R4.
+- Current task: docs\tasks\FACTOR-RECOVERY-R6-STAGED-SCALE-PLAN.md (offline design only); new scale execution and formal production gates remain NOT_AUTHORIZED / OPEN. No change to historical decisions or acceptance.
+
+## 2026-11-19 — R6 S2 lookup root cause / R5 fix in progress
+
+- R6-R1 independent review PASS; 197 focused tests passed on host and isolated Docker PG17.
+- S2 baseline/publish timed out at the fixed 1,800-second cap. The second synthetic worker remained RUNNING / publication PREPARING; database retained, no cleanup or reconciliation.
+- Read-only PG17 audit pinpointed stock_state_daily candidate lookup. Old range lookup: 3.9–5.4 s per 500 keys and 297k–421k shared buffer hits. Direct equality on the unique candidate PK: 3.8–5.8 ms and 2.5k–3k hits. 500-row result equivalence checked for new, existing and candidate-present keys.
+- R5 task created: docs/tasks/FACTOR-RECOVERY-R6-01-R6-R2-PUBLICATION-LOOKUP-EQUALITY.md. No S2 retry until implementation and independent review. Next post-review gate: one unique R5 S2 publish diagnostic with the original 2 CPU / 3 GiB / 1,800-second limits. S3 blocked; formal >=30% end-to-end gate OPEN.
+## 2026-11-19 — R6-R2 independent review / R2-R1 follow-up
+
+- GPT-6.1-sol Codex completed the R6-R2 follow-up. R5 equality source/AST guard/r5 labels were pre-existing and unchanged; added 500-key five-state PG17 integration test plus negative AST-guard cases. Host focused offline: 203 passed.
+- Independent app-container run (read-only workspace, process-local Git safe.directory only) of R6 offline + candidate-write tests: 241 passed in 10.28s.
+- Ruff review found F811 in the new integration fixture import and E501 in the existing runner docstring. The integration test covers DATE/UUID and Float conversion but not a native JSONB model column. Publication registry has JSONB fields and no native Numeric column.
+- Current task: docs/tasks/FACTOR-RECOVERY-R6-01-R6-R2-R1-LINT-JSONB-COVERAGE.md. PG17 execution remains NOT_RUN; no new database or S2/S3/S4 workload. R6-R2 remains PARTIAL / independent review pending.
+## 2026-11-19 — R6-R2-R1 independent container review
+
+- R6 offline + candidate-write tests: 241 passed in the isolated App container. PG17 integration test collection: 2 tests collected, no DB execution.
+- Ruff identified one remaining I001 import-order issue in the new integration test; F811 and runner E501 are fixed.
+- Current narrow follow-up: docs/tasks/FACTOR-RECOVERY-R6-01-R6-R2-R1A-RUFF-IMPORT-ORDER.md. R6-R2 remains PARTIAL / INDEPENDENT_REVIEW_PENDING until Ruff and PG17 integration are independently handled.
+## 2026-11-19 — R6-R2-R1A verification update
+
+- GPT-6.1-sol R1A import-order fix complete. Independent App-container scoped Ruff: PASS; real pytest integration collection: 2 collected; R6 offline + candidate-write: 241 passed in 10.15s. Host R6 offline: 203 passed in 54.88s. git diff --check and AST pass.
+- New PG17 test cases cover 500 mixed keys and StockStateDaily JSONB/DATE/UUID candidate/public-preimage equivalence. Actual PG17 test execution remains NOT_RUN; collection is not integration PASS.
+- R6-R2 remains PARTIAL / INDEPENDENT_REVIEW_PENDING. No database connection, secret access, S2/S3/S4, commit, push or CI. S2 blocked pending a safe isolated PG17 test connection and independent review. Formal >=30% gate OPEN.
+## 2026-11-19 — R6-R2 PG17 integration result / plan assertion correction
+
+- Authorized isolated PG17.12 test run executed both tests in unique m166_test_<uuid> databases. Fixture cleanup removed only those two exact temporary databases; database inventory before/after identical.
+- JSONB/DATE/UUID/public-preimage test PASS. Mixed 500-key test passed all old/new semantic comparisons and five state cases, then failed only because its plan assertion required pk_data_publication_row.
+- Actual planner chose Hash Join on row_key plus one idx_publication_row_date index scan constrained by publication_id/table_name (300 rows, loops=1). This is a valid set-based candidate-subset scan; no PK point-index selection is claimed.
+- R6-R2-R2 task created for a narrow test-only correction. No production SQL changes and no S2/S3/S4 workload. S2 remains blocked pending final PG17 pass and independent review.
+## 2026-11-19 — R5 S2 publish diagnostic PASS; S2 matrix remains open
+
+- R5 focused tests: PG17 2/2, offline 203/203, candidate-write 38/38, Ruff PASS; baseline AST guard and source manifest PASS.
+- Optimized-only S2 publish diagnostic: 3/3 worker jobs SUCCESS, 3/3 publications PUBLISHED, phase chain COMPLETE, 621.374s total, 1.806GB peak RSS, within 1,800s / 3GiB.
+- Unique R5 DB DROPPED_VERIFIED. Database inventory/counts restored exactly; no active sessions; historical R6 timeout DBs preserved.
+- Not a paired baseline comparison. Formal >=30% performance gate OPEN. S2 tier-wide matrix incomplete; cancel/failure/gap/interrupt remain. S3 blocked.
+- Independent review: docs/acceptance/FACTOR_RECOVERY_R6_S2_R5_OPTIMIZED_ONLY_REVIEW_20261119.md.
+- Next: fresh admission and R5-only S2 run for remaining four scenarios; keep baseline un-repeated.
+## 2026-11-19 — R5 S2 remaining scenarios queued
+
+- R5 publish-only S2 diagnostic independently PASS, not paired.
+- Remaining S2 R5 scenarios: cancel, failure, gap, interrupt/recovery. Fresh admission/preflight and normal parent runner; 2 CPU / 3 GiB, 1,800s per scenario. No baseline/publish rerun.
+- S3 remains blocked until all four scenarios and group cleanup are independently reviewed.
+
+## 2026-11-19 — R6 S2 R5 full scenario matrix independently reviewed
+
+- S2 R5 publish-only diagnostic: PASS_REVIEWED_DIAGNOSTIC_ONLY; 3/3 Worker jobs SUCCESS, 3/3 publications PUBLISHED, 621.374 s parent wall, 1.806 GB peak RSS, cleanup verified. Prior independent review records PG17 integration 2/2, offline 203/203, candidate-write 38/38 and Ruff PASS.
+- Remaining R5 S2 scenarios cancel/failure/gap/interrupt-recovery: all four completed under the normal parent runner and independently reviewed. Wall times: 609.76 / 608.02 / 24.13 / 622.32 s including recovery; max peak RSS 1.877 GB. All stayed within 1,800 s and 3 GiB.
+- Independent evidence audit: 28/28 checks PASS. Four exact scenario DBs plus the publish DB were DROPPED_VERIFIED; final live PG17.12 inventory equals initial inventory, 13 databases, zero active sessions, zero prepared transactions. Historical R6 timeout/profile DBs preserved.
+- S2 R5 status: PASS_REVIEWED_DIAGNOSTIC_ONLY. It is optimized-only, NOT_PAIRED; formal >=30% end-to-end performance/capacity gate remains OPEN. This does not certify production or full-market capacity.
+- Review: docs/acceptance/FACTOR_RECOVERY_R6_S2_R5_REMAINING_SCENARIOS_REVIEW_20261119.md; machine evidence /evidence/r6-s2-r5-remaining-independent-review-20261119-01.json (SHA-256 09cce26039b4ce44077c7552cf07392e3e92ee5832275f881db085f57cffda28).
+- Next: S3 fresh admission and read-only preflight, then one R5-only S3 publish diagnostic through the normal parent runner. S3 contract: 752 stocks, 250 warmup + 120 target sessions, 307 support sessions, 509,104 loaded symbol-days, 430-day lookback, 3,600 s cap, 2 CPU / 3 GiB. Review publish before remaining S3 scenarios. S4 stays blocked until the full S3 matrix is independently reviewed.
+## 2026-11-19 — S3 admission and read-only preflight independently reviewed
+
+- S2 R5 five-scenario matrix: PASS_REVIEWED_DIAGNOSTIC_ONLY.
+- S3 fresh admission and runner preflight: PASS_REVIEWED_PREFLIGHT_ONLY, 18/18 checks. HEAD/origin 45ff428d0e09b7adc5e7e1ed18a89ef35fa2f908; 444 source files; fixture 83b016efb113ca30d240f44c3f0d3a16469b096bc414401815c6a523de8a9252.
+- S3 contract: 752 synthetic stocks; 250 warmup + 120 target sessions; 307 support sessions; 430-day lookback; 509,104 loaded symbol-days; 3,600 s cap; 2 CPU / 3 GiB.
+- Live PG17.12 inventory unchanged at 13 DBs, zero active sessions and prepared transactions; system identifier 7708940558694703150; evidence free space >1 TB. No S3 Worker/database/migration/calculation started during preflight.
+- Review doc: docs/acceptance/FACTOR_RECOVERY_R6_S3_PREFLIGHT_REVIEW_20261119.md; machine review /evidence/r6-s3-preflight-independent-review-20261119-01.json, SHA-256 d2f58bfb2b169ac0adf14f95736d2e6ef11eaf67a000a4989792ee79bbb48d78.
+- Next task: docs/tasks/FACTOR-RECOVERY-R6-S3-R5-PUBLISH-01.md — one R5 publish diagnostic via normal parent runner, then stop for independent review. S3 remaining scenarios and S4 remain blocked.
+- Performance comparison is NOT_PAIRED; formal >=30% gate OPEN.
+
+## 2026-11-24 — NEXT-21 C2 native implementation (partial; offline only)
+
+- Owner approved NEXT-21 against the reviewed NEXT-20 design. Implementation used only the exact six native source/test paths plus .github/workflows/r6-c2-native.yml; no physical-host compiler/toolchain installation.
+- Added portable C2 protocol validation: canonical JSON, exact per-message payload schemas, strict envelope/frame validation, low-S P-256 signature encoding, domain-separated transcript, approval binding, fail-closed state machine, dual-journal callback contract and one-shot lease.
+- Added injected child launch/reap gate with one-use execution allowance, closed-gate/release-recheck/dual-journal/no-unexpected-child checks, exact PID+birth binding and fail-closed revoke/STOP_UNKNOWN behavior. The process callbacks remain injected; no native child was spawned.
+- Linux source now contains OpenSSL 3 EVP P-256 known-answer/sign/verify/negative tests, fixed /proc/cgroup readers, separate local /run/r6-gate mount validation, O_EXCL|O_NOFOLLOW spent-receipt creation, file+directory fsync/readback and identity rechecks. These native filesystem functions were not called.
+- Windows source now contains CNG P-256 known-answer/sign/verify/negative tests, retained controller pipe/process/SID session binding, finite overlapped pipe I/O with cancellation state retained in the session object, no-reparse CREATE_NEW journal creation, service-only ACL checks, volume-GUID separation and dual-journal flush/readback. These Windows APIs were not called; no service or pipe was created.
+- Dedicated .github/workflows/r6-c2-native.yml added for isolated ubuntu-24.04 and windows-2022 jobs, exact SHA binding, read-only permissions, full-SHA action pins, fail-closed toolchain preflight and bounded sanitized evidence. Workflow YAML parsed locally; it has NOT been dispatched.
+- Validation: 7 Python contract tests PASS; YAML/job/runner/permission/action-pin checks PASS; HELLO payload fixture and low-S signature vector checks PASS; git diff --check PASS. No local C compiler was installed or run. C compilation/linking, real EVP/CNG runtime tests, hosted runner toolchain preflight and GitHub CI remain NOT_RUN.
+- Remaining implementation/review gaps: native PID1 orchestration and concrete cgroup/mount measurement callback are not wired; child process operations are injected only; approval-signature verification is not yet wired end-to-end to the platform crypto adapters; Windows service lifecycle is intentionally not started; Windows directory-entry/power-loss durability is not proven. Do not call C2 complete.
+- Git baseline remains HEAD/origin/master 45ff428d0e09b7adc5e7e1ed18a89ef35fa2f908; branch master. Five pre-existing tracked modified files were preserved; the three governance files were appended within the approved scope. Seven NEXT-21 source/test/workflow files are new and uncommitted. No commit, push or CI dispatch.
+- No Docker, PostgreSQL, Worker, Runner, S3 or S4 operation. R6_HOST_DISK_GUARD_UNAVAILABLE remains unchanged. C2 = PARTIAL / INDEPENDENT_REVIEW_PENDING / NOT_ADMITTED; S3/S4 remain BLOCKED.
+- Next: independently review exact diffs and the remaining gaps; then continue the offline C2 implementation or split any expanded scope into a separately reviewed task. Hosted CI requires separate explicit authorization after source review.

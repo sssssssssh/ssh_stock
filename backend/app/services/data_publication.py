@@ -73,11 +73,15 @@ RAW_QUALITY = {
 }
 
 
+def _json_default(value):
+    return value.isoformat() if isinstance(value, (date, datetime)) else str(value)
+
+
 def _json(value):
     return json.loads(
         json.dumps(
             value,
-            default=lambda x: x.isoformat() if isinstance(x, (date, datetime)) else str(x),
+            default=_json_default,
             allow_nan=False,
         )
     )
@@ -243,10 +247,7 @@ class PublicationWorkspace:
             f'ELSE p."{col.name}" END AS "{col.name}"' for col in model.__table__.columns
         )
         key_columns = ",".join(f'i."{key}" AS "_key_{n}"' for n, key in enumerate(keys))
-        # Equal inclusive bounds on the non-NULL, totally ordered PK are a point
-        # lookup. Full PK ordering keeps the covering key access path even when
-        # empty-table statistics underestimate our own uncommitted candidates.
-        # Public OFFSET 0 retains its parameterized natural-key probe as well.
+        # Public OFFSET 0 retains its parameterized natural-key probe.
         statement = text(f"""WITH input_keys AS (
             SELECT * FROM jsonb_populate_recordset(NULL::public."{name}",CAST(:keys AS jsonb)))
             SELECT {key_columns},{selected},
@@ -254,18 +255,16 @@ class PublicationWorkspace:
                 ELSE p."{keys[0]}" IS NOT NULL END AS _has_current,
               to_jsonb(p) AS _publication_base,now() AS _transaction_now
             FROM input_keys i
-            LEFT JOIN LATERAL (SELECT * FROM public.data_publication_row c
-              WHERE (c.publication_id,c.table_name,c.row_key) >=
-                (:publication,:table_name,jsonb_build_array({key_sql}))
-              AND (c.publication_id,c.table_name,c.row_key) <=
-                (:publication,:table_name,jsonb_build_array({key_sql}))
-              ORDER BY c.publication_id,c.table_name,c.row_key LIMIT 1) c ON true
+            LEFT JOIN public.data_publication_row c
+              ON c.publication_id = :publication
+              AND c.table_name = :table_name
+              AND c.row_key = jsonb_build_array({key_sql})
             LEFT JOIN LATERAL (SELECT * FROM public."{name}" p
               WHERE {join} OFFSET 0) p ON true
             CROSS JOIN LATERAL jsonb_populate_record(NULL::public."{name}",c.row_data) r""")
         existing, bases, now = {}, {}, None
         for row in self.db.execute(statement, {
-            "keys": json.dumps(_json(requested), allow_nan=False),
+            "keys": json.dumps(requested, default=_json_default, allow_nan=False),
             "publication": self.job_id, "table_name": name,
         }).mappings():
             key = tuple(row[f"_key_{n}"] for n in range(len(keys)))
@@ -370,8 +369,8 @@ class PublicationWorkspace:
                     dict(
                         publication_id=self.job_id,
                         table_name=name,
-                        row_key=_json(key),
-                        row_data=_json(final),
+                        row_key=key,
+                        row_data=final,
                         base_row=(bases[key]["_publication_base"] if key in bases else None),
                         source_id=source,
                         is_deleted=False,
@@ -414,7 +413,7 @@ class PublicationWorkspace:
                 SELECT {columns} FROM jsonb_populate_recordset(
                   NULL::public.data_publication_row,CAST(:rows AS jsonb)) r
                 ON CONFLICT (publication_id,table_name,row_key) DO UPDATE SET {updates}"""),
-            {"rows": json.dumps(_json(rows), allow_nan=False)},
+            {"rows": json.dumps(rows, default=_json_default, allow_nan=False)},
         )
 
     def delete_keys(self, model, keys):
@@ -426,7 +425,7 @@ class PublicationWorkspace:
                 dict(
                     publication_id=self.job_id,
                     table_name=model.__tablename__,
-                    row_key=_json(key),
+                    row_key=key,
                     row_data=None,
                     base_row=(bases[key]["_publication_base"] if key in bases else None),
                     source_id=self.db.info["calculation_job_id"],

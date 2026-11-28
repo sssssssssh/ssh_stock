@@ -6,6 +6,7 @@ import inspect as python_inspect
 import json
 import textwrap
 from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 from types import SimpleNamespace
 from uuid import UUID
 
@@ -21,6 +22,107 @@ from sqlalchemy.orm import Session, make_transient_to_detached
 ROOT = UUID("00000000-0000-0000-0000-000000000002")
 DAY = date(2026, 9, 15)
 NOW = datetime(2026, 9, 16, tzinfo=UTC)
+
+
+class JsonFallback:
+    def __str__(self):
+        return "fallback 中文"
+
+
+def legacy_json(value):
+    """Independent frozen serializer; do not use the new production default."""
+    return json.loads(json.dumps(
+        value, default=lambda v: v.isoformat() if isinstance(v, (date, datetime)) else str(v),
+        allow_nan=False,
+    ))
+
+
+def test_direct_json_lookup_and_store_bytes_match_legacy(monkeypatch):
+    values = {"date": DAY, "utc": NOW,
+              "offset": datetime.fromisoformat("2026-09-16T12:34:56.123456+08:00"),
+              "naive": datetime(2026, 9, 16, 12, 34), "uuid": ROOT,
+              "decimal": Decimal("123.4500"), "nested": {"中文": [None, True, False, 7, 1.25]},
+              "tuple": (DAY, "中文"), "fallback": JsonFallback()}
+    requested = [{"trade_date": DAY, "ts_code": "中文"}]
+    rows = [{"row_key": (DAY, "中文"), "row_data": values, "base_row": values,
+             "publication_id": ROOT, "source_id": ROOT, "is_deleted": False}]
+    old_rows = [{**row, "row_key": legacy_json(row["row_key"]),
+                 "row_data": legacy_json(row["row_data"])} for row in rows]
+    expected = json.dumps(legacy_json(old_rows), allow_nan=False).encode("utf-8")
+    assert publication._json(values) == legacy_json(values)
+    assert json.dumps(rows, default=publication._json_default,
+                      allow_nan=False).encode("utf-8") == expected
+    db, ws = candidate_session()
+    monkeypatch.setattr(publication, "checkpoint", lambda: None)
+    ws._store_batch(rows)
+    assert db.calls[-1][0] == "store"
+    assert set(db.calls[-1][2]) == {"rows"}
+    assert db.calls[-1][2]["rows"].encode("utf-8") == expected
+    sql = " ".join(db.calls[-1][1].split())
+    assert "jsonb_populate_recordset(" in sql and "CAST(%(rows)s AS jsonb)" in sql
+    assert 'ON CONFLICT (publication_id,table_name,row_key) DO UPDATE SET' in sql
+    updates = sql.split("DO UPDATE SET", 1)[1]
+    assert updates == ','.join(f'"{key}"=excluded."{key}"' for key in (
+        "row_data", "source_id", "is_deleted", "trade_date", "entity_key",
+    ))
+    assert "base_row" not in updates
+    ws._lookup_batch(StockFactorDaily, requested)
+    assert db.calls[-1][2]["keys"].encode("utf-8") == json.dumps(
+        legacy_json(requested), allow_nan=False).encode("utf-8")
+
+
+def test_delete_keys_direct_json_preserves_legacy_array(monkeypatch):
+    db, ws = candidate_session()
+    monkeypatch.setattr(ws, "_lookup", lambda *args, **kwargs: {})
+    monkeypatch.setattr(publication, "checkpoint", lambda: None)
+    ws.delete_keys(StockFactorDaily, [(DAY, "中文")])
+    actual = db.calls[-1][2]["rows"]
+    decoded = json.loads(actual)
+    assert decoded[0]["row_key"] == [DAY.isoformat(), "中文"]
+    assert decoded[0]["row_data"] is None and decoded[0]["is_deleted"] is True
+    legacy = [{**decoded[0], "row_key": legacy_json((DAY, "中文"))}]
+    assert actual.encode("utf-8") == json.dumps(legacy_json(legacy), allow_nan=False).encode()
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
+def test_direct_json_rejects_nonfinite_like_legacy(value, monkeypatch):
+    rows = [{"row_key": (DAY, "中文"), "row_data": {"nested": [value]}}]
+    db, ws = candidate_session()
+    monkeypatch.setattr(publication, "checkpoint", lambda: None)
+    for serialize in (legacy_json, publication._json,
+                      lambda v: json.dumps(v, default=publication._json_default, allow_nan=False),
+                      ws._store_batch):
+        with pytest.raises(ValueError, match="Out of range float values"):
+            serialize(rows)
+    with pytest.raises(ValueError, match="Out of range float values"):
+        ws._lookup_batch(StockFactorDaily, [{"trade_date": DAY, "ts_code": value}])
+    assert db.calls == []
+
+
+@pytest.mark.parametrize("mapping", [
+    {1: "integer", "1": "string", None: "none", "null": "literal"},
+    {"1": "string", 1: "integer", "true": "literal", True: "boolean"},
+    {"nested": [{2: Decimal("12.3400"), "2": None, "中文": [DAY, ROOT]}]},
+])
+def test_json_object_key_normalization_matches_legacy_semantics(mapping, monkeypatch):
+    db, ws = candidate_session()
+    monkeypatch.setattr(publication, "checkpoint", lambda: None)
+    rows = [{"row_key": (DAY, "中文"), "row_data": mapping}]
+    ws._store_batch(rows)
+    # JSON/JSONB both retain the last occurrence after keys become strings.
+    # Duplicate stringified keys need semantic, rather than universal wire, equality.
+    assert json.loads(db.calls[-1][2]["rows"]) == legacy_json(rows)
+
+
+@pytest.mark.parametrize("key", [(DAY,), DAY, Decimal("1.25")])
+def test_unsupported_json_object_keys_fail_before_store_like_legacy(key, monkeypatch):
+    db, ws = candidate_session()
+    monkeypatch.setattr(publication, "checkpoint", lambda: None)
+    rows = [{"row_key": (DAY, "中文"), "row_data": {key: "invalid"}}]
+    for serialize in (legacy_json, ws._store_batch):
+        with pytest.raises(TypeError, match="keys must be"):
+            serialize(rows)
+    assert db.calls == []
 
 
 class RecordingSession(Session):
@@ -221,6 +323,13 @@ def previous_upsert():
     source = python_inspect.getsource(publication.PublicationWorkspace.upsert)
     tree = ast.parse(textwrap.dedent(source))
     method = tree.body[0]
+    # Restore R4's two direct staging values to the exact historical reference.
+    for node in ast.walk(method):
+        if isinstance(node, ast.keyword) and node.arg in {"row_key", "row_data"}:
+            assert isinstance(node.value, ast.Name)
+            assert node.value.id == {"row_key": "key", "row_data": "final"}[node.arg]
+            node.value = ast.Call(func=ast.Name(id="_json", ctx=ast.Load()),
+                                  args=[node.value], keywords=[])
     batch = next(n for n in method.body if isinstance(n, ast.For))
     rows = next(n for n in batch.body if isinstance(n, ast.For))
     assignment = next(n for n in batch.body if isinstance(n, ast.Assign)
