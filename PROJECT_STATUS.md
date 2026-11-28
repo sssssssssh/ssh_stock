@@ -1,6 +1,39 @@
 <a id="g02-current-20261127"></a>
 <a id="g01-current-20261127"></a>
 <a id="gp-simplify-02-current"></a>
+<a id="gp-simplify-final-current"></a>
+
+# 空间当前状态：项目精简收尾与正式版本同步（2026-11-28）
+
+唯一任务：**GP-G03-SIMPLIFY-FINAL**。负责人已独立审阅验证版本，批准在现有验证工作树完成治理与任务入口最小整改；新提交取得必要完整 CI 后，按仓库规则正常合并或快进云端 master。原 master 脏工作区继续保护，不强制 pull/reset/覆盖。完成后停止，不自动开始性能实验。
+
+## 已验证版本与本轮边界
+
+- 已验证源码：`358faf0d5bba7bd3c51f9356b04aa5ca28b44a25`，分支 `codex/gp-simplify-02-validation`；[CI 46132408023](https://github.com/sssssssssh/ssh_stock/actions/runs/46132408023) completed/success，完整 pytest **8395 passed、1 skipped、0 failed**，覆盖率 **90.03%**。唯一 skip 为既有独立 Linux lab 授权未满足，不新增 skip/xfail、不降低70%门槛。
+- 单次 JSON 序列化与候选复合主键等值 JOIN 已通过该版本当前正确性、隔离 PG17 及完整回归；W04A 历史/当前分离和 R1 V4 接续通过，原38项及后续25项失败均已消除。历史冻结身份及 V1/V2/V3/V4 manifest 保留；V4 仅 OFFLINE_INTEGRITY_ONLY、execution_authorized=false。
+- 上述数字只属于 `358faf0d...`，不是本轮尚未产生/验证的新提交结果。本轮只改三份治理文档和任务入口测试；业务源码保持已验证内容。新提交与最终 master 的实际 SHA、CI 结果在交付回执核对，不为追填文档自身 SHA 反复提交。
+- 修改前云端 master 为 `84d8374f2954ac4996254350e3d96c575ebfead7`；合并前须再次核验。正式云端发布不等待本地清理；独立干净检出验证最终 master 的文档、源码、测试及恢复依赖。
+
+## 精简结论与安全门禁
+
+停止 D01–D23 历史全量归档、121路径归档工程和 Native 实验基础设施继续开发。历史决策及失败证据保留其原日期/版本，不伪造历史验收；两项局部优化的正确性通过不代表整体因子计算性能通过。
+
+**S3/S4：BLOCKED；W05：HOLD_REAL_EXECUTION；C2：NOT_ADMITTED；因子计算性能：PERFORMANCE_OPEN。** 旧 admission 不复用，不修改旧 pin/manifest，不启动未经授权的 Worker、生产访问或 S1–S4 负载。
+
+实际清理 **0/188，CLEANUP BLOCKED**：原 SIMPLIFY-01 CSV 是唯一范围；此前删除被自动审批拒绝（blocked by policy），无正常许可不重试、不换工具/环境绕过。全部文件、原 stash、backup ref 与受保护临时恢复副本保留；未完成清理和保留修改核对前，原 master 的203条未提交路径不强制同步，不能宣称 CLEAN。
+
+## 下一步与停止点
+
+本轮完成新提交验证、云端正式发布及独立干净检出核对后停止。后续任务回归**因子计算性能优化**：围绕真实 FactorService/Worker 的读取、计算、候选读写和 PG SQL 瓶颈，先明确当前身份、隔离数据、预算与资源保护，再按独立任务书做最小等价优化和性能验证；整体正式性能目标未验收，不重启 Native 或全量历史归档。
+
+任务编号由顶部唯一“唯一任务”入口声明，与[任务交接](docs/tasks/README.md#gp-simplify-final-handoff)一致；决策见[本轮决定](DECISION_LOG.md#dec-20261128-gp-simplify-final-001)。下方旧“当前/待验证/禁止合并”等措辞仅代表各轮记录，已由本轮明确授权接续。
+
+---
+
+## 历史状态与接续记录（以下原文完整保留）
+
+## SIMPLIFY-02/R1 历史接续快照（保留当时事实，已由顶部接续）
+
 
 # 空间当前状态：历史身份整改与清理收尾（2026-11-28）
 
@@ -71,9 +104,6 @@ JSON 的 int/bool/None 对象键遵守标准 JSON 转字符串和 JSONB 最后�
 原 stash 与 backup ref 保留；现有引用只覆盖 188 清理项中 5 个 raw 文件，另 183 个不完整覆盖，清理期间已在受限临时目录建立逐 hash 可恢复副本，不上传/入库，待本轮审阅后再决定其保留期限。
 下方历史文字仅为原日期事实。指向本轮退役材料的路径只作历史标识，Markdown 链接已标注退役；不构成现行任务入口、授权或当前 PASS。
 
----
-
-## 历史状态与接续记录（以下原文完整保留）
 
 下方含 2026-11-17、2026-11-19、2026-11-24 及更早的“当前/下一步/已授权”措辞、旧基线与历史验收。
 它们仅适用于各自日期、源码及当轮范围，不替代本文件顶部 2026-11-28 现时指针，不重新授予执行或提交推送许可。

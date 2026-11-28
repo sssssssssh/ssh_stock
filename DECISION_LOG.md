@@ -454,3 +454,15 @@ G01/G02/G03/G04/G05 是治理与跨设备同步标签，不重命名既有 BIZ-P
 - 最小补充：恢复原W04A测试模块完整字节；新增历史准备和当前治理检查移到非冻结测试区，仅A20的显式fixture在准备阶段提取固定历史树，原测试体/实际校验无Git。新回归直接在禁止运行时Git的情况下执行原A20测试体；旧六文件校验器、V1/V2/V3及原历史隔离源文件均不改，不扩大历史路由或跳过当前安全测试。补充提交仍需同SHA完整CI，未提前宣称PASS。
 
 - 补充提交前定向闭包：8模块197 passed（安全插件启用，LF测试副本），包括原38与新增25失败所涉及模块；原六文件当前精确字节检查6/6通过。未删除测试、添加skip/xfail或更新旧pin；等待补充SHA完整CI。
+
+
+<a id="dec-20261128-gp-simplify-final-001"></a>
+
+## DEC-20261128-GP-SIMPLIFY-FINAL-001：精简代码验收接续、正式发布与性能主线回归
+
+- 来源：负责人 GP-G03-SIMPLIFY-FINAL；ChatGPT 已独立核对 GitHub 差异、工作流与完整日志，认可业务优化、W04A 历史分离及 R1 V4 接续。本轮最终收尾，不开发新功能；本条接续 R1 当时“仅验证、不合并”的范围，旧决定原文保留。
+- 已验证事实：`358faf0d5bba7bd3c51f9356b04aa5ca28b44a25` 的 [CI 46132408023](https://github.com/sssssssssh/ssh_stock/actions/runs/46132408023) completed/success；完整 pytest 8395 passed、1既有skipped、0 failed，覆盖率90.03%。原38项与后续25项失败均通过；单次JSON序列化与候选复合PK等值JOIN通过当前正确性/隔离PG17回归，历史身份约束整改通过。这些数字只属于该SHA，不归属于本轮新提交。
+- 最小整改：当前治理任务从明确唯一入口读取，PROJECT_STATUS 与任务 README 必须一致；不永久固定 SIMPLIFY-02/R1 编号。保留结构、链接/锚点、门禁及历史决定保护，新增合法换号和不一致拒绝回归；不修改 W04A 原冻结身份、R1 V1/V2/V3/V4 manifest 或已验证业务源码。
+- 发布：在现有 `codex/gp-simplify-02-validation` 干净工作树完成定向验证、Ruff/diff及普通提交推送；新提交必要完整 CI 成功且 master 未意外变化后，按既有规则正常合并或快进 master，不force、不绕过保护。最终SHA及同版CI以实际交付回执为准，不预填自身成功。
+- 清理与本地：停止全量历史归档和Native继续开发。精确188项仍全部保留，实际0/188，既有删除自动审批 blocked by policy，CLEANUP BLOCKED；无正常许可不重试或换渠道。原stash、backup ref、逐hash受保护恢复副本保留。云端正式发布不以清理完成为前提；原203路径脏工作区在清理/保留差异未确认前不强制同步或覆盖。
+- 恢复与下一步：以独立干净检出核对最终master治理入口、必要业务源码/测试和依赖，不要求退役本地报告/Native/profile；不恢复生产数据或凭据。下一阶段回归因子计算性能优化，整体性能尚未验收，保持PERFORMANCE_OPEN；S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、V4 execution_authorized=false。完成收尾即停止，不自动运行性能负载或重启Native。

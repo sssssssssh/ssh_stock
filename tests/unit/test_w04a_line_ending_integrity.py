@@ -91,9 +91,19 @@ def assert_current_governance(root, historical_root):
             first = re.search(re.escape(gate) + r"[^\n。；]{0,60}", text)
             assert first and state in first.group(), "W04A_CURRENT_GATE_MISSING"
         assert "PERFORMANCE_OPEN" in text, "W04A_CURRENT_GATE_MISSING"
-    status_task = re.search(r"GP-G03-SIMPLIFY-02(?:-R1)?", status)
-    task_pointer = re.search(r"GP-G03-SIMPLIFY-02(?:-R1)?", task)
-    assert status_task and task_pointer and status_task.group() == task_pointer.group()
+    task_ids = []
+    for text in (status, task):
+        # Only the explicit maintained entry is authoritative, never an old ID
+        # mentioned in prose, a heading, or the historical sections below it.
+        entries = re.findall(r"(?m)^唯一任务：.*$", text)
+        if len(entries) != 1:
+            raise AssertionError("W04A_CURRENT_TASK_POINTER_REQUIRED")
+        pointer = re.match(r"唯一任务：\*\*([A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+)\*\*。", entries[0])
+        if pointer is None:
+            raise AssertionError("W04A_CURRENT_TASK_POINTER_REQUIRED")
+        task_ids.append(pointer.group(1))
+    if task_ids[0] != task_ids[1]:
+        raise AssertionError("W04A_CURRENT_TASK_MISMATCH")
     old = (Path(historical_root) / "DECISION_LOG.md").read_text(encoding="utf-8")
     for section in re.split(r"(?m)(?=^## DEC-)", old)[1:]:
         section = section.split("## 新决策模板", 1)[0].strip()
@@ -304,6 +314,51 @@ def prepare_a20_history(destination):
 
 def test_current_governance_validates_independently_of_original_six_bytes():
     assert_current_governance(w.ROOT, HISTORICAL_ROOT)
+
+
+def replace_current_tasks(monkeypatch, replacements):
+    original_read = w.c.read_safe
+
+    def updated(root, relative):
+        raw = original_read(root, relative)
+        if relative not in replacements:
+            return raw
+        text, count = re.subn(
+            r"(?m)^唯一任务：\*\*[^\n*]+\*\*。",
+            replacements[relative], raw.decode("utf-8"), count=1,
+        )
+        assert count == 1
+        return text.encode("utf-8")
+
+    monkeypatch.setattr(w.c, "read_safe", updated)
+
+
+@pytest.mark.parametrize("task_id", ["BIZ-PERF-FACTOR-01", "GOV-20261201-001"])
+def test_current_task_can_change_without_changing_history_or_gates(monkeypatch, task_id):
+    replace_current_tasks(monkeypatch, {
+        name: f"唯一任务：**{task_id}**。"
+        for name in ("PROJECT_STATUS.md", "docs/tasks/README.md")
+    })
+    assert_current_governance(w.ROOT, HISTORICAL_ROOT)
+    for relative in PATHS:
+        w.assert_frozen_file(HISTORICAL_ROOT, relative)
+
+
+def test_current_task_mismatch_rejected_despite_shared_historical_ids(monkeypatch):
+    # Both maintained documents retain the same old SIMPLIFY IDs in history.
+    replace_current_tasks(monkeypatch, {
+        "PROJECT_STATUS.md": "唯一任务：**BIZ-PERF-FACTOR-01**。",
+        "docs/tasks/README.md": "唯一任务：**BIZ-PERF-FACTOR-02**。",
+    })
+    with pytest.raises(AssertionError, match="^W04A_CURRENT_TASK_MISMATCH$"):
+        assert_current_governance(w.ROOT, HISTORICAL_ROOT)
+
+
+@pytest.mark.parametrize("relative", ["PROJECT_STATUS.md", "docs/tasks/README.md"])
+def test_missing_explicit_current_task_cannot_use_historical_id(monkeypatch, relative):
+    replace_current_tasks(monkeypatch, {relative: "历史任务：**GP-G03-SIMPLIFY-02-R1**。"})
+    with pytest.raises(AssertionError, match="^W04A_CURRENT_TASK_POINTER_REQUIRED$"):
+        assert_current_governance(w.ROOT, HISTORICAL_ROOT)
 
 
 def test_original_a20_body_has_no_runtime_git(tmp_path, monkeypatch):
