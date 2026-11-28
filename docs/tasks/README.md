@@ -3,7 +3,7 @@
 
 # 当前接续：GP-G03-SIMPLIFY-02-R1（2026-11-28）
 
-本轮只在现有验证分支整改历史身份约束；原 master 保护，不合并。保留V1/V2/V3和W04A历史pin，以独立V4固定内容身份验证当前源码；仅OFFLINE_INTEGRITY_ONLY、execution_authorized=false，不提供运行许可。前轮38失败已逐节点匹配LF副本159项定向通过；完整Linux/PG17/Ruff仍待当前SHA CI，本机业务集合缺loguru收集中止，不冒充通过。S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、PERFORMANCE_OPEN不变。188清理仍受既有策略拒绝约束，无正常许可则BLOCKED，不绕过。见[本轮决定](../../DECISION_LOG.md#dec-20261128-gp-simplify-02-r1-001)及[当前状态](../../PROJECT_STATUS.md#gp-simplify-02-current)。下列为前轮精简范围和执行记录。
+本轮只在现有验证分支整改历史身份约束；原 master 保护，不合并。保留V1/V2/V3和W04A历史pin，以独立V4固定内容身份验证当前源码；仅OFFLINE_INTEGRITY_ONLY、execution_authorized=false，不提供运行许可。前轮38失败已逐节点匹配LF副本159项定向通过；完整Linux/PG17/Ruff仍待当前SHA CI，本机业务集合缺loguru收集中止，不冒充通过。S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、PERFORMANCE_OPEN不变。188清理仍受既有策略拒绝约束，无正常许可则BLOCKED，不绕过。见[本轮决定](../../DECISION_LOG.md#dec-20261128-gp-simplify-02-r1-001)及[当前状态](../../PROJECT_STATUS.md#gp-simplify-02-current)。485e009的完整CI原38项已全部通过，但新增25项旧六文件保护失败；补充恢复原W04A测试模块字节，A20只在准备fixture中接收固定历史树，当前治理另行验证，旧六文件负例/固定pin不改。补充CI仍PENDING。下列为前轮精简范围和执行记录。
 
 空间的性能恢复主线不变。负责人有条件批准 SIMPLIFY-01 精确 CSV：原 201 个未提交路径保留13个，清理188个 untracked；正式 tracked 文件全部保留。
 本轮仅测试解耦、必要结论提取、精确文件清理和当前源码验证。停止 D01–D23 全量归档、旧121路径波次及 C2 Native 继续开发。两份临时恢复/盘点报告已退役，接续依据是 [当前状态](../../PROJECT_STATUS.md#gp-simplify-02-current)与 [本轮决定](../../DECISION_LOG.md#dec-20261128-gp-simplify-02-001)。

@@ -15,6 +15,12 @@ W04A保留18组历史LF/CRLF pin和原负例，逐blob核实后在准备阶段�
 
 本轮5个历史契约模块在一次性LF测试副本中159 passed（Python 3.12.7 / pytest 7.4.4 / 安全插件启用），与前轮CI的38失败逐节点对应全部通过；当前工作树W04A另74 passed。业务集合本机因缺loguru收集失败，未安装依赖；完整Linux/PG17与Ruff仍待当前SHA的Actions验证，不预填PASS。S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、PERFORMANCE_OPEN保持。188清单及恢复材料保留，既有删除策略拒绝继续有效；无正常删除许可时CLEANUP BLOCKED，不换工具绕过。下列SIMPLIFY-02执行数字保留其前轮时间，不覆盖本节。
 
+### R1 验证补充
+
+提交 `485e009980c2688849a070e46d87b08318cf96fa` 的 [CI 46128163325](https://github.com/sssssssssh/ssh_stock/actions/runs/46128163325) 已完成：8368 passed / 25 failed / 1原有skip，覆盖率90.04%。原38失败逐节点全部通过，当前业务定向606项及Publication/PG17相关57项均通过；25项新失败均是W04A测试模块本身被旧六文件精确字节合同保护的入向依赖，不能通过改旧pin解决。
+
+补充整改恢复该冻结测试模块原字节；新增历史准备/当前治理检查移至非冻结测试区，单节点A20的fixture只在准备阶段提取固定历史材料，原测试体仍执行且无运行时Git。旧60dacb8六文件校验器、固定哈希和全部负例，以及R1原历史隔离源文件保持原样。当前治理检查单独运行，不把历史材料当当前验证；补充后的8模块定向回归在LF副本中197 passed，安全插件启用，包含原38及六文件保护依赖；旧六文件当前字节检查6/6通过。补充提交的完整CI仍待验证，不合并master。
+
 ## 整体目标与已实现能力
 
 空间是 TuShare / PostgreSQL 17 的股票趋势研究系统。Raw/PIT 与质量、因子及市场/板块/趋势机会、历史研究、组合/回测/Decimal 会计与风控、实验/Walk-forward、九个只读 Agent 工具及工作台、模拟持仓和独立 API/Worker/Scheduler 已有实现。
