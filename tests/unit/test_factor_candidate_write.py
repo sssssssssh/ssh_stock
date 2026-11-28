@@ -101,7 +101,8 @@ def test_direct_json_rejects_nonfinite_like_legacy(value, monkeypatch):
 
 @pytest.mark.parametrize("mapping", [
     {1: "integer", "1": "string", None: "none", "null": "literal"},
-    {"1": "string", 1: "integer", "true": "literal", True: "boolean"},
+    {"1": "string", 1: "integer"},
+    {True: "boolean", "true": "literal", False: "boolean", "false": "literal"},
     {"nested": [{2: Decimal("12.3400"), "2": None, "中文": [DAY, ROOT]}]},
 ])
 def test_json_object_key_normalization_matches_legacy_semantics(mapping, monkeypatch):

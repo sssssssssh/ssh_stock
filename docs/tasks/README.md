@@ -52,7 +52,7 @@
 
 R3 已完成并独立审阅通过：36/36 matrix、3/3 plan-only、82/82 单元测试、Ruff PASS；PG17.12、Alembic current=head=0058；五表 VACUUM VERBOSE 390 条 cell 报告全部 VERIFIED，dead-not-yet-removable=0；39 组清理和最终精确审计通过。R3 仅为隔离诊断，不代表生产恢复。
 
-当前唯一任务：[FACTOR-RECOVERY-06-R4-JSON-NORMALIZATION](docs/tasks/FACTOR-RECOVERY-06-R4-JSON-NORMALIZATION.md)。R3 的 3450 EXISTING_ONLY 测得 697.0ms upsert 中位数、113.6ms JSON dumps；逐行 row_key/row_data 产生 6900 次 dumps，批次级又重复归一化。R4 只做等价性验证后的最小 JSON 单次序列化优化，保留 preimage、SQL、500 行批次、事务和发布语义。
+当前唯一任务：FACTOR-RECOVERY-06-R4-JSON-NORMALIZATION（退役历史路径：`docs/tasks/FACTOR-RECOVERY-06-R4-JSON-NORMALIZATION.md`）。R3 的 3450 EXISTING_ONLY 测得 697.0ms upsert 中位数、113.6ms JSON dumps；逐行 row_key/row_data 产生 6900 次 dumps，批次级又重复归一化。R4 只做等价性验证后的最小 JSON 单次序列化优化，保留 preimage、SQL、500 行批次、事务和发布语义。
 
 - 当前目标 SHA：`45ff428d0e09b7adc5e7e1ed18a89ef35fa2f908`；R4 源码变更将是未提交工作树，必须记录源文件 SHA 与 diff SHA，不得冒称干净提交。
 - R4 专用 PG17 DB：`ssh_stock_recovery_profile_r4_test`；新 evidence：`/evidence/FACTOR_RECOVERY_06_PG17_SQL_PROFILE_01_R4`。
@@ -75,7 +75,7 @@ R3 发现 3450 EXISTING_ONLY 中位 upsert 697.0ms；JSON dumps 113.6ms；每 34
 
 负责人已在本会话明确批准在精确 SHA `45ff428d0e09b7adc5e7e1ed18a89ef35fa2f908` 上执行 R3：现有隔离 Docker PostgreSQL 17、纯合成数据、36 个 EXPLAIN-free matrix cells + 3 个独立 plan-only cells。授权记录见 [DEC-20261117-001](DECISION_LOG.md)。
 
-- 当前任务：[FACTOR-RECOVERY-06 R3](docs/tasks/FACTOR-RECOVERY-06-R3-VACUUM-VERBOSE.md)，状态 `OWNER_APPROVED / IMPLEMENTED / DOCKER_REVIEW_PENDING`；本地 HEAD 与 origin/master 均为目标 SHA，工作区只有既有未跟踪交付物，无提交推送。
+- 当前任务：FACTOR-RECOVERY-06 R3（退役历史路径：`docs/tasks/FACTOR-RECOVERY-06-R3-VACUUM-VERBOSE.md`），状态 `OWNER_APPROVED / IMPLEMENTED / DOCKER_REVIEW_PENDING`；本地 HEAD 与 origin/master 均为目标 SHA，工作区只有既有未跟踪交付物，无提交推送。
 - R1：36+3 执行完成但死元组污染性能基线，`INVALIDATED_FOR_PERFORMANCE_CONCLUSIONS`；原数据库与证据保留。
 - R2：估算 n_dead_tup 触发 fail-closed，候选 upsert 前停止；精确审计为空，15 组清理完成，原数据库与证据保留。
 - R3：已实现 VACUUM VERBOSE 物理清理 notice 解析、精确 COUNT(*)、setup/teardown 独立证据及失败关闭；单元测试、Ruff、CLI help 和 PG17 36+3 尚待独立 Docker 审阅者执行，不预填结果。

@@ -82,7 +82,7 @@ def test_mixed_500_lookup_matches_old_range_and_pk_plan(publication_db):
     factory, engine = publication_db
     source = seed_published(factory)
     payload = [dict(sample_row(StockFactorDaily, source, Decimal("12.125")),
-                    ts_code=f"R5{i:04d}.SZ", exclusion_reason=None) for i in range(500)]
+                    ts_code=f"R5{i:04d}.SZ", exclusion_reason="public-before") for i in range(500)]
     # Five equal groups: neither, public only, candidate only, both, tombstone.
     with factory() as db:
         upsert_rows(db, StockFactorDaily, [row for i, row in enumerate(payload)
@@ -91,7 +91,7 @@ def test_mixed_500_lookup_matches_old_range_and_pk_plan(publication_db):
         db.commit()
     with candidate(factory, engine) as (db, job):
         ws = db.info["publication_workspace"]
-        staged = [dict(row, calc_run_id=job.id, adj_close=Decimal("23.5"))
+        staged = [dict(row, calc_run_id=job.id, adj_close=Decimal("23.5"), exclusion_reason=None)
                   for i, row in enumerate(payload) if i % 5 in (2, 3, 4)]
         ws.upsert(StockFactorDaily, staged, ["trade_date", "ts_code"])
         db.commit()
@@ -137,6 +137,12 @@ def test_mixed_500_lookup_matches_old_range_and_pk_plan(publication_db):
             if i % 5 in (3, 4):
                 assert row["_publication_base"]["adj_close"] == 12.125
                 assert row["_publication_base"]["calc_run_id"] == str(source)
+                assert row["_publication_base"]["exclusion_reason"] == "public-before"
+            if i % 5 == 1:
+                assert row["exclusion_reason"] == "public-before"
+            if i % 5 == 4:
+                assert row["calc_run_id"] is None and row["adj_close"] is None
+                assert row["exclusion_reason"] is None
         # Small fixtures may otherwise prefer a sequential scan. Accept an exact
         # PK probe or one indexed candidate-subset scan joined by row_key equality.
         # This is a plan-shape check, not an end-to-end performance measurement.

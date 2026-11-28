@@ -155,8 +155,8 @@ def discover_vhdx(override=None, environ=None, *, volume=volume_root,
 
 def sample(path, *, disk_usage=shutil.disk_usage, stat=os.stat, volume=volume_root,
            drive_type=volume_type, identity=volume_identity,
-           now=lambda: dt.datetime.now(dt.timezone.utc),
-           checked_at=lambda: dt.datetime.now(dt.timezone.utc)):
+           now=lambda: dt.datetime.now(dt.UTC),
+           checked_at=lambda: dt.datetime.now(dt.UTC)):
     observed = now()
     before = file_metadata(path, stat)
     info = fixed_volume(path, volume, drive_type, identity)
@@ -166,7 +166,7 @@ def sample(path, *, disk_usage=shutil.disk_usage, stat=os.stat, volume=volume_ro
         raise ValueError("VHDX identity changed during observation")
     instant = checked_at()
     fresh_timestamp(observed, instant)
-    return {"observed_at_utc": observed.astimezone(dt.timezone.utc).isoformat(),
+    return {"observed_at_utc": observed.astimezone(dt.UTC).isoformat(),
             "vhdx_path": str(path), "host_volume_root": info["root"],
             "host_volume_total_bytes": metrics["total_bytes"],
             "host_volume_free_bytes": metrics["free_bytes"],
@@ -205,7 +205,7 @@ def preflight(run_dir, *, fallback_dir, vhdx=None, volume=volume_root,
     directory, _, info = host_layout(run_dir, fallback_dir, path, volume, drive_type,
                                      identity, disk_usage)
     record = {"schema": "r6_host_disk_preflight_v1", "status": "failed",
-              "observed_at_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
+              "observed_at_utc": dt.datetime.now(dt.UTC).isoformat(),
               "vhdx_path": str(path), "host_volume_root": None,
               "host_volume_total_bytes": None, "host_volume_free_bytes": None,
               "vhdx_file_size_bytes": None, "minimum_free_bytes": PREFLIGHT_MIN,
@@ -223,7 +223,7 @@ def preflight(run_dir, *, fallback_dir, vhdx=None, volume=volume_root,
             raise ValueError("host layout changed during preflight")
         if record["vhdx_file_identity"] != file_metadata(path, deps.get("stat", os.stat)):
             raise ValueError("VHDX file changed during preflight")
-        clock = deps.get("checked_at", lambda: dt.datetime.now(dt.timezone.utc))
+        clock = deps.get("checked_at", lambda: dt.datetime.now(dt.UTC))
         fresh_timestamp(dt.datetime.fromisoformat(record["observed_at_utc"]), clock())
         record.update(primary_log_volume=after[1], fallback_log_volume=after[2])
         if record["host_volume_free_bytes"] >= PREFLIGHT_MIN:
@@ -398,7 +398,7 @@ class CriticalSample(ValueError):
 
 def monitor(run_dir, *, fallback_dir, vhdx, runner_pid, app_container, pg_targets, max_duration,
             volume=volume_root, disk_usage=shutil.disk_usage, stat=os.stat,
-            now=lambda: dt.datetime.now(dt.timezone.utc), monotonic=time.monotonic,
+            now=lambda: dt.datetime.now(dt.UTC), monotonic=time.monotonic,
             sleep=time.sleep, alive=process_alive, stop=None, interval=5,
             inspect=docker_inspect, drive_type=volume_type, identity=volume_identity,
             writer=append_record, stop_monotonic=time.monotonic):

@@ -166,7 +166,7 @@ def test_cadence_and_exact_critical_boundary(tmp_path):
     (10 * guard.GIB - 1, "CRITICAL_FREE_SPACE", 1),
 ])
 def test_next19_monitor_uses_injected_utc_clock_for_freshness(tmp_path, free, reason, samples):
-    instant = dt.datetime(2026, 11, 21, tzinfo=dt.timezone.utc)
+    instant = dt.datetime(2026, 11, 21, tzinfo=dt.UTC)
     result, calls, lines, _ = run_monitor(tmp_path, free, now=lambda: instant)
     assert lines[0]["event"] == "sample"
     records = [line for line in lines if line["event"] == "sample"]
@@ -808,7 +808,7 @@ def test_next19_relocated_admission_binds_physical_volumes_and_file(tmp_path, mo
     def volume(path):
         return "VHDX" if "S" in Path(path).parts else (
             "FALLBACK" if "D" in Path(path).parts else "RUN")
-    now = dt.datetime(2026, 11, 24, tzinfo=dt.timezone.utc)
+    now = dt.datetime(2026, 11, 24, tzinfo=dt.UTC)
     record = guard.preflight(tmp_path / "C", fallback_dir=tmp_path / "D", volume=volume,
                              drive_type=lambda _: 3, identity=guid,
                              disk_usage=usage(30 * guard.GIB),
@@ -846,7 +846,7 @@ def test_next19_file_identity_drift_during_sample_fails_closed(tmp_path, field):
 
 @pytest.mark.parametrize("age", [-1, 6])
 def test_next19_stale_or_future_timestamp_rejected(tmp_path, age):
-    now = dt.datetime(2026, 11, 24, tzinfo=dt.timezone.utc)
+    now = dt.datetime(2026, 11, 24, tzinfo=dt.UTC)
     assert preflight(tmp_path, now=lambda: now - dt.timedelta(seconds=age),
                      checked_at=lambda: now)["status"] == "failed"
 
@@ -885,7 +885,7 @@ def test_next19_settings_identity_cannot_drift_during_read(tmp_path, monkeypatch
 
 
 def test_next19_late_layout_observation_cannot_admit_stale_sample(tmp_path):
-    now = dt.datetime(2026, 11, 24, tzinfo=dt.timezone.utc)
+    now = dt.datetime(2026, 11, 24, tzinfo=dt.UTC)
     checks = iter([now, now + dt.timedelta(seconds=6)])
     assert preflight(tmp_path, now=lambda: now, checked_at=lambda: next(checks))[
         "status"] == "failed"
