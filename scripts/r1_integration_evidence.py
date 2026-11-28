@@ -82,7 +82,7 @@ def source_identity():
 
 def verify_business_sources(*, version="r1.business-compare.v1"):
     """Read pinned text sources without importing application/settings code."""
-    if version in (CURRENT_SOURCE_VERSION, SOURCE_V3_VERSION):
+    if version in (CURRENT_SOURCE_VERSION, SOURCE_V3_VERSION, SOURCE_V4_VERSION):
         return verify_current_business_sources(version=version)
     require(version == "r1.business-compare.v1", "INTEGRATION_SOURCE_VERSION")
     from scripts.r1_business_snapshot_contract import load_schema
@@ -138,10 +138,21 @@ SOURCE_V3_BASELINE = "bf7b6a35a453c7d82be363dec2e0f5157221db92"
 SOURCE_V3_MANIFEST_SHA256 = "63138e0fdd785d2b614b5a9794134512220534b3edb7522be51a5efbc1fdf918"
 
 
+SOURCE_V4_VERSION = "r1.current-business-sources.v4"
+# Starting revision only. Final source identity is the manifest's fixed LF hashes,
+# including the adapted Controller/Seed Loader; it is not this parent's Git tree.
+SOURCE_V4_BASELINE = "e9d011b675f882db38118cccebc84369c3495b7a"
+SOURCE_V4_MANIFEST_SHA256 = "0c9bc45d010bb2ef6d29e82e19840bd12324d613aa963fe0dfa6929a0d9ab23b"
+
+
 def verify_current_business_sources(*, version=CURRENT_SOURCE_VERSION):
     """Offline integrity only; never an execution permit or a v1 fallback."""
-    require(version in (CURRENT_SOURCE_VERSION, SOURCE_V3_VERSION), "INTEGRATION_SOURCE_VERSION")
-    if version == SOURCE_V3_VERSION:
+    require(version in (CURRENT_SOURCE_VERSION, SOURCE_V3_VERSION, SOURCE_V4_VERSION),
+            "INTEGRATION_SOURCE_VERSION")
+    if version == SOURCE_V4_VERSION:
+        manifest_path = "docs/acceptance/r1_current_business_sources_v4.json"
+        manifest_sha, baseline = SOURCE_V4_MANIFEST_SHA256, SOURCE_V4_BASELINE
+    elif version == SOURCE_V3_VERSION:
         manifest_path = "docs/acceptance/r1_current_business_sources_v3.json"
         manifest_sha, baseline = SOURCE_V3_MANIFEST_SHA256, SOURCE_V3_BASELINE
     else:

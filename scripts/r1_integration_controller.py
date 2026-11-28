@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 
 from scripts.r1_integration_evidence import (
+    SOURCE_V4_VERSION,
     deny_real,
     empty_measurements,
     source_identity,
@@ -72,7 +73,7 @@ class OfflineIntegrationComponents:
             and isinstance(self.facade, OfflineFacade),
             "CONTROLLER_FAKE_ONLY",
         )
-        verify_business_sources(version="r1.current-business-sources.v3")
+        verify_business_sources(version=SOURCE_V4_VERSION)
         self.source = source_identity()
         self.receipt = self.pg_guard.inspect(self.connector, self.target)
         self.pg_guard.require_ready(self.receipt, self.target.owner_scope)

@@ -433,3 +433,19 @@ G01/G02/G03/G04/G05 是治理与跨设备同步标签，不重命名既有 BIZ-P
 - 后续路线：当前候选正确性/Worker取消失败恢复与完整回归→最小受审负载/资源保护及新源码身份→有预算的分级性能验证。正式端到端目标不降低；本轮完成后停止，不自动启动性能优化新任务。确切执行数、例外、当前SHA与CI结果在仓库外 GP_SIMPLIFY_02_RECEIPT.md 记录，不预填未来成功。
 - 执行例外：精确清理命令被自动审批策略拒绝，仅返回 blocked by policy，未执行任何删除；当前实际0/188，Native文件仍在、状态RETIREMENT_PENDING_LOCAL。全部恢复副本保留，不改用其他删除渠道绕过拒绝。最初已推送的验证提交只包含获准13路径，验证通过也不代替本地清理完成。
 - 首轮当前验证10488个case，43失败/1跳过。5项为SQL空格、旧04离线序列化夹具及固定逐键计划的兼容问题，已本地最小修正待运行验证；新增两个既有tracked测试整改，候选从13扩为15，删除仍188。22项W04A拒绝源于三份治理文件旧字节pin，16项R1拒绝源于publication旧源码pin；静态逐hash核对证实。旧身份失效不伪装PASS；不改旧manifest/hash、不迁移或跳过正式安全测试来消除失败。全量回归及当前源码验收HOLD，保留整改/恢复材料，不向master提交或推送。
+
+
+<a id="dec-20261128-gp-simplify-02-r1-001"></a>
+
+## DEC-20261128-GP-SIMPLIFY-02-R1-001：历史冻结与当前可维护源码分离
+
+- 来源：负责人 GP-G03-SIMPLIFY-02-R1；只在现有验证分支整改、普通提交推送及验证CI，禁止合并master。前轮SIMPLIFY-02仍PARTIAL，master及其未提交188文件保持保护。
+- 原因：验证提交e9d011b6的CI 46113793334完整pytest 8320 passed、38 failed、1原有skip、90.04%覆盖率；22项W04A将三份可维护治理文档误作现时冻结字节，16项R1将新publication源码与V3旧身份混用。
+- W04A：逐项核实18文件既有LF/CRLF哈希均对应8443b7cd524a6964b24cecd60df5be5b6c46783b的明确Git blob。准备阶段可读取该提交的正规blob，逐SHA验证；实际完整性校验和全部篡改/缺失/链接负例不调用Git。PROTECTED、FROZEN_CONTENT、PROTECTION_BASELINE不覆盖。当前治理允许合法追加，另查结构/门禁/引用和历史决策原文保护，不以当前文件生成预期哈希。
+- R1：V1/V2/V3的固定常量、manifest及历史证据不改。V4绑定当前业务源码和必要Controller/Seed Loader适配的固定LF SHA256，manifest固定可审阅，不在运行时生成信任依据；baseline=e9d011b675f882db38118cccebc84369c3495b7a仅为整改起点，最终源码以sources固定内容哈希为准，避免提交自引用。V3仍只接受其原源码且拒绝当前实现，无自动fallback；历史V3接受/篡改回归使用45ff428d0e09b7adc5e7e1ed18a89ef35fa2f908原blob，当前行为测试继续对当前适配器。
+- 安全：V4仅OFFLINE_INTEGRITY_ONLY且execution_authorized=false；保留未知版本、manifest/source/路径缺失/符号链接/junction拒绝、Controller损坏检测、独立seed oracle与双加载证明、历史隔离测试。无真实数据库、性能或生产授权；两项既有业务优化保持，不退回旧实现。
+- 验证：先定向历史契约及其模块，再业务/Worker/离线因子/安全门禁、隔离PG17及完整pytest、70%覆盖率、Ruff、diff检查；未执行或环境不满足如实HOLD/NOT_RUN，不跳过失败或关闭安全插件。精确最终SHA/CI结果由本轮短回执记录，不预填成功。
+- 清理：原188精确CSV不扩大；已有删除命令blocked by policy，当前0删除。未经正常删除许可不重试破坏性操作，不换工具/环境绕过；CLEANUP BLOCKED独立于代码验证。受保护临时副本、stash和backup ref保留，不上传备份。
+- 停止边界：S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、PERFORMANCE_OPEN；不启动S1–S4或Native，不改性能门槛、历史决策或已提交metadata workflow。本轮推送验证分支后等待完整CI并停止供ChatGPT独立审阅。
+
+- 提交前本机事实：现有Python/pytest及安全插件，在一次性LF副本中5模块159通过，原38失败逐节点匹配全部通过；工作树W04A 74通过。未改冻结文件换行或安装依赖。业务集合因缺loguru收集中止；Ruff本机不可用，完整Linux/隔离PG17及Ruff交由既有普通Actions，不预填结果。

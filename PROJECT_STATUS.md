@@ -2,10 +2,18 @@
 <a id="g01-current-20261127"></a>
 <a id="gp-simplify-02-current"></a>
 
-# 空间当前状态：精简整改与当前源码验证（2026-11-28）
+# 空间当前状态：历史身份整改与清理收尾（2026-11-28）
 
-唯一任务：**GP-G03-SIMPLIFY-02**。SIMPLIFY-01 清理方案已获负责人有条件批准；本轮只实施精确清理、必要测试整改和工程验证，完成后停止。
+唯一任务：**GP-G03-SIMPLIFY-02-R1**。仅在现有 `codex/gp-simplify-02-validation` 工作树整改并推送验证；原 master 工作区保护，不合并 master。前轮 SIMPLIFY-02 保持 PARTIAL。完成后停止供 ChatGPT 独立审阅。
 整体因子计算恢复仍 **OPEN / PARTIAL / PERFORMANCE_OPEN**，正式端到端性能与容量未验收。
+
+## R1 当前接续与身份边界
+
+整改起点为验证提交 `e9d011b675f882db38118cccebc84369c3495b7a`；master 仍为 `84d8374f2954ac4996254350e3d96c575ebfead7`。前轮 [CI 46113793334](https://github.com/sssssssssh/ssh_stock/actions/runs/46113793334) 完整 pytest 8320 passed / 38 failed / 1 skipped，覆盖率90.04%；5项业务测试兼容失败已消除，剩余22项W04A及16项R1身份失败为本轮范围。
+
+W04A保留18组历史LF/CRLF pin和原负例，逐blob核实后在准备阶段提取历史材料，实际校验阶段无Git；当前治理结构、状态、引用及原历史决策另行检查。R1保留V1/V2/V3原manifest和身份；V4固定绑定当前业务及必要适配源码，仅OFFLINE_INTEGRITY_ONLY、execution_authorized=false。V4 baseline只标识整改起点，最终绑定由固定逐文件SHA256定义，不把父提交树当最终源码，不重新归属旧证据。见[本轮决定](DECISION_LOG.md#dec-20261128-gp-simplify-02-r1-001)。
+
+本轮5个历史契约模块在一次性LF测试副本中159 passed（Python 3.12.7 / pytest 7.4.4 / 安全插件启用），与前轮CI的38失败逐节点对应全部通过；当前工作树W04A另74 passed。业务集合本机因缺loguru收集失败，未安装依赖；完整Linux/PG17与Ruff仍待当前SHA的Actions验证，不预填PASS。S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、PERFORMANCE_OPEN保持。188清单及恢复材料保留，既有删除策略拒绝继续有效；无正常删除许可时CLEANUP BLOCKED，不换工具绕过。下列SIMPLIFY-02执行数字保留其前轮时间，不覆盖本节。
 
 ## 整体目标与已实现能力
 

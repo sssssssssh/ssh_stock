@@ -1,7 +1,9 @@
 <a id="g02-handoff-20261127"></a>
 <a id="g01-handoff-20261127"></a>
 
-# 当前接续：GP-G03-SIMPLIFY-02（2026-11-28）
+# 当前接续：GP-G03-SIMPLIFY-02-R1（2026-11-28）
+
+本轮只在现有验证分支整改历史身份约束；原 master 保护，不合并。保留V1/V2/V3和W04A历史pin，以独立V4固定内容身份验证当前源码；仅OFFLINE_INTEGRITY_ONLY、execution_authorized=false，不提供运行许可。前轮38失败已逐节点匹配LF副本159项定向通过；完整Linux/PG17/Ruff仍待当前SHA CI，本机业务集合缺loguru收集中止，不冒充通过。S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、PERFORMANCE_OPEN不变。188清理仍受既有策略拒绝约束，无正常许可则BLOCKED，不绕过。见[本轮决定](../../DECISION_LOG.md#dec-20261128-gp-simplify-02-r1-001)及[当前状态](../../PROJECT_STATUS.md#gp-simplify-02-current)。下列为前轮精简范围和执行记录。
 
 空间的性能恢复主线不变。负责人有条件批准 SIMPLIFY-01 精确 CSV：原 201 个未提交路径保留13个，清理188个 untracked；正式 tracked 文件全部保留。
 本轮仅测试解耦、必要结论提取、精确文件清理和当前源码验证。停止 D01–D23 全量归档、旧121路径波次及 C2 Native 继续开发。两份临时恢复/盘点报告已退役，接续依据是 [当前状态](../../PROJECT_STATUS.md#gp-simplify-02-current)与 [本轮决定](../../DECISION_LOG.md#dec-20261128-gp-simplify-02-001)。
@@ -75,7 +77,7 @@ R3 发现 3450 EXISTING_ONLY 中位 upsert 697.0ms；JSON dumps 113.6ms；每 34
 
 ## FACTOR-RECOVERY-06 R3 当前唯一执行接续（2026-11-17）
 
-负责人已在本会话明确批准在精确 SHA `45ff428d0e09b7adc5e7e1ed18a89ef35fa2f908` 上执行 R3：现有隔离 Docker PostgreSQL 17、纯合成数据、36 个 EXPLAIN-free matrix cells + 3 个独立 plan-only cells。授权记录见 [DEC-20261117-001](DECISION_LOG.md)。
+负责人已在本会话明确批准在精确 SHA `45ff428d0e09b7adc5e7e1ed18a89ef35fa2f908` 上执行 R3：现有隔离 Docker PostgreSQL 17、纯合成数据、36 个 EXPLAIN-free matrix cells + 3 个独立 plan-only cells。授权记录见 [DEC-20261117-001](../../DECISION_LOG.md)。
 
 - 当前任务：FACTOR-RECOVERY-06 R3（退役历史路径：`docs/tasks/FACTOR-RECOVERY-06-R3-VACUUM-VERBOSE.md`），状态 `OWNER_APPROVED / IMPLEMENTED / DOCKER_REVIEW_PENDING`；本地 HEAD 与 origin/master 均为目标 SHA，工作区只有既有未跟踪交付物，无提交推送。
 - R1：36+3 执行完成但死元组污染性能基线，`INVALIDATED_FOR_PERFORMANCE_CONCLUSIONS`；原数据库与证据保留。

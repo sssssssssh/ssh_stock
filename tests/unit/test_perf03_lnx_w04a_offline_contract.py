@@ -7,6 +7,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import re
 import stat
 import sys
 import tempfile
@@ -157,6 +158,96 @@ def assert_frozen_file(root, relative):
     if digest not in FROZEN_CONTENT[relative]:
         raise AssertionError("W04A_FROZEN_CONTENT_MISMATCH")
     return digest
+
+
+# Preparation provenance, checked against all 18 pre-existing LF/CRLF pins.
+# These blobs were individually verified in this commit, not inferred from HEAD.
+HISTORICAL_BLOBS = {
+    "docs/acceptance/BIZ_PERF_03_A_R1_LNX_W03_PREFLIGHT.md": (
+        "361e3f19b0bc6e5daabd24a9b1de8eb4666fed22"),
+    "docs/acceptance/BIZ_PERF_03_A_R1_LNX_W04_READINESS.md": (
+        "0a6f849df4f5913c60e749fb9a5d42ec93b9a1e0"),
+    "AGENTS.md": "24b8a892871661dfd4b1c11a944e8bb83cf6010d",
+    "PROJECT_CHARTER.md": "69a214d903deb83b6a3ac606e70114dc736ecfc9",
+    "PROJECT_STATUS.md": "fc741e5d9938d16a38ee2161bdec7197807e6cd3",
+    "PROJECT_ROADMAP.md": "aa609dec14d307fc861cc187244e816e162e04aa",
+    "DECISION_LOG.md": "b459a19e1a7d24cf2158403831fdd6115fb12f8f",
+    "docs/tasks/README.md": "f76fc43daaedc70f6d9379d07062fb4cc7d978e9",
+    "backend/app/models/market_data.py": "56ea835f28e289dc165717639b20bcecf3015e61",
+    "backend/app/models/job.py": "36918fcb92d34d430dcc2a7f359c2fbdb49ebf7e",
+    "backend/app/models/data_publication.py": "36eca6f02b6173ec136487554b69a88235db73a9",
+    "backend/app/models/data_schedule.py": "6722f487ec11726673706837ffa5c7216e1a7bf9",
+    "tests/integration/test_business_recalc_performance.py": (
+        "3e6be63279a8f944f075fac0637a50c953c86632"),
+    "tests/integration/test_perf03_root_diagnostics.py": "1bedec6bf9974b00c47bf63b2ee5733e8ac8231a",
+    "scripts/business_recalc_measure.py": "782e45ba53c8de8df0d12ffa84c219855316cfda",
+    "config/strategy.yaml": "2d4fe1ea25feb05a508161ff87409e70e48a3817",
+    "requirements-biz-perf-linux-py312-v1.lock": "121cb63ee81bdbb61ffb1070ef627dcfbce4562c",
+    "scripts/perf03_lnx_hard_watchdog.py": "857e12fcd35fc54cb29cd1ec2ea43db1ba5e5b33",
+}
+
+
+def prepare_history(destination):
+    """Git is permitted only here, before exercising the byte-only validator."""
+    from scripts.business_source_contract import git
+
+    assert set(HISTORICAL_BLOBS) == set(FROZEN_CONTENT)
+    assert git(ROOT, "rev-parse", PROTECTION_BASELINE + "^{commit}").decode().strip() == (
+        PROTECTION_BASELINE)
+    for relative, blob in HISTORICAL_BLOBS.items():
+        entry = git(ROOT, "ls-tree", "-z", PROTECTION_BASELINE, "--", relative)
+        assert entry == ("100644 blob " + blob + "\t" + relative + "\0").encode()
+        raw = git(ROOT, "cat-file", "blob", blob)
+        assert hashlib.sha1(b"blob " + str(len(raw)).encode() + b"\0" + raw).hexdigest() == blob
+        assert hashlib.sha256(raw).hexdigest() == FROZEN_CONTENT[relative][0]
+        assert hashlib.sha256(raw.replace(b"\n", b"\r\n")).hexdigest() == (
+            FROZEN_CONTENT[relative][1])
+        target = Path(destination) / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(raw)
+    return Path(destination)
+
+
+def assert_current_governance(root, historical_root):
+    """Validate maintained documents separately; old decisions remain verbatim."""
+    texts = {}
+    for relative in ("PROJECT_STATUS.md", "DECISION_LOG.md", "docs/tasks/README.md"):
+        # read_safe rejects linked ancestors and non-regular files without Git.
+        raw = c.read_safe(root, relative)
+        assert not raw.startswith(b"\xef\xbb\xbf") and b"\0" not in raw
+        raw = raw.replace(b"\r\n", b"\n")
+        assert b"\r" not in raw
+        text = texts[relative] = raw.decode("utf-8")
+        assert re.search(r"(?m)^# .+", text)
+        for link in re.findall(r"\]\(([^)]+)\)", text):
+            if "://" in link:
+                continue
+            name, _, anchor = link.partition("#")
+            target = (Path(root) / relative).parent / name if name else Path(root) / relative
+            assert target.resolve().is_relative_to(Path(root).resolve())
+            assert target.is_file(), "W04A_CURRENT_REFERENCE_MISSING"
+            if anchor:
+                target_text = target.read_text(encoding="utf-8")
+                anchors = set(re.findall(r'<a id="([^"]+)"', target_text))
+                for heading in re.findall(r"(?m)^#+ (.+)$", target_text):
+                    anchors.add(re.sub(r"[^\w -]", "", heading.lower()).replace(" ", "-"))
+                assert anchor in anchors, "W04A_CURRENT_ANCHOR_MISSING"
+    status = texts["PROJECT_STATUS.md"].split("## 历史状态与接续记录", 1)[0]
+    task = texts["docs/tasks/README.md"].split("## 历史任务与接续原文", 1)[0]
+    for text in (status, task):
+        for gate, state in (("S3/S4", "BLOCKED"), ("W05", "HOLD_REAL_EXECUTION"),
+                            ("C2", "NOT_ADMITTED")):
+            first = re.search(re.escape(gate) + r"[^\n。；]{0,60}", text)
+            assert first and state in first.group(), "W04A_CURRENT_GATE_MISSING"
+        assert "PERFORMANCE_OPEN" in text, "W04A_CURRENT_GATE_MISSING"
+    status_task = re.search(r"GP-G03-SIMPLIFY-02(?:-R1)?", status)
+    task_pointer = re.search(r"GP-G03-SIMPLIFY-02(?:-R1)?", task)
+    assert status_task and task_pointer and status_task.group() == task_pointer.group()
+    old = (Path(historical_root) / "DECISION_LOG.md").read_text(encoding="utf-8")
+    for section in re.split(r"(?m)(?=^## DEC-)", old)[1:]:
+        section = section.split("## 新决策模板", 1)[0].strip()
+        if section not in texts["DECISION_LOG.md"]:
+            raise AssertionError("W04A_HISTORICAL_DECISION_CHANGED")
 
 
 def cell(tag, value):
@@ -680,9 +771,13 @@ class W04AContracts(unittest.TestCase):
         self.assertEqual(len(NEW_FILES), 4)
         for relative in NEW_FILES:
             self.assertTrue((ROOT / relative).is_file())
-        for relative, expected in {**REPORTS, **PROTECTED}.items():
-            self.assertIn(expected, FROZEN_CONTENT[relative])  # Retain historical byte identity.
-            self.assertIn(assert_frozen_file(ROOT, relative), FROZEN_CONTENT[relative])
+        with tempfile.TemporaryDirectory() as directory:
+            historical_root = prepare_history(directory)
+            for relative, expected in {**REPORTS, **PROTECTED}.items():
+                self.assertIn(expected, FROZEN_CONTENT[relative])
+                self.assertIn(assert_frozen_file(historical_root, relative),
+                              FROZEN_CONTENT[relative])
+            assert_current_governance(ROOT, historical_root)
         self.assertEqual(set(FROZEN_CONTENT), set(REPORTS) | set(PROTECTED))
         raw = (ROOT / c.CONTRACT_PATH).read_bytes()
         value = c.parse_json(raw)

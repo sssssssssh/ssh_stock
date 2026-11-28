@@ -15,6 +15,29 @@ CONTROLLER_NODE = (
 
 
 @pytest.fixture
+def historical_v3(tmp_path, monkeypatch):
+    """Prepare the actual v3 Git blobs; the verifier itself never invokes Git."""
+    import json
+
+    from scripts import r1_integration_evidence as evidence
+
+    commit = "45ff428d0e09b7adc5e7e1ed18a89ef35fa2f908"
+    git = business_source_contract.git
+    manifest_path = "docs/acceptance/r1_current_business_sources_v3.json"
+    manifest = json.loads(git(ROOT, "show", commit + ":" + manifest_path))
+    for name in [*manifest["sources"], manifest_path,
+                 "docs/acceptance/r1_current_business_sources_v2.json",
+                 "docs/acceptance/r1_business_compare_schema_v1.json"]:
+        entry = git(ROOT, "ls-tree", "-z", commit, "--", name)
+        assert entry.startswith(b"100644 blob ") and entry.endswith(("\t" + name + "\0").encode())
+        target = tmp_path / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(git(ROOT, "show", commit + ":" + name))
+    monkeypatch.setattr(evidence, "__file__", str(tmp_path / "scripts/r1_integration_evidence.py"))
+    return tmp_path
+
+
+@pytest.fixture
 def current_controller(monkeypatch):
     # Match the original Linux checkout's schema bytes in Windows diagnostics.
     # Worker bytes and every original behavioral assertion remain current.
@@ -84,7 +107,7 @@ def test_unknown_source_version_refuses_before_io(monkeypatch, version):
         verify_business_sources(version=version)
 
 
-def test_v3_canonical_bytes_work_without_v1_schema_read_patch():
+def test_v3_canonical_bytes_work_without_v1_schema_read_patch(historical_v3):
     from scripts.r1_integration_evidence import verify_business_sources
 
     assert verify_business_sources(version="r1.current-business-sources.v3") is True
@@ -122,7 +145,7 @@ def test_v2_accepts_its_pinned_previous_source_tree(tmp_path, monkeypatch):
     assert evidence.verify_business_sources(version="r1.current-business-sources.v2") is True
 
 
-def test_v1_v2_and_v3_remain_separate(current_controller, monkeypatch):
+def test_v1_v2_and_v3_remain_separate(current_controller, historical_v3, monkeypatch):
     from scripts.r1_integration_evidence import verify_business_sources
 
     assert verify_business_sources(version="r1.current-business-sources.v3") is True
@@ -130,7 +153,7 @@ def test_v1_v2_and_v3_remain_separate(current_controller, monkeypatch):
         verify_business_sources(version="r1.current-business-sources.v2")
     # The original default still validates v1, independently of the new manifest.
     original = Path.read_bytes
-    manifest = ROOT / "docs/acceptance/r1_current_business_sources_v3.json"
+    manifest = historical_v3 / "docs/acceptance/r1_current_business_sources_v3.json"
     monkeypatch.setattr(Path, "read_bytes", lambda p: b"{}" if p == manifest else original(p))
     with pytest.raises(Refused, match="^INTEGRATION_CURRENT_MANIFEST_DRIFT$"):
         verify_business_sources(version="r1.current-business-sources.v3")
@@ -141,7 +164,7 @@ def test_v1_v2_and_v3_remain_separate(current_controller, monkeypatch):
     from scripts.r1_business_snapshot_contract import load_schema
 
     expected = load_schema()["sources"]
-    matches = all(hashlib.sha256(original(ROOT / p).replace(b"\r\n", b"\n")).hexdigest()
+    matches = all(hashlib.sha256(original(historical_v3 / p).replace(b"\r\n", b"\n")).hexdigest()
                   == v["sha256"] for p, v in expected.items())
     if matches:
         assert verify_business_sources() is True
@@ -154,11 +177,11 @@ def test_v1_v2_and_v3_remain_separate(current_controller, monkeypatch):
     "scripts/r1_integration_seed_loader.py", "scripts/r1_integration_controller.py",
     "backend/app/services/job_worker.py", "backend/app/services/data_publication.py",
 ])
-def test_current_v3_covers_each_changed_source(current_controller, monkeypatch, name):
+def test_current_v3_covers_each_changed_source(historical_v3, monkeypatch, name):
     from scripts.r1_integration_evidence import verify_business_sources
 
     original = Path.read_bytes
-    target = ROOT / name
+    target = historical_v3 / name
     monkeypatch.setattr(Path, "read_bytes", lambda p: original(p) + b"# tamper\n"
                         if p == target else original(p))
     with pytest.raises(Refused, match="^INTEGRATION_BUSINESS_DRIFT$"):
@@ -170,6 +193,7 @@ def test_current_v3_covers_each_changed_source(current_controller, monkeypatch, 
 ])
 @pytest.mark.parametrize("version", [
     "r1.current-business-sources.v2", "r1.current-business-sources.v3",
+    "r1.current-business-sources.v4",
 ])
 def test_current_versions_reject_link_and_missing_file(
     current_controller, monkeypatch, problem, code, version,
@@ -284,3 +308,98 @@ def test_t26_original_hashes_and_current_assertions_preserved():
     separated = next(n for n in ast.walk(current) if isinstance(n, ast.FunctionDef)
                      and n.name == "test_T26_current_oracle_authorship_and_fixture_bytes")
     assert [ast.dump(n) for n in original.body[1:]] == [ast.dump(n) for n in separated.body]
+
+
+# This allowlist comes from the unchanged v1 schema, not mutable current files.
+V4_PATHS = tuple(__import__("json").loads(
+    (ROOT / "docs/acceptance/r1_business_compare_schema_v1.json").read_bytes()
+)["sources"]) + ("scripts/r1_integration_controller.py", "scripts/r1_integration_seed_loader.py")
+
+
+def test_v4_current_source_accepts_without_relabeling_history():
+    import json
+
+    from scripts import r1_integration_evidence as evidence
+
+    assert evidence.verify_business_sources(version=evidence.SOURCE_V4_VERSION) is True
+    with pytest.raises(Refused, match="^INTEGRATION_BUSINESS_DRIFT$"):
+        evidence.verify_business_sources(version=evidence.SOURCE_V3_VERSION)
+    manifest = json.loads(
+        (ROOT / "docs/acceptance/r1_current_business_sources_v4.json").read_bytes())
+    assert manifest["purpose"] == "OFFLINE_INTEGRITY_ONLY"
+    assert manifest["execution_authorized"] is False
+    assert manifest["baseline"] == "e9d011b675f882db38118cccebc84369c3495b7a"
+    assert evidence.SOURCE_V3_BASELINE == "bf7b6a35a453c7d82be363dec2e0f5157221db92"
+    assert evidence.INTEGRATION_BASELINE == "8443b7cd524a6964b24cecd60df5be5b6c46783b"
+    assert evidence.verify_current_business_sources.__kwdefaults__["version"] == (
+        "r1.current-business-sources.v2")
+    with pytest.raises(Refused, match="^R1_REAL_EXECUTION_NOT_AUTHORIZED$"):
+        evidence.deny_real(manifest)
+
+
+@pytest.mark.parametrize("name", V4_PATHS)
+def test_v4_rejects_each_unapproved_source_change(monkeypatch, name):
+    from scripts import r1_integration_evidence as evidence
+
+    original = Path.read_bytes
+    target = ROOT / name
+    monkeypatch.setattr(Path, "read_bytes", lambda p: original(p) + b"# tamper\n"
+                        if p == target else original(p))
+    with pytest.raises(Refused, match="^INTEGRATION_BUSINESS_DRIFT$"):
+        evidence.verify_business_sources(version=evidence.SOURCE_V4_VERSION)
+
+
+@pytest.mark.parametrize("relative", [
+    "docs/acceptance/r1_current_business_sources_v4.json",
+    "backend/app/services/data_publication.py",
+    "backend/app/services",  # linked parent, including Windows junctions
+])
+@pytest.mark.parametrize("attribute", ["is_symlink", "is_junction"])
+def test_v4_rejects_linked_files_and_ancestors(monkeypatch, relative, attribute):
+    from scripts import r1_integration_evidence as evidence
+
+    target = ROOT / relative
+    original = getattr(Path, attribute)
+    monkeypatch.setattr(Path, attribute, lambda p: True if p == target else original(p))
+    with pytest.raises(Refused, match="^INTEGRATION_SOURCE_LINK$"):
+        evidence.verify_business_sources(version=evidence.SOURCE_V4_VERSION)
+
+
+@pytest.mark.parametrize("mutation,code", [
+    ("bytes", "INTEGRATION_CURRENT_MANIFEST_DRIFT"),
+    ("permission", "INTEGRATION_CURRENT_MANIFEST"),
+    ("paths", "INTEGRATION_CURRENT_PATHS"),
+])
+def test_v4_manifest_tamper_and_no_permission_escalation(monkeypatch, mutation, code):
+    import hashlib
+    import json
+
+    from scripts import r1_integration_evidence as evidence
+
+    target = ROOT / "docs/acceptance/r1_current_business_sources_v4.json"
+    original = Path.read_bytes
+    value = json.loads(original(target))
+    if mutation == "permission":
+        value["execution_authorized"] = True
+    if mutation == "paths":
+        value["sources"]["../outside"] = value["sources"].pop(V4_PATHS[0])
+    raw = json.dumps(value, sort_keys=True).encode()
+    if mutation != "bytes":
+        # As in the original v3 test, separately exercise schema/path rejection
+        # even with a bound document hash; production never changes this constant.
+        monkeypatch.setattr(evidence, "SOURCE_V4_MANIFEST_SHA256", hashlib.sha256(raw).hexdigest())
+    monkeypatch.setattr(Path, "read_bytes", lambda p: raw if p == target else original(p))
+    with pytest.raises(Refused, match="^" + code + "$"):
+        evidence.verify_business_sources(version=evidence.SOURCE_V4_VERSION)
+
+
+def test_current_adapters_select_v4_explicitly_and_cannot_grant_execution(monkeypatch):
+    from scripts import r1_integration_evidence as evidence
+    from scripts import r1_integration_seed_loader as seed
+    from scripts.r1_integration_controller import OfflineIntegrationComponents
+
+    assert seed.SOURCE_V4_VERSION == evidence.SOURCE_V4_VERSION
+    assert OfflineIntegrationComponents.preflight.__globals__["SOURCE_V4_VERSION"] == (
+        evidence.SOURCE_V4_VERSION)
+    with pytest.raises(Refused, match="^R1_REAL_EXECUTION_NOT_AUTHORIZED$"):
+        seed.deny_real(authorized=True)
