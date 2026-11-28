@@ -18,6 +18,7 @@
 - 该 SHA 已核查的历史工程工作流：Main CI [45936377210](https://github.com/sssssssssh/ssh_stock/actions/runs/45936377210)、Publication V1.3 [45936377177](https://github.com/sssssssssh/ssh_stock/actions/runs/45936377177)、A4-1 [45936377239](https://github.com/sssssssssh/ssh_stock/actions/runs/45936377239)、A4-2 [45936377054](https://github.com/sssssssssh/ssh_stock/actions/runs/45936377054)，均 completed/success、push/attempt 1。
 - skipped 的性能/容量作业未执行；旧 CI 和旧诊断不验证本轮源码。最终交付须按当前提交 SHA 的测试/CI 及本轮仓库外回执判断，不在文档中预填自身提交 SHA 或未来成功。
 - 本地 Docker Linux daemon 当前不可用，不启动保留容器。任务书允许在独立验证分支上通过 GitHub Actions 的隔离 PG17/完整回归验证，master 仅在必要门禁通过后接续。
+- 当前验证门禁 **HOLD**：首轮完整回归10488个case，43失败、1跳过。5项为测试与当前序列化/查询结构的兼容问题；已作本地最小修正，尚未运行验证。另外22项W04A检查绑定三份治理文件旧字节，16项R1检查绑定publication旧源码；旧身份如实失效，不更新旧pin/manifest、不跳过安全断言来制造通过。最终结果以本轮回执为准，master不接续。
 
 ## 当前优化、瓶颈与输入边界
 
@@ -38,6 +39,7 @@ JSON 的 int/bool/None 对象键遵守标准 JSON 转字符串和 JSONB 最后�
 ## 精简范围和仍关闭的门禁
 
 负责人批准原 CSV 的 **188 个 untracked 文件**清理（157 冗余 + 31 提取必要结论后删除）；原 201 路径保留 **13 个**，5 个 tracked 修改全部保留。必要结论已按上述主题及 [本轮决策](DECISION_LOG.md#dec-20261128-gp-simplify-02-001)归并，不拼接历史原件。
+全量回归另发现两份既有tracked测试需最小兼容整改：`tests/unit/test_factor_recovery04_candidate_preparation.py`保持旧AST金标并补齐序列化边界，`tests/integration/test_publication_lookup_v13.py`增加逐行值校验并接受受限等值Hash Join。连同原13路径共15个整改候选；删除清单仍只188项，不新增删除范围。后续本地测试修正尚未获当前CI验证。
 停止 D01–D23 全量归档和 121-path 发布计划。两份恢复/盘点过程报告退役；不建立新的永久归档/审计工具。旧正式冻结 artifact、manifest、历史 Git 对象和既有备份不改。
 
 当前实际清理 **0/188**：精确路径/hash 校验后的删除命令被自动审批策略拒绝（仅返回 blocked by policy），未执行删除；受限临时恢复副本保留。退役是已批准的路线决定，文件清理尚未完成，不宣称已达到13路径的最终工作树。

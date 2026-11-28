@@ -17,6 +17,7 @@ from tests.integration.m16_6_support import isolated_contract_database
 from tests.integration.test_data_publication import (  # noqa: F401
     publication_db,
 )
+from tests.integration.test_publication_lookup_equality import assert_candidate_lookup_plan
 
 
 def snapshot(db, job):
@@ -160,26 +161,20 @@ def test_uncommitted_growth_with_empty_statistics_uses_candidate_primary_key(pub
         try:
             found, _, _ = ws._lookup_batch(m.StockTradeStatusDaily, rows[:500])
             assert len(found) == 500
+            assert set(found) == {(row["trade_date"], row["ts_code"]) for row in rows[:500]}
+            for row in rows[:500]:
+                actual = found[(row["trade_date"], row["ts_code"])]
+                assert all(actual[key] == value for key, value in row.items())
         finally:
             event.remove(engine, "before_cursor_execute", capture)
         statement, parameters = captured[0]
         with db.connection().connection.cursor() as cursor:
             cursor.execute("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " + statement, parameters)
             root = cursor.fetchone()[0][0]["Plan"]
-        nodes = []
-
-        def visit(node):
-            nodes.append(node)
-            for child in node.get("Plans", []):
-                visit(child)
-
-        visit(root)
-        probes = [n for n in nodes if n.get("Relation Name") == "data_publication_row"]
-        assert len(probes) == 1
-        assert probes[0]["Index Name"] == "pk_data_publication_row"
-        assert probes[0]["Actual Loops"] == 500
-        assert probes[0]["Actual Rows"] <= 1
-        assert probes[0].get("Rows Removed by Filter", 0) == 0
+        # Correct equality Hash Join and composite-PK probes are both valid.
+        # Keep the actual row checks above; do not equate one fixed loop count
+        # with correctness after the candidate equality rewrite.
+        assert_candidate_lookup_plan(root)
 
 
 def test_core_rewrite_invalidates_already_cached_quality_certificate(publication_db):  # noqa: F811

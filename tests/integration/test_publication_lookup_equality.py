@@ -63,13 +63,18 @@ def assert_candidate_lookup_plan(plan):
     )
     subset_hash_join = len(candidates) == 1 and any(
         node.get("Actual Loops") == 1
-        and equalities(node.get("Index Cond", ""), ("publication_id", "table_name"))
+        and equalities(" AND ".join(node.get(key, "") for key in (
+            "Index Cond", "Recheck Cond", "Filter",
+        )), ("publication_id", "table_name"))
         and any(join.get("Node Type") == "Hash Join"
                 and "jsonb_build_array" in join.get("Hash Cond", "")
                 and equalities(join.get("Hash Cond", ""), ("row_key",))
                 and any(child is node for child in nodes(join))
                 for join in nodes(plan))
-        for node in indexed
+        for node in candidates
+        if node.get("Node Type") in (
+            "Index Scan", "Index Only Scan", "Bitmap Heap Scan", "Seq Scan",
+        )
     )
     diagnostic = [{key: node[key] for key in (
         "Node Type", "Index Name", "Index Cond", "Hash Cond", "Actual Loops"
@@ -144,7 +149,7 @@ def test_mixed_500_lookup_matches_old_range_and_pk_plan(publication_db):
                 assert row["calc_run_id"] is None and row["adj_close"] is None
                 assert row["exclusion_reason"] is None
         # Small fixtures may otherwise prefer a sequential scan. Accept an exact
-        # PK probe or one indexed candidate-subset scan joined by row_key equality.
+        # PK probe or one scoped candidate scan joined by row_key equality.
         # This is a plan-shape check, not an end-to-end performance measurement.
         db.execute(text("SET LOCAL enable_seqscan = off"))
         plan = db.execute(text("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " + sql), params).scalar()

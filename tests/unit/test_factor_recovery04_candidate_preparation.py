@@ -32,20 +32,28 @@ def candidate_method(trial):
                and n.name == "PublicationWorkspace")
     method = copy.deepcopy(next(n for n in cls.body if isinstance(n, ast.FunctionDef)
                                 and n.name == "upsert"))
-    # Current source is the batch-hoisted implementation. Reconstruct only the
-    # previous placement for the historical comparison, without changing disk.
+    # Restore historical JSON preparation and assignment placement for the
+    # frozen comparison, without changing disk or the original method hash.
     batch = next(n for n in method.body if isinstance(n, ast.For))
     rows = next(n for n in batch.body if isinstance(n, ast.For))
     updates = next(n for n in batch.body if isinstance(n, ast.Assign)
                    and any(isinstance(t, ast.Name) and t.id == "updates" for t in n.targets))
     if not trial:
+        for node in ast.walk(method):
+            if isinstance(node, ast.keyword) and node.arg in {"row_key", "row_data"}:
+                assert isinstance(node.value, ast.Name)
+                assert node.value.id == {"row_key": "key", "row_data": "final"}[node.arg]
+                node.value = ast.Call(func=ast.Name(id="_json", ctx=ast.Load()),
+                                      args=[node.value], keywords=[])
         batch.body.remove(updates)
         previous = next(n for n in rows.body if isinstance(n, ast.If)
                         and isinstance(n.test, ast.Name) and n.test.id == "previous")
         rows.body.insert(rows.body.index(previous), updates)
         assert hashlib.sha256(ast.dump(method).encode()).hexdigest() == (
             "083180e575856afe00b876f674e8b3cb352b1817dc5d37230eb21a8644e7e000")
-    helper = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_json")
+    helpers = [n for n in tree.body if isinstance(n, ast.FunctionDef)
+               and n.name in {"_json", "_json_default"}]
+    assert {n.name for n in helpers} == {"_json", "_json_default"}
 
     class Progress:
         def __init__(self, *args, batch_count, **kwargs):
@@ -57,7 +65,7 @@ def candidate_method(trial):
     namespace = dict(json=json, date=date, datetime=datetime, UUID=UUID, Integer=Integer,
                      monotonic=monotonic, ProgressStep=Progress,
                      KEYS={"stock_factor_daily": ("trade_date", "ts_code")}, CORE=set())
-    exec(compile(ast.fix_missing_locations(ast.Module(body=[helper, method], type_ignores=[])),
+    exec(compile(ast.fix_missing_locations(ast.Module(body=[*helpers, method], type_ignores=[])),
                  str(SOURCE), "exec"), namespace)
     return namespace["upsert"]
 
@@ -99,7 +107,12 @@ def exercise(method, size, updates=None, *, wrong_source=False):
 
     def store(batch):
         calls.append(("store", len(batch)))
-        staged.extend(batch)
+        # Emulate the unchanged JSON wire boundary, not raw preparation objects.
+        # Keep an independent legacy serializer rather than the production helper.
+        staged.extend(json.loads(json.dumps(
+            batch, default=lambda v: v.isoformat() if isinstance(v, (date, datetime)) else str(v),
+            allow_nan=False,
+        )))
 
     ws = SimpleNamespace(job_id=IDENTITY, db=SimpleNamespace(
         info={"calculation_job_id": IDENTITY}), _lookup_batch=lookup, _store=store,

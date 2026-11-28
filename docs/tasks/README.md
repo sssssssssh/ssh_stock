@@ -8,6 +8,8 @@
 
 实际删除目前 **0/188**：精确清理命令被自动审批策略拒绝，未执行删除；文件仍保留，Native 为 RETIREMENT_PENDING_LOCAL。已批准的退役决定不等于文件已清理，当前整改不能宣称整体验收 PASS。
 
+验证门禁HOLD：首轮10488个case中43失败、1跳过；5项当前测试兼容问题已本地修正待验证，38项是三份治理文档/业务源码改变后旧W04A/R1身份拒绝。旧pin、manifest及正式安全断言不改，master不接续。必要兼容整改另涉及既有tracked的candidate preparation 04和publication lookup v13两个测试文件，共15整改候选，188删除范围不变。
+
 - 当前起点 master/HEAD/origin/master/live GitHub master：`84d8374f2954ac4996254350e3d96c575ebfead7`。旧该 SHA 四条工程 CI success 不证明当前字节或 skipped 性能/容量通过。
 - Publication 保留单次 JSON 和候选 PK 等值 JOIN；candidate 单测直接捕获真实 SQL/bind 并保留 legacy 金标，不再依赖历史 profile。JSON 对象键/嵌套值及晚序列化失败回滚、新旧五状态/JSONB/首次原像均需当前测试。
 - 保留三份核心治理文件、publication/候选单测、lookup equality、offline05，以及 R6 contract/runner/host disk guard 与其三个测试，共13路径。本次不大重构 runner。

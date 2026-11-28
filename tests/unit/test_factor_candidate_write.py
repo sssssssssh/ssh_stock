@@ -61,7 +61,7 @@ def test_direct_json_lookup_and_store_bytes_match_legacy(monkeypatch):
     sql = " ".join(db.calls[-1][1].split())
     assert "jsonb_populate_recordset(" in sql and "CAST(%(rows)s AS jsonb)" in sql
     assert 'ON CONFLICT (publication_id,table_name,row_key) DO UPDATE SET' in sql
-    updates = sql.split("DO UPDATE SET", 1)[1]
+    updates = sql.split("DO UPDATE SET", 1)[1].strip()
     assert updates == ','.join(f'"{key}"=excluded."{key}"' for key in (
         "row_data", "source_id", "is_deleted", "trade_date", "entity_key",
     ))
@@ -316,7 +316,7 @@ def test_candidate_stop_before_store_is_not_swallowed(monkeypatch):
 
 @pytest.fixture
 def previous_upsert():
-    """Restore only the assignment placement; verify exact bf7b6a3 method AST.
+    """Restore historical JSON preparation/placement; verify the bf7b6a3 AST.
 
     Current calls below use the real imported module method, never this reference.
     No subprocess, database, module stub or production source write is involved.
