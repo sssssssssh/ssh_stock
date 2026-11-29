@@ -1,3 +1,33 @@
+<a id="gp-g03-closeout-handoff"></a>
+
+# 当前接续：治理完善、本地清理与同步（2026-11-29）
+
+唯一任务：**GP-G03-CLOSEOUT**。暂停BIZ-PERF-FACTOR-01；核查原203路径、精确188项审批清理与15路径接续、完善10份治理文档和必要CI。不改业务功能，不启动性能实验。
+
+## 已发布版本与阻塞
+
+正式起点master `cc380a2bdf862e8086281ed3ced667605a0c62bf`；[Main CI 46162744772](https://github.com/sssssssssh/ssh_stock/actions/runs/46162744772)、Publication46162744791、A4-1 46162744790、A4-2 46162744768均同SHA SUCCESS，8400 passed/0 failed/1原有skipped、覆盖率90.04%，独立干净克隆202项通过。两项业务优化及W04A历史分离/R1 V4已进入master。上述结果只归属cc380a2b；本轮新提交和CI需实际核验。
+
+**S3/S4：BLOCKED；W05：HOLD_REAL_EXECUTION；C2：NOT_ADMITTED；因子计算性能：PERFORMANCE_OPEN。** V4 execution_authorized=false，历史manifest/pin/负例不改；停止全量历史归档、D01–D23/121路径计划和Native继续开发，不授予真实数据库、生产或性能运行权限。
+
+原电脑HEAD84d8374f、203路径（7 tracked修改+196 untracked）、暂存空/无冲突。清理实际 **0/188，审批BLOCKED**，全部精确hash和201恢复副本已核对，stash/backup保留。自动审批此前只返回blocked by policy，当前通道无单次审批；须在原操作的受支持入口取得许可，否则环境管理方处理正常审批通道。不得重试被拒删除、换工具/环境绕过或扩大权限。原工作区DIRTY/同步BLOCKED，不能用干净克隆替代原电脑验收。
+
+15路径核对：12源码/测试Git内容相同（2原字节相同、10仅换行不同），3治理旧稿已被正式记录接续；无独有业务成果。清理与合法同步之前原件保留。章程/路线图已给出v1.1建议和具体待确认项，仍须负责人批准。
+
+## 新会话入口与退出条件
+
+先按[AGENTS](../../AGENTS.md)核查Git并依序读章程、状态、路线图、决策、本入口，再按业务权威顺序读[PRD](../股票机会发现系统_PRD_V1.0.md)、[系统设计](../股票机会发现系统_系统设计_V1.0.md)、[规则](../../PROJECT_RULES.md#current-rule-index)、[README](../../README.md#current-operation-entry)，核对源码与测试。无需188项退役材料、本机临时报告或旧聊天才能判断当前方向。
+
+本轮通过条件包括188实际清理、15路径保护核对、原电脑HEAD/origin/master/云端一致且CLEAN、治理确认、同SHA必要CI及干净正式检出接续验证；未全满足保持PARTIAL。下一阶段待执行 **BIZ-PERF-FACTOR-01（PAUSED）**，本轮结束后交ChatGPT独立审阅，不自动启动。
+
+最新事实见[当前状态](../../PROJECT_STATUS.md#gp-g03-closeout-current)，重要取舍见[本轮决定](../../DECISION_LOG.md#dec-20261129-gp-g03-closeout-001)。任务编号只取两份当前区域唯一“唯一任务”行，历史编号不参与判定。
+
+---
+
+## 历史任务与接续原文（以下均非当前执行指针）
+
+### SIMPLIFY-FINAL历史接续快照（保留当时事实）
+
 <a id="g02-handoff-20261127"></a>
 <a id="g01-handoff-20261127"></a>
 <a id="gp-simplify-final-handoff"></a>
@@ -20,7 +50,6 @@
 
 ---
 
-## 历史任务与接续原文（以下均非当前执行指针）
 
 ## SIMPLIFY-02/R1 历史接续快照（保留当时事实，已由顶部接续）
 

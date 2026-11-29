@@ -1,5 +1,30 @@
 # 项目开发规则
 
+<a id="current-rule-index"></a>
+
+## 现行规则索引与历史适用范围（2026-11-29）
+
+业务权威顺序仍为 PRD → 系统设计 → 本规则 → README；执行入口见[AGENTS](AGENTS.md)，
+唯一任务和结果见[当前状态](PROJECT_STATUS.md#gp-g03-closeout-current)。下文同名“当前阶段”、
+“本轮”“暂不适配”“禁止合并”均需结合其日期/提交与后续明确决定理解，不作为永久开发冻结。
+
+| 分类 | 本文现有入口及有效边界 |
+| --- | --- |
+| 长期工程 | 文档权威顺序、架构规则、安全规则、可迁移规则、文档维护规则；PG17/Alembic、API入队、独立Worker/Scheduler、Provider协议 |
+| 长期业务 | PIT/缺失非0、当前身份过滤、历史快照append-only、S0–S6/收益/Decimal冻结；M13–M17版本和owner/generation合同 |
+| 写入与可靠性 | 数据任务队列、安全取消、V1.1原子发布与V1.2安全入口；B优先遮蔽A、首次preimage、tombstone、500批次、锁序及原预算 |
+| 现行安全门禁 | S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、PERFORMANCE_OPEN；真实执行/资源/生产授权分别判断 |
+| 历史阶段约束 | A4/G1/BIZ各段保留原协议、固定hash和当时负例；其历史身份不授予当前业务源码运行资格 |
+| 已完成接续 | W04A历史字节与当前治理分离，R1 V1/V2/V3保留，V4仅OFFLINE_INTEGRITY_ONLY且execution_authorized=false；不修改旧manifest |
+| 已退役路线 | D01–D23逐批全量归档、旧121路径归档计划与Native继续开发停止；本机188项删除仍需正常审批 |
+
+当前文档可合法维护；历史冻结内容仍从其明确原提交/固定材料验证，不用当前字节替换旧pin，
+不按整个目录转移安全测试。旧正式决策、原manifest和正反例继续保留。新增临时任务限制写入
+任务入口/状态和必要决策，不继续堆入本规则。具体接续见 DEC-20261128-GP-SIMPLIFY-02-R1-001、
+DEC-20261128-GP-SIMPLIFY-FINAL-001及 DEC-20261129-GP-G03-CLOSEOUT-001。
+
+下方原业务条款和历史记录保持原文；长期不变量继续有效，临时限制按上表的版本范围适用。
+
 ## BIZ-PERF-04-E 只读证据包（2026-11-06）
 
 负责人授权独立标准库A～D证据索引、离线校验及master提交推送。

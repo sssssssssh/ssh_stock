@@ -1,5 +1,28 @@
 # A股机会发现与趋势研究系统 PRD
 
+<a id="prd-current-scope"></a>
+
+## 当前范围澄清（2026-11-29，原V1.0需求及历史验收保留）
+
+本次只校正现时导航，不改变S0–S6、权重/阈值、收益、PIT、版本或验收目标。
+用户可见名称“空间”；长期能力和已有模块分级见[章程建议](../PROJECT_CHARTER.md#charter-reviewed-proposal)、
+[路线图建议](../PROJECT_ROADMAP.md#roadmap-reviewed-proposal)，实际执行见[当前状态](../PROJECT_STATUS.md#gp-g03-closeout-current)。
+
+- 数据基线已为PostgreSQL17；原第21节及早期进度中的PostgreSQL16仅为旧设计语境。
+  当前单管理员鉴权、会话、强首次改密和生产安全Cookie已有实现，原“未来增加认证”不表示当前无认证。
+- 数据接入/历史质量、派生因子/机会、Research收益、Backtest/Portfolio会计、Experiment/Walk-forward、
+  PAPER及只读Agent分别通过既有身份和任务入口协作；不增加实盘或自主写入需求。
+  M16.5/M16.6与M17的明确历史验收按其原提交/closeout成立，默认关闭与现场启用边界仍有效。
+- Raw拉取不等于计算，API/数据CLI只入队。禁用的单表派生写入命令由显式完整recalculate入口接续，
+  不静默扩大用户请求。缺失/质量错误不得当0或成功；取消、失败回滚、未知执行状态保护保持。
+- 单次JSON序列化及候选复合主键等值JOIN仅改变内部成本；B遮蔽A、首次原像、tombstone、结果类型、
+  原子发布和错误语义不变，不引入新表或策略。当前正确性通过不代表因子整链性能收益验收。
+- 原第18.1节工程体验目标与既有正式百万行/1、3、12月三轮≥30%合同分开验收，仍PERFORMANCE_OPEN。
+  历史全量归档及Native基础设施开发已停止，不影响产品中既有不可变研究证据功能。
+  本轮GP-G03-CLOSEOUT；下一BIZ-PERF-FACTOR-01暂停，不能据此自动开发或实验。
+
+以下原需求、历史实现和验收数字保留各自日期/版本；真实业务库覆盖、生产启用和策略盈利能力未在本轮验收。
+
 ## BIZ-PERF-04-D 实验依赖锁（2026-11-06）
 
 新增独立Linux x86_64/CPython3.12.14完整wheel哈希锁，原根锁和部署入口保持原样。

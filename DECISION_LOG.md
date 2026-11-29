@@ -466,3 +466,17 @@ G01/G02/G03/G04/G05 是治理与跨设备同步标签，不重命名既有 BIZ-P
 - 发布：在现有 `codex/gp-simplify-02-validation` 干净工作树完成定向验证、Ruff/diff及普通提交推送；新提交必要完整 CI 成功且 master 未意外变化后，按既有规则正常合并或快进 master，不force、不绕过保护。最终SHA及同版CI以实际交付回执为准，不预填自身成功。
 - 清理与本地：停止全量历史归档和Native继续开发。精确188项仍全部保留，实际0/188，既有删除自动审批 blocked by policy，CLEANUP BLOCKED；无正常许可不重试或换渠道。原stash、backup ref、逐hash受保护恢复副本保留。云端正式发布不以清理完成为前提；原203路径脏工作区在清理/保留差异未确认前不强制同步或覆盖。
 - 恢复与下一步：以独立干净检出核对最终master治理入口、必要业务源码/测试和依赖，不要求退役本地报告/Native/profile；不恢复生产数据或凭据。下一阶段回归因子计算性能优化，整体性能尚未验收，保持PERFORMANCE_OPEN；S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、V4 execution_authorized=false。完成收尾即停止，不自动运行性能负载或重启Native。
+
+
+<a id="dec-20261129-gp-g03-closeout-001"></a>
+
+## DEC-20261129-GP-G03-CLOSEOUT-001：治理审阅、本地审批清理与性能主线暂停
+
+- 来源：负责人GP-G03-CLOSEOUT，暂停BIZ-PERF-FACTOR-01，先收口原电脑精简/同步及正式治理；不开展功能或性能实验。此前停止D01–D23全量归档、121路径归档工程及Native开发的决定继续有效，正式历史记录和研究产品内的不可变证据功能不删除。
+- 已发布事实：master cc380a2bdf862e8086281ed3ced667605a0c62bf的[Main CI46162744772](https://github.com/sssssssssh/ssh_stock/actions/runs/46162744772)、[Publication46162744791](https://github.com/sssssssssh/ssh_stock/actions/runs/46162744791)、[A4-1 46162744790](https://github.com/sssssssssh/ssh_stock/actions/runs/46162744790)、[A4-2 46162744768](https://github.com/sssssssssh/ssh_stock/actions/runs/46162744768)均SUCCESS；8400 passed、0 failed、1原有skip、覆盖率90.04%，独立干净克隆202项通过。两项业务优化、W04A历史分离和R1 V4已正式发布，结果只归属该SHA，本轮治理提交单独核验CI，不追填自身提交循环。
+- 本地实际：原HEAD84d8374f仍203路径（7 tracked修改、196 untracked），暂存空、无冲突。原188精确路径均未跟踪、路径/类型/大小/hash匹配，无越界/链接，201受保护恢复副本逐项匹配；stash/backup保留。其仅5项由Git备份raw覆盖，另外183项依赖真实临时恢复副本，不仅凭ref存在认定可恢复。
+- 删除审批：本轮实际0/188，CLEANUP BLOCKED。此前自动审批仅返回blocked by policy，详细原因不可见；当前通道未提供单次审批。必须在原拒绝记录受支持入口取得正常许可，无入口由环境管理方恢复审批通道；不重复被拒操作、不更换工具/环境或扩大权限规避。原工作区DIRTY、同步BLOCKED，不用另一个干净检出宣称原电脑问题解决。
+- 保留15项：12源码/测试与cc380a2b Git内容一致（2raw相同，10仅CRLF/LF不同），3治理旧稿由正式版本接续，无独有业务改动。原件继续保护，未满足清理/同步前置条件不覆盖。原有7项tracked修改是任务前既有现场，本轮不增改原工作区文件。
+- 治理取舍：审阅10份正式入口，增加当前导航/版本范围与已验证能力分级，修正PG17/入队/禁用直写CLI等明确过时说明；旧正式决策和冻结内容不重写，不改pin/manifest/测试/工作流。章程及路线图形成v1.1技术审阅建议，待ChatGPT独立审阅、负责人明确确认长期范围和阶段顺序，不自行升级为APPROVED。
+- 接续：原电脑清理/合法快进与CLEAN验收、章程路线图确认、当前提交CI和干净正式检出接续均为关闭条件。之后待执行BIZ-PERF-FACTOR-01，另行批准输入/资源/测量协议；沿当前因子业务链路最小等价优化，不重启Native或大型归档工程。
+- 安全：S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、PERFORMANCE_OPEN；V4 execution_authorized=false。工程CI不等于性能或生产权限，不访问生产/TuShare、不启动Worker负载或删除Docker资源。交付后停止供独立审阅。

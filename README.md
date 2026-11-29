@@ -1,5 +1,58 @@
 # A 股机会发现与趋势研究系统
 
+<a id="current-operation-entry"></a>
+
+## 空间：当前运行与开发入口（2026-11-29）
+
+“空间”是A股日线投研系统：Raw与质量/PIT → 因子、市场/行业/题材、趋势机会 → 历史研究、
+回测/组合会计与风险 → 只读证据化智能研究；模拟账户独立于BACKTEST，默认关闭，未接实盘。
+当前任务/正式版本/CI与遗留见[项目状态](PROJECT_STATUS.md#gp-g03-closeout-current)，
+能力及验收分级见[路线图](PROJECT_ROADMAP.md#roadmap-reviewed-proposal)。先读[AGENTS](AGENTS.md)。
+
+### 当前部署和开发要求
+
+- 数据库基线 **PostgreSQL 17**；根 `docker-compose.yml` 使用已有外部PG17，未定义postgres服务。
+  `DOCKER_DATABASE_URL` 是容器可达连接，`DATABASE_URL` 用于获准的开发/命令环境；私密值只在本机配置，
+  不上传或打印。先核对目标与授权，迁移仅改表结构，不等于拉取数据或完成业务验收。
+- 首选已有Docker与GitHub Actions；主机只需已有Docker环境。Python镜像3.12，前端Node22构建、Nginx服务；
+  依赖见 `requirements.lock`、`requirements-dev.txt` 和前端 `package-lock.json`。本轮不安装新主机依赖。
+- 获准部署时从 `.env.example` 准备私有 `.env`，设置真实目标和强初始管理员密码；生产启用HTTPS及安全Cookie。
+  旧段落中的弱默认密码是历史说明，当前生产校验拒绝弱密码；不得用占位配置启动。
+- 根Compose五服务：一次性 `migration` 成功后启动 `backend/worker/scheduler`，backend健康后启动 `frontend`。
+  正常命令为 `docker compose config`、`docker compose up -d --build`、`docker compose ps`；config输出可能含私密配置，
+  仅本机检查，不粘贴日志。up会启动Worker/Scheduler和待处理队列，只能在明确允许的部署环境执行，本轮不执行。
+  前端默认loopback:5173，后端loopback:9034，`/health` 包含数据库连通性；对外访问须反代/TLS/防火墙保护。
+- 已配置的开发环境可独立运行 `python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 9034`；
+  设 `PYTHONPATH=backend` 后Worker/Scheduler分别为 `python -m app.cli worker` / `python -m app.cli scheduler`。
+  前端在 `frontend/` 使用 `npm ci` / `npm run dev`；仅在已有依赖及获准测试环境使用，不由文档自动启动。
+  登录会话保护业务API，首次改密及交互式密码重置见下方登录章节；不以旧“未来增加认证”说明替代当前鉴权。
+
+### 初始化、拉取与计算职责
+
+1. 允许的新环境先核对PG17及私有配置，执行Alembic upgrade/current/heads；current与heads须一致，不清库。
+2. 通过“数据”页/API或 `sync-basic` 入队基础信息同步；等待Worker完成，再按批准区间 `backfill --start ... --end ...`
+   入队七类Raw及支持的增强源拉取。真实Provider会访问TuShare，必须有明确运行授权。
+3. `validate-data --start ... --end ...` 入队库内质量校验，不重拉Raw；质量和足够预热满足后，在“数据”页
+   或 `recalculate --start ... --end ...` 显式提交完整补算。API/CLI接受只表示持久入队，Worker才执行长任务。
+4. `recalc-factors/recalc-market/recalc-sectors/recalc-states/evaluate-signals` 旧直写命令已安全禁用，
+   不静默映射为完整补算。下方旧命令示例只保留历史语境，不是当前可执行路径。
+   Research、Backtest、Experiment、Walk-forward各有独立任务/身份；不在Raw拉取时顺带执行。
+
+任务取消在安全点生效；心跳失联不能当作退出或成功。异常先回滚未提交业务事务再保存失败证据；
+未知提交/执行者仍阻塞，不提供普通apply/force/unlock入口。维护和备份见[部署与备份](docs/部署与备份.md)，
+历史迁移/运维步骤须核对当前源码、目标和独立授权，不能照搬旧时间点的命令操作业务库。
+
+### 验证与接续
+
+已有测试环境先定向回归，再完整 `python -m pytest`、`python -m ruff check backend tests migrations scripts`
+及 `git diff --check`；PG17集成仅用明确自有隔离fixture。前端执行test:coverage/build，容器/迁移按AGENTS矩阵。
+CI仅在精确登记的非契约说明块变化时快速分流；本次关键治理文档变更应走现有完整路由，不改工作流或70%覆盖率。
+cc380a2b的四条CI已通过，8400 passed/1原有skip/90.04%；后续SHA须核对自身Actions，普通绿灯不等于性能达标。
+
+停止全量历史归档与Native开发；S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、PERFORMANCE_OPEN。
+本地188清理及原电脑同步尚阻塞，下一BIZ-PERF-FACTOR-01暂停；不为阅读本入口启动Worker、生产访问或性能实验。
+下方原业务说明及历次记录保留；标注旧版本/日期的实施状态、PostgreSQL16、直写CLI及旧Compose示例以本入口和实际配置接续。
+
 ## BIZ-PERF-04-D 实验依赖锁（2026-11-06）
 
 新增独立Linux x86_64/CPython3.12.14完整wheel哈希锁，原根锁和部署入口保持原样。
