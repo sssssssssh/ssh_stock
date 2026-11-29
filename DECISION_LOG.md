@@ -480,3 +480,15 @@ G01/G02/G03/G04/G05 是治理与跨设备同步标签，不重命名既有 BIZ-P
 - 治理取舍：审阅10份正式入口，增加当前导航/版本范围与已验证能力分级，修正PG17/入队/禁用直写CLI等明确过时说明；旧正式决策和冻结内容不重写，不改pin/manifest/测试/工作流。章程及路线图形成v1.1技术审阅建议，待ChatGPT独立审阅、负责人明确确认长期范围和阶段顺序，不自行升级为APPROVED。
 - 接续：原电脑清理/合法快进与CLEAN验收、章程路线图确认、当前提交CI和干净正式检出接续均为关闭条件。之后待执行BIZ-PERF-FACTOR-01，另行批准输入/资源/测量协议；沿当前因子业务链路最小等价优化，不重启Native或大型归档工程。
 - 安全：S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、PERFORMANCE_OPEN；V4 execution_authorized=false。工程CI不等于性能或生产权限，不访问生产/TuShare、不启动Worker负载或删除Docker资源。交付后停止供独立审阅。
+
+
+<a id="dec-20261129-gp-g03-closeout-final-001"></a>
+
+## DEC-20261129-GP-G03-CLOSEOUT-FINAL-001：负责人正式批准治理基准、原电脑安全同步与性能主线接续
+
+- 来源：负责人GP-G03-CLOSEOUT-FINAL于2026-11-29正式批准PROJECT_CHARTER v1.1、PROJECT_ROADMAP v1.1的长期业务范围、能力分级及后续顺序；只登记批准，不重设计章程或路线图。原v1草案、旧决定及其当时待批准/阻塞事实不改写。
+- 已验证基准：22bd37eb41f07a7f1e3b35969fcf3d5de5db48e6的Main CI46216695108、Publication46216695105、A4-1 46216695102、A4-2 46216695116均SUCCESS；8400 passed、0 failed、1原有skipped，覆盖率90.04%。本轮五份治理文件新提交须自行取得实际CI，不继承旧SHA成功或为追填自身SHA重复提交。
+- 清理与保护：负责人手动删除原CSV限定188项，逐路径复核188/188不存在；15项原始哈希未变，原1671个tracked文件完整，无清单外误删。原201份受保护恢复副本及15项当前原件副本逐项匹配；原stash和backup ref保留，Codex未重试被拒删除、不清理数据库或Docker资源。
+- 同步结果：12项源码/测试与22bd37e Git内容相同（2原始字节相同、10仅CRLF/LF差异），3治理旧稿由正式记录接续，无独有业务修改。通过限定15路径的正常Git stash保存现场，原master从84d8374f快进22bd37e；本轮登记前已实测原电脑HEAD/origin/master/实时GitHub master一致、工作区CLEAN、暂存空且无冲突，新增保护stash保留。五份文档提交推送后再做同样最终验收，不用另一干净检出替代。
+- 接续决定：停止全量历史归档、D01–D23/121路径工程及Native开发；复用已实现业务模块。当前状态和任务入口统一登记BIZ-PERF-FACTOR-01为待执行/NOT_STARTED；回归因子计算真实链路瓶颈及最小等价优化，输入/资源/测量协议另行明确，性能验收后再进入独立批准的部署与现场验证，产品功能按实际需求单独推进。
+- 边界：本轮只修改五份指定治理文档，不改业务源码、测试断言、迁移、历史manifest或工作流。S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、PERFORMANCE_OPEN及V4 execution_authorized=false保持。必要同SHA CI及原电脑最终同步通过后停止，交ChatGPT独立审阅，不自动开始下一阶段。

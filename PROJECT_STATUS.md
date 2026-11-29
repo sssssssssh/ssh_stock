@@ -1,31 +1,39 @@
 <a id="gp-g03-closeout-current"></a>
+<a id="gp-g03-closeout-final-current"></a>
+<a id="biz-perf-factor-01-current"></a>
 
-# 空间当前状态：治理完善、本地清理与同步（2026-11-29）
+# 空间当前状态：最终同步、治理批准与下一任务登记（2026-11-29）
 
-唯一任务：**GP-G03-CLOSEOUT**。暂停 BIZ-PERF-FACTOR-01；本轮仅核对本地203路径、处理受审批限制的精确188清理、完善10份正式治理文档及验证接续，不开发新功能或启动性能实验。
+唯一任务：**BIZ-PERF-FACTOR-01**。状态 **待执行 / NOT_STARTED**；本轮GP-G03-CLOSEOUT-FINAL仅完成同步及治理登记，不自动启动下一阶段。输入、资源、测量协议和实际运行许可由下一任务单独明确。
 
-## 正式版本与已验证能力
+## 上一正式基准与已验证能力
 
-- 本轮起点的正式master：`cc380a2bdf862e8086281ed3ced667605a0c62bf`。四条同SHA工作流均SUCCESS：[Main CI](https://github.com/sssssssssh/ssh_stock/actions/runs/46162744772)、[Publication V1.3](https://github.com/sssssssssh/ssh_stock/actions/runs/46162744791)、[A4-1](https://github.com/sssssssssh/ssh_stock/actions/runs/46162744790)、[A4-2](https://github.com/sssssssssh/ssh_stock/actions/runs/46162744768)。完整后端 **8400 passed、0 failed、1原有skipped，覆盖率90.04%**；独立干净克隆202项回归通过。
-- 单次JSON序列化、候选复合主键等值JOIN已正式发布并通过当前正确性/隔离PG17验证；W04A历史/当前身份分离和R1 V4接续完成。历史pin及V1/V2/V3/V4 manifest不改，V4只做OFFLINE_INTEGRITY_ONLY、execution_authorized=false。
-- 以上CI数字只属于cc380a2b，不追认本轮尚未验证的治理提交。最新发布SHA及同SHA CI须从实际GitHub master和Actions核验，不为追填自身SHA反复提交。整体因子性能收益仍未验收。
+- 上一正式master：`22bd37eb41f07a7f1e3b35969fcf3d5de5db48e6`。同SHA四条工作流均completed/success：[Main CI 46216695108](https://github.com/sssssssssh/ssh_stock/actions/runs/46216695108)、[Publication V1.3 46216695105](https://github.com/sssssssssh/ssh_stock/actions/runs/46216695105)、[A4-1 46216695102](https://github.com/sssssssssh/ssh_stock/actions/runs/46216695102)、[A4-2 46216695116](https://github.com/sssssssssh/ssh_stock/actions/runs/46216695116)。完整pytest **8400 passed、0 failed、1原有skipped，覆盖率90.04%**；原有skip为独立Linux lab未获运行批准。
+- 单次JSON序列化、候选复合主键等值JOIN已正式发布并通过当前正确性/隔离PG17验证；W04A历史身份分离及R1 V4接续已通过。历史pin和V1/V2/V3/V4 manifest保持，V4仅OFFLINE_INTEGRITY_ONLY、execution_authorized=false。
+- 以上测试数和覆盖率只归属于22bd37e，不作为本次五份治理文档新提交的CI结果。本次提交的必要工程验证、最终SHA及云端同步结果以其实际Actions和交付回执核验，不预填通过、不追填自身SHA反复提交。整体因子性能尚未验收。
 
-## 原电脑与治理遗留
+## 原电脑实际清理与同步
 
-- 原master工作区HEAD仍为`84d8374f2954ac4996254350e3d96c575ebfead7`，203条未提交路径（7 tracked修改、196 untracked）；暂存为空、无冲突。精确188项均未跟踪，路径/大小/SHA256及201份受保护恢复副本已核对；原stash和backup ref保留。
-- **实际清理0/188，CLEANUP BLOCKED；原工作区DIRTY，LOCAL_REMOTE_SYNC BLOCKED。** 先前删除收到自动审批 `blocked by policy`，环境未提供更详细原因；当前执行通道没有单次审批能力。须通过原拒绝记录的受支持审批入口取得许可；无该入口时由环境管理方恢复正常审批通道。无许可不重试、不换工具/环境绕过，不扩大权限、不强制同步。
-- 剩余15路径：12源码/测试与正式master Git内容相同，其中2原始字节相同、10仅CRLF/LF不同；3治理旧稿由后续正式记录完整接续，未发现独有业务修改。清理及合法同步前保留原件，不直接覆盖。
-- 10份正式文档已形成一致当前导航；章程/路线图v1.1是技术审阅建议，仍待ChatGPT独立审阅与负责人确认，不自授正式批准。待确认范围和推进顺序见[章程建议](PROJECT_CHARTER.md#charter-reviewed-proposal)及[路线图建议](PROJECT_ROADMAP.md#roadmap-reviewed-proposal)。
+- 负责人已手动完成原CSV限定的 **188/188** 文件清理；逐路径核验全部不存在。清理前保留的15项恰为7 tracked修改、8 untracked；原始哈希未变，无清单外误删，原1671个tracked文件全部保留。
+- 15项复核：12项源码/测试与22bd37e的Git内容相同，其中2项原始字节相同、10项仅CRLF/LF不同；3项治理旧稿由正式版本接续，无独有未提交业务成果。用限定15项路径的Git stash保存原现场，再正常快进master，未重提旧修改或覆盖云端成果。
+- 原电脑已从`84d8374f2954ac4996254350e3d96c575ebfead7`快进至22bd37e；开始本次治理登记前已实测 **HEAD = origin/master = GitHub master，工作区CLEAN，tracked/untracked/staged均0、无冲突**。本次五份文档提交推送后仍须再次验收原工作区，不能以另一干净克隆替代。
+- 原201份受保护恢复副本、当前15项原件副本、原stash及backup ref完整保留，另保留本次15项接续stash；不上传备份、不删除Git引用或Docker/数据库资源。清理由负责人手动完成，Codex未重试此前被拒删除。
+
+## 正式治理批准与关闭边界
+
+负责人于2026-11-29正式批准[PROJECT_CHARTER v1.1](PROJECT_CHARTER.md#charter-v1-1-approved)和[PROJECT_ROADMAP v1.1](PROJECT_ROADMAP.md#roadmap-v1-1-approved)：长期业务范围、能力分级、已有模块复用和阶段顺序已确认；旧v1草案及历史决定保持原日期语境。十份核心治理/业务文档完整，本轮仅更新指定五份登记文件。
+
+原清理与同步阻塞已解除；本轮最终关闭仍以本次新提交必要CI、原电脑最终CLEAN同步验收及ChatGPT独立审阅为准。README/规则等22bd37e版本中“本地清理阻塞/待确认”的文字描述该版本发布时事实，现由本节及最新决策接续；不改写历史为当时已通过。
 
 **S3/S4：BLOCKED；W05：HOLD_REAL_EXECUTION；C2：NOT_ADMITTED；因子计算性能：PERFORMANCE_OPEN。**
 
-停止历史全量归档、D01–D23逐批补证、旧121路径归档工程和Native基础设施继续开发；正式历史决策与失败记录保留。当前门禁、业务正确性、工程CI及性能/生产许可分开判断。
+停止历史全量归档、D01–D23逐批补证、121路径归档工程及Native基础设施继续开发。正式冻结身份、历史失败记录、PIT/收益/Decimal、发布事务和安全断言不变；工程CI不授予性能或生产执行权。
 
 ## 下一步与停止点
 
-先完成正常删除审批、188项实际清理、原电脑安全快进与CLEAN验收，以及章程/路线图确认。之后下一阶段待执行任务为 **BIZ-PERF-FACTOR-01**：回归当前因子计算读取/计算/候选读写的真实瓶颈、最小等价优化和有预算的隔离验证，另行批准，不自动启动。
+本轮完成提交、推送、同SHA必要CI及原电脑最终同步验收后停止，交ChatGPT独立审阅。下一阶段 **BIZ-PERF-FACTOR-01** 仅待执行：围绕真实因子读取/计算/候选读写瓶颈做最小等价优化和有预算的验证；正式性能验收后，另行批准部署和现场验证；后续产品功能按实际需求独立推进。
 
-[任务入口](docs/tasks/README.md#gp-g03-closeout-handoff)、[本轮决定](DECISION_LOG.md#dec-20261129-gp-g03-closeout-001)、[运行与开发](README.md#current-operation-entry)。下方旧状态只表示对应历史轮次事实。
+[任务入口](docs/tasks/README.md#biz-perf-factor-01-handoff)、[本轮决定](DECISION_LOG.md#dec-20261129-gp-g03-closeout-final-001)、[运行与开发](README.md#current-operation-entry)。下方旧状态仅为对应历史轮次事实。
 
 ---
 

@@ -2,10 +2,13 @@
 
 <a id="roadmap-reviewed-proposal"></a>
 
-## v1.1 路线图审阅建议（2026-11-29）
+<a id="roadmap-v1-1-approved"></a>
 
-状态：**TECHNICAL_REVIEW_COMPLETE / OWNER_CONFIRMATION_PENDING**。建议负责人审阅确认以下分级
-和推进顺序，替代旧草案的现时导航；下方原v1记录不改写，不将代码存在视为整体验收。
+## v1.1 正式批准路线图（2026-11-29）
+
+状态：**APPROVED / OWNER_APPROVED**。负责人于2026-11-29通过GP-G03-CLOSEOUT-FINAL
+正式批准以下长期能力分级和推进顺序；已实现模块复用，不重复开发。
+本节替代旧草案的现时导航；下方原v1记录不改写，不将代码存在视为整体验收。
 PLANNED=仅规划；IMPLEMENTED=已有实现；VALIDATED=明确版本和范围验证通过；
 PARTIAL=部分验证或仍有缺口；BLOCKED=前置条件不满足。每项只承认表内所述范围。
 
@@ -19,20 +22,22 @@ PARTIAL=部分验证或仍有缺口；BLOCKED=前置条件不满足。每项只�
 | 只读Agent、工作台与冻结报告（M16） | VALIDATED限历史M16.5/M16.6验收，见对应closeout；当前九工具工程回归通过 | LLM、Archive及新冻结捕获默认关闭；现场模型可用性UNKNOWN，缺口不回填旧证据 |
 | 模拟持仓/组合风险（M17） | VALIDATED限A–F历史52项，见M17 release acceptance；ad38b7e/CI38663846267 | 默认关闭，业务库迁移/启用未由此证明；LIVE/Broker PLANNED且未授权 |
 | Worker、Scheduler、发布与恢复 | IMPLEMENTED；cc380a2b完整回归8400 passed/1既有skip，覆盖率90.04% | 未知执行者/提交保持阻塞，不自动接管；现场故障与大规模资源边界仍须独立核验 |
-| 本轮治理和本地清理同步 | PARTIAL；15路径已核对，188精确清理BLOCKED，原工作区DIRTY | 正常删除审批、原电脑同步、章程/路线图负责人确认 |
-| 下一阶段BIZ-PERF-FACTOR-01 | PLANNED / PAUSED | 本轮关闭后独立任务书与运行授权，不自动开始性能负载 |
+| 本轮治理和本地清理同步 | 188/188由负责人手动清理并核验；15项已保护/接续，原电脑已快进22bd37e且同步点CLEAN；章程/路线图APPROVED | 本次五份文档登记提交的实际CI及最终同步验收，不预填成功 |
+| 下一阶段BIZ-PERF-FACTOR-01 | PLANNED / NOT_STARTED（待执行） | 本轮收尾通过后按独立任务书明确输入、资源、测量及运行许可，不自动开始 |
 
 证据入口：[PRD](docs/股票机会发现系统_PRD_V1.0.md)、[系统设计](docs/股票机会发现系统_系统设计_V1.0.md)、
 [M16.5](docs/M16_5_evidence_archive_closeout.md)、[M16.6](docs/M16_6_closeout.md)、
 [M17](docs/M17_release_acceptance.md)、[当前状态](PROJECT_STATUS.md#gp-g03-closeout-current)。
 本表cc380a2b的工程结果只属于该基准，后续治理提交以其自身CI为准。
 
-推进顺序：完成本地保护/审批与治理独立确认 → 负责人批准因子性能任务 → 当前业务链路
+推进顺序：完成本轮治理登记及最终工程验收 → 负责人批准因子性能任务的输入/资源/协议 → 当前业务链路
 瓶颈定位与最小等价优化 → 同输入/同资源/固定预算对照 → 合格资源正式性能验收 → 单独部署/现场验收。
 历史D01–D23全量归档、121路径归档计划和Native基础设施开发均已停止，不作为上述阶段依赖。
 S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED保持；R1 V4不授予执行权。
 
-待确认：批准本v1.1能力分级与上述顺序；正式测量资源/协议需另立任务确认，旧阈值不能由路线图降低。
+批准范围包括上述长期能力分级、复用现有模块、先因子性能后部署/现场验证，以及按实际需求单独推进后续产品功能。
+正式测量资源/协议仍需独立任务确认；旧阈值不降低。批准依据见
+[正式登记决策](DECISION_LOG.md#dec-20261129-gp-g03-closeout-final-001)。
 
 ## 原v1路线图（以下现时措辞仅属2026-11-02/04历史快照）
 
