@@ -159,6 +159,7 @@ def main():
         write_new(args.output.with_suffix(".start.json"), factor02_state)
         report.update(schema="factor02.measurement.v1", run_id=args.run_id,
                       theme_coverage="CORE_WITH_THEME_UNAVAILABLE",
+                      cache_state="seed-warmed / OS cache uncontrolled", evaluate_signals=False,
                       harness_sha=head, factor02=factor02_state)
         report["dependencies"] = {name: importlib.metadata.version(name)
             for name in ("pandas", "numpy", "psycopg", "SQLAlchemy", "alembic")}

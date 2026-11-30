@@ -639,3 +639,26 @@ def test_cancel_confirmation_reserves_sampling_and_finite_stop_inside_330_second
         sleep=lambda seconds: clock.__setitem__(0, clock[0]+seconds))
     assert result["status"] == "UNCONFIRMED" and result["cleanup"] == "RETAINED"
     assert len(stopping) == 1 and clock[0]-10 <= 330
+
+
+def test_sql_attribution_does_not_recompile_the_same_orm_shape_for_every_event(monkeypatch):
+    from sqlalchemy import column, select, table
+
+    statement = select(table("job_run", column("id")))
+    compiled = statement.compile()
+    original, calls = type(statement).get_final_froms, []
+    def froms(node):
+        calls.append(1)
+        return original(node)
+    monkeypatch.setattr(type(statement), "get_final_froms", froms)
+    evidence = m.Evidence()
+    evidence.begin_root()
+    with m.area("business", "worker.execute"):
+        for _ in range(100):
+            context = SimpleNamespace(compiled=compiled)
+            evidence.before(None, None, "SELECT job_run.id FROM job_run", None, context, False)
+            evidence.end(context)
+    frozen = evidence.freeze_root()
+    assert frozen["sql_attempts"] == {"SELECT": 100}
+    assert set(key[0] for key in frozen["sql"]) == {"task_control"}
+    assert len(calls) == 1

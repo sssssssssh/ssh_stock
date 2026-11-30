@@ -20,6 +20,7 @@ from pathlib import Path
 from time import monotonic, process_time, time
 from types import SimpleNamespace
 from uuid import UUID, uuid4
+from weakref import WeakKeyDictionary
 
 from scripts.business_sql_snapshot import RootCounts
 
@@ -172,6 +173,7 @@ class Evidence:
         self.lock = threading.RLock()
         self.calls, self.sql, self.fetches = [], {}, {}
         self.all_sql = {}
+        self.statement_tables = WeakKeyDictionary()
         self.visibility_checks = []
         self.counts = RootCounts()
         self.root_started = self.root_ended = self.cpu_started = None
@@ -282,12 +284,23 @@ class Evidence:
             domain, stage = ("task_control", "orchestration") if self.root_active \
                 else ("verification", "independent_verification")
         # Job control is counted separately even when invoked from a business span.
-        node = getattr(getattr(context, "compiled", None), "statement", None)
+        compiled = getattr(context, "compiled", None)
+        node = getattr(compiled, "statement", None)
         table = getattr(getattr(node, "table", None), "name", None)
         if getattr(node, "is_select", False) and hasattr(node, "get_final_froms"):
-            tables = node.get_final_froms()
-            if len(tables) == 1:
-                table = getattr(tables[0], "name", None)
+            try:
+                with self.lock:
+                    table = self.statement_tables[compiled]
+            except (KeyError, TypeError):
+                # get_final_froms repeats ORM construction. Resolve once per
+                # compiled shape; never cache executions, parameters or results.
+                tables = node.get_final_froms()
+                table = getattr(tables[0], "name", None) if len(tables) == 1 else None
+                try:
+                    with self.lock:
+                        self.statement_tables[compiled] = table
+                except TypeError:
+                    pass  # Uncacheable test/custom compilers retain exact attribution.
         if table == "job_run" and domain == "business":
             domain = "task_control"
         kind = sql_kind(statement, context, stage)
