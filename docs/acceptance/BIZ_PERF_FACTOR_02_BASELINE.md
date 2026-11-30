@@ -41,6 +41,9 @@ PG minor、镜像、迁移、实时资源、执行域退出与成功清理尚未
 补充硬截止共用预算、独立备用卷、容器清单及未知提交拒绝回归后，最终闭包197 passed。
 首轮228b7bd工程CI发现导入排序及测试循环lambda绑定问题，已最小补正；须核对补正SHA的新CI，
 不能把首轮已通过的独立任务当成整轮成功。备用目录在卷身份准入前仅为本机目录，不宣称已有独立备用卷。
+7422d29三条独立工作流及Ruff成功，但完整pytest在收集阶段中止：新增unit/integration同名模块冲突，
+本机直接复现ImportPathMismatchError。仅将新增unit模块改名为test_factor02_measurement_offline.py，
+全部78项用例及断言保留；不改pytest导入模式、安全插件或既有测试。最终提交须重新完成完整CI。
 此前旧biz03扩展集合243 passed/9 failed，9项因Windows没有Linux进程/信号接口；未改断言。
 扩大治理/工作流合同集合为333 passed/1 failed；该旧精确字节用例将Windows CRLF与Git LF直接比较，
 并非本轮修改其源文件。保留原文件/断言，Linux CI须独立确认，不能把本机失败记为PASS。
