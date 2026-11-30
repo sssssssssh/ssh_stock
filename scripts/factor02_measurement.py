@@ -577,6 +577,8 @@ class ResourceGuard:
         self.initial = deepcopy(initial)
         self.wave_started, self.arm_started = wave_started, arm_started
         self.wave_growth_start = wave_growth_start
+        require(wave_growth_start.get("identity") == initial["identity"],
+                "F02_WAVE_VHDX_IDENTITY")
         self.app_high_samples = 0
         self.last_heartbeat = None
 

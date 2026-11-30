@@ -53,6 +53,7 @@ def host_ram():
 def host_preflight(vhdx, evidence, fallback, *, launch=True):
     from scripts.diagnostics.factor_recovery_r6_host_disk_guard import (
         checked_host_path,
+        discover_vhdx,
         fixed_volume,
         volume_identity,
         volume_root,
@@ -69,6 +70,7 @@ def host_preflight(vhdx, evidence, fallback, *, launch=True):
         facts["identity"]["volume"], volumes[0]["identity"]}, "F02_FALLBACK_VOLUME_NOT_INDEPENDENT")
     facts["identity"].update(evidence_volume=volumes[0]["identity"],
                              fallback_volume=volumes[1]["identity"])
+    require(Path(vhdx).samefile(discover_vhdx()), "F02_CONFIGURED_VHDX_MISMATCH")
     facts.update(host_ram_free=host_ram(), docker_ram=info["MemTotal"],
                  docker_cpus=info["NCPU"], evidence_free=shutil.disk_usage(evidence).free,
                  fallback_free=shutil.disk_usage(fallback).free)
@@ -106,6 +108,8 @@ def container(identity, *, wave_id, role, image):
             volume, = json.loads(docker("volume", "inspect", mount["Name"]))
             require((volume.get("Labels") or {}).get("space.factor02.wave") == wave_id,
                     "F02_PG_VOLUME_OWNERSHIP")
+            require(volume.get("Driver") == "local" and not volume.get("Options"),
+                    "F02_EXTERNAL_PG_VOLUME")
     else:
         require(config.get("User") not in (None, "", "0", "root")
                 and host.get("ReadonlyRootfs") is True
@@ -358,7 +362,7 @@ class LiveObservation:
 
 def open_wave(evidence, host):
     value = dict(started_monotonic=time.monotonic(), started_epoch=time.time(),
-                 logical=host["logical"], allocated=host["allocated"])
+                 logical=host["logical"], allocated=host["allocated"], identity=host["identity"])
     write_new(Path(evidence)/"wave.json", value)
     return value
 

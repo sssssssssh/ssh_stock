@@ -44,6 +44,8 @@ PG minor、镜像、迁移、实时资源、执行域退出与成功清理尚未
 7422d29三条独立工作流及Ruff成功，但完整pytest在收集阶段中止：新增unit/integration同名模块冲突，
 本机直接复现ImportPathMismatchError。仅将新增unit模块改名为test_factor02_measurement_offline.py，
 全部78项用例及断言保留；不改pytest导入模式、安全插件或既有测试。最终提交须重新完成完整CI。
+最终安全补充把实际Docker配置VHDX、整波起始文件/卷身份及后续采样绑定，拒绝监测其他磁盘；
+PG卷还须本地默认驱动且无外部挂载选项。补充3项故障/正例后，本机最终闭包200 passed。
 此前旧biz03扩展集合243 passed/9 failed，9项因Windows没有Linux进程/信号接口；未改断言。
 扩大治理/工作流合同集合为333 passed/1 failed；该旧精确字节用例将Windows CRLF与Git LF直接比较，
 并非本轮修改其源文件。保留原文件/断言，Linux CI须独立确认，不能把本机失败记为PASS。

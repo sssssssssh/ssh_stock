@@ -358,7 +358,7 @@ def test_live_inspection_rejects_unowned_or_externally_networked_pg(monkeypatch,
 
 
 def test_initial_monitor_failure_revokes_lease_and_blocks_wave(monkeypatch, tmp_path):
-    s.open_wave(tmp_path, dict(logical=0, allocated=0))
+    s.open_wave(tmp_path, dict(logical=0, allocated=0, identity={}))
     config = dict(arm_index=1, scale="Smoke", run_id="run")
     monkeypatch.setattr(s, "LiveObservation", lambda *a:
         SimpleNamespace(collect=lambda: (_ for _ in ()).throw(OSError("synthetic"))))
@@ -454,3 +454,42 @@ def test_docker_calls_share_hard_deadline_and_cannot_extend_it(monkeypatch):
         assert len(calls) == 1
     finally:
         s.DOCKER_DEADLINE.reset(token)
+
+
+def test_another_vhdx_cannot_replace_the_wave_baseline():
+    baseline = sample() | {"identity": {"volume": "other"}}
+    with pytest.raises(ValueError, match="F02_WAVE_VHDX_IDENTITY"):
+        m.ResourceGuard("Smoke", sample(), wave_started=0, arm_started=0,
+                        wave_growth_start=baseline)
+
+
+def test_host_preflight_rejects_vhdx_outside_docker_configuration(monkeypatch, tmp_path):
+    from scripts.diagnostics import factor_recovery_r6_host_disk_guard as disk
+
+    configured, other = tmp_path/"configured.vhdx", tmp_path/"other.vhdx"
+    configured.write_bytes(b"synthetic configured disk")
+    other.write_bytes(b"synthetic unrelated disk")
+    monkeypatch.setattr(s, "docker", lambda *a: json.dumps(dict(OSType="linux")))
+    monkeypatch.setattr(s, "measure_host", lambda p: dict(identity={"volume": "docker-volume"}))
+    monkeypatch.setattr(disk, "checked_host_path", lambda p, **k: p)
+    monkeypatch.setattr(disk, "fixed_volume", lambda p, *a: dict(identity=str(p)))
+    monkeypatch.setattr(disk, "discover_vhdx", lambda: configured)
+    with pytest.raises(ValueError, match="F02_CONFIGURED_VHDX_MISMATCH"):
+        s.host_preflight(other, tmp_path/"primary", tmp_path/"fallback")
+
+
+def test_owned_label_cannot_authorize_external_pg_volume(monkeypatch):
+    config = dict(Id="a"*64, Image="sha256:"+"b"*64,
+        Config={"Labels": {"space.factor02.wave": "wave"}},
+        HostConfig=dict(NanoCpus=2_000_000_000, Memory=3*m.GIB, MemorySwap=3*m.GIB,
+            RestartPolicy={"Name": "no"}, NetworkMode="none"),
+        NetworkSettings={"Ports": {}}, Mounts=[dict(Type="volume", Name="owned",
+            Destination="/var/lib/postgresql/data")])
+    volume = dict(Driver="local", Options={"type": "nfs"},
+                  Labels={"space.factor02.wave": "wave"})
+    monkeypatch.setattr(s, "docker", lambda *a:
+        json.dumps([volume if a[0] == "volume" else config]))
+    with pytest.raises(ValueError, match="F02_EXTERNAL_PG_VOLUME"):
+        s.container("a"*64, wave_id="wave", role="pg", image="sha256:"+"b"*64)
+    volume["Options"] = None
+    assert s.container("a"*64, wave_id="wave", role="pg", image="sha256:"+"b"*64) == config
