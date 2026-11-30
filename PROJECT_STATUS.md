@@ -7,7 +7,7 @@
 唯一任务：**BIZ-PERF-FACTOR-02**。状态 **RESOURCE_DEFERRED / CP-D**。FACTOR-01已由ChatGPT独立审阅通过（REVIEW_PASS）；本轮按负责人任务书整改测量器，仅授权独立Docker PG17的9臂baseline，不运行其他优化臂、非空题材、后验评价或生产负载。
 
 业务基准固定`4f78d02035c55c33bba5f46cbf16a154c1b2ff87`；开始时HEAD/origin/master/实际GitHub master一致且CLEAN。该SHA四条CI成功，Main 46273960230为8400 passed/1原有skip/90.04%。这些结果不归属于本轮新测量器。
-CP-A已完成：无可见并发开发/本轮测量进程。CP-B：显式FACTOR-02测量、独立失败保留及有限资源监督已实现，M5接口准备但拒绝运行非baseline。CP-C：169项本机定向通过，旧biz03另9项依赖Linux接口，本机Ruff/完整业务依赖不可用，交既有Linux/PG17 CI核验；测量器固定提交和同SHA CI以Git/交付回执为准，不能继承上述旧版结果。
+CP-A已完成：无可见并发开发/本轮测量进程。CP-B：显式FACTOR-02测量、独立失败保留及有限资源监督已实现，M5接口准备但拒绝运行非baseline。CP-C：最终197项本机定向通过，旧biz03另9项依赖Linux接口，本机Ruff/完整业务依赖不可用，交既有Linux/PG17 CI核验；首轮228b7bd发现两项lint问题后集中补正，测量器固定提交和同SHA CI以Git/交付回执为准，不能继承上述旧版结果。
 
 CP-D实际预检：Docker desktop-linux引擎管道不可用（F02_DOCKER_UNAVAILABLE），RESOURCE_DEFERRED；未创建容器/数据库，实际0/9、8小时波次尚未开始。CP-E/F/G均0/3，CP-H尚无实测基线、中位数或TOP5。监督离线回归通过不等于真实接线准入通过。详情及恢复条件见[性能基线摘要](docs/acceptance/BIZ_PERF_FACTOR_02_BASELINE.md)。恢复先核对原进程、精确资源/回执/总预算；本轮没有wave.json，不能把未知运行当作可重跑。未满足强制资源门禁不得启动负载或自动恢复旧容器。
 

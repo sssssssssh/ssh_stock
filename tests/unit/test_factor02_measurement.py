@@ -246,7 +246,7 @@ def test_expired_or_mismatched_supervisor_cannot_authorize_even_a_connection(tmp
     assert m.verify_lease(lease, "run", now=lambda: 105) == data
     for run_id, instant in (("other", 105), ("run", 111)):
         with pytest.raises(ValueError):
-            m.verify_lease(lease, run_id, now=lambda: instant)
+            m.verify_lease(lease, run_id, now=lambda instant=instant: instant)
 
 
 def test_preflight_docker_failure_never_creates_resources(monkeypatch, tmp_path, capsys):
@@ -362,6 +362,7 @@ def test_initial_monitor_failure_revokes_lease_and_blocks_wave(monkeypatch, tmp_
     config = dict(arm_index=1, scale="Smoke", run_id="run")
     monkeypatch.setattr(s, "LiveObservation", lambda *a:
         SimpleNamespace(collect=lambda: (_ for _ in ()).throw(OSError("synthetic"))))
+    monkeypatch.setattr(s, "verify_wave_inventory", lambda *a: None)
     result = s.monitor(config, tmp_path, tmp_path, tmp_path/"supervisor-1.json")
     assert result["status"] == "UNCONFIRMED" and result["cleanup"] == "RETAINED"
     assert json.loads((tmp_path/"lease.json").read_text())["state"] == "REVOKED"
@@ -384,3 +385,72 @@ def test_top_level_intervals_are_disjoint_from_inclusive_detail():
     assert len(value["top_level_intervals"]) == 3
     assert all(not v["inclusive"] for v in value["top_level_intervals"])
     assert value["top_level_unattributed_seconds"] >= 0
+
+
+def test_host_preflight_cannot_accept_same_fallback_volume(monkeypatch, tmp_path):
+    from scripts.diagnostics import factor_recovery_r6_host_disk_guard as disk
+
+    monkeypatch.setattr(s, "docker", lambda *a: json.dumps(dict(OSType="linux")))
+    monkeypatch.setattr(s, "measure_host", lambda p: dict(identity={"volume": "docker-volume"}))
+    monkeypatch.setattr(disk, "checked_host_path", lambda p, **k: p)
+    monkeypatch.setattr(disk, "fixed_volume", lambda *a: dict(identity="same-evidence-volume"))
+    with pytest.raises(ValueError, match="F02_FALLBACK_VOLUME_NOT_INDEPENDENT"):
+        s.host_preflight(tmp_path/"fake.vhdx", tmp_path, tmp_path)
+
+
+def test_failed_primary_output_uses_fallback_and_never_reports_complete(monkeypatch, tmp_path):
+    calls = []
+    def writer(path, value):
+        calls.append((path, value))
+        if len(calls) == 1:
+            raise OSError("synthetic primary volume loss")
+    monkeypatch.setattr(s, "write_new", writer)
+    result = s.persist_result(tmp_path/"primary"/"result.json", tmp_path/"fallback",
+                              dict(status="COMPLETE", cleanup="CONFIRMED_OWNED_DATABASE_ABSENT"))
+    assert result["status"] == "UNCONFIRMED" and result["primary_output_failed"]
+    assert len(calls) == 2 and calls[1][0] == tmp_path/"fallback"/"result.json"
+
+
+@pytest.mark.parametrize("status,commit", [("COMPLETE", "UNKNOWN"), ("FAILED", "CONFIRMED"),
+                                           ("INCOMPLETE", "UNCONFIRMED")])
+def test_missing_or_unknown_commit_cannot_be_cleaned(status, commit):
+    intent, result, execution, facts = valid_cleanup()
+    result.update(status=status, commit=commit)
+    drops = []
+    with pytest.raises(ValueError, match="F02_COMMIT_UNCONFIRMED"):
+        s.cleanup_after_exit(intent, result, execution, facts, lambda *a: drops.append(a))
+    assert not drops
+
+
+@pytest.mark.parametrize("extra", ["unregistered-app", "another-pg"])
+def test_wave_inventory_rejects_unregistered_resources_without_deleting(
+        monkeypatch, tmp_path, extra):
+    config = dict(arm_index=1, pg_id="pg", app_id="app", wave_id="wave", run_id="run")
+    m.write_new(tmp_path/"claim-1.json", config)
+    calls = []
+    def listing(*args):
+        calls.append(args)
+        return "pg\napp\n"+extra if "--all" in args else "pg\napp"
+    monkeypatch.setattr(s, "docker", listing)
+    with pytest.raises(ValueError, match="F02_CONTAINER_COUNT"):
+        s.verify_wave_inventory(config, tmp_path)
+    assert all(args[0] == "ps" for args in calls)
+
+
+def test_docker_calls_share_hard_deadline_and_cannot_extend_it(monkeypatch):
+    monkeypatch.setattr(s.time, "monotonic", lambda: 9)
+    calls = []
+    def process(*args, **kwargs):
+        calls.append(kwargs["timeout"])
+        return SimpleNamespace(returncode=0, stdout=b"safe")
+    monkeypatch.setattr(s.subprocess, "run", process)
+    token = s.DOCKER_DEADLINE.set(10)
+    try:
+        assert s.docker("inspect", "synthetic-owned-id", timeout=15) == "safe"
+        assert calls == [1]
+        monkeypatch.setattr(s.time, "monotonic", lambda: 10)
+        with pytest.raises(ValueError, match="F02_DEADLINE"):
+            s.docker("inspect", "synthetic-owned-id")
+        assert len(calls) == 1
+    finally:
+        s.DOCKER_DEADLINE.reset(token)

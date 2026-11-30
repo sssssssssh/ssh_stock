@@ -51,6 +51,7 @@ def main():
             raise ValueError("F02_ENV_FILE_FORBIDDEN")
         wait_for_supervisor(args.supervisor_lease, args.run_id)
         measure = Evidence()
+        measure.watch_supervisor(None, args)  # Also bounds PG connection/CREATE/migration waits.
     elif any((args.arm, args.run_id, args.supervisor_lease)):
         parser.error("FACTOR-02 arguments require --factor-02")
     channel = None
@@ -573,7 +574,9 @@ def main():
         report["failure_class"] = type(exc).__name__
         if measure:
             factor02_state.update(status="FAILED", error_class=type(exc).__name__,
-                                  error_code="F02_MEASUREMENT_FAILED", commit="UNCONFIRMED")
+                                  error_code=(str(exc) if isinstance(exc, ValueError)
+                                      and re.fullmatch(r"F02_[A-Z0-9_]{1,80}", str(exc))
+                                      else "F02_MEASUREMENT_FAILED"), commit="UNCONFIRMED")
         if channel:
             from scripts.biz_perf_03_b_once import clean_error
 
@@ -584,7 +587,8 @@ def main():
             active_error = sys.exc_info()[0]
             if active_error is not None:
                 factor02_state.update(status="FAILED", error_class=active_error.__name__,
-                                      error_code="F02_MEASUREMENT_FAILED", commit="UNCONFIRMED")
+                                      commit="UNCONFIRMED")
+                factor02_state.setdefault("error_code", "F02_MEASUREMENT_FAILED")
             try:
                 measure.close()
             except Exception as cleanup_error:

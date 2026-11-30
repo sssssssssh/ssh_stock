@@ -147,8 +147,13 @@ class Evidence:
 
     def watch_supervisor(self, factory, args):
         """A lost host monitor cannot leave an unsupervised load running forever."""
+        self.watch_factory = factory
+        if self.watch_thread is not None:
+            return
         lease = verify_lease(args.supervisor_lease, args.run_id)
-        require(type(lease.get("hard_deadline_epoch")) in (int, float), "F02_HARD_DEADLINE")
+        require(type(lease.get("hard_deadline_epoch")) in (int, float)
+                and math.isfinite(lease["hard_deadline_epoch"])
+                and 0 < lease["hard_deadline_epoch"]-time() <= 4500, "F02_HARD_DEADLINE")
 
         def watch():
             lost_at = None
@@ -158,13 +163,13 @@ class Evidence:
                 except Exception:
                     if lost_at is None:
                         lost_at = time()
-                        if self.root_id is not None:
+                        if self.root_id is not None and self.watch_factory is not None:
                             def request_cancel():
                                 try:
                                     from app.api.v1.jobs import cancel_job
 
                                     with area("task_control", "supervisor_lost_cancel"):
-                                        with factory() as db:
+                                        with self.watch_factory() as db:
                                             cancel_job(UUID(self.root_id), db=db)
                                 except Exception:
                                     pass  # Retain; the watchdog must not block on DB I/O.
@@ -296,9 +301,6 @@ class Evidence:
     def install(self, patch, engine):
         """Wrap actual calls, never replace business calculation or SQL."""
         import psycopg
-        from sqlalchemy import event
-        from sqlalchemy.orm import Session
-
         from app.repositories import calculation_frame
         from app.services import calculation_progress, data_publication, job_worker, recalculation
         from app.services.factors import service as factors
@@ -308,6 +310,8 @@ class Evidence:
         from app.services.theme import service as theme
         from app.services.trade_status import service as status
         from app.services.trend import service as trend
+        from sqlalchemy import event
+        from sqlalchemy.orm import Session
 
         self.engine, self.listeners = engine, []
         for name, handler in (("before_cursor_execute", self.before),
@@ -502,6 +506,7 @@ def owned_database(patch, args, state):
                 "JOIN pg_roles r ON r.oid=d.datdba WHERE d.datname=:name"),
                 {"name": name}).mappings().one()
             state.update(oid=identity["oid"], owner=identity["owner"])
+            state["postgres_version"] = db.scalar(text("SHOW server_version"))
         write_new(args.output.with_suffix(".db-created.json"), state)
         engine = create_engine(url.set(database=name), hide_parameters=True)
         with engine.begin() as db:

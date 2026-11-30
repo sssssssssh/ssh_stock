@@ -13,14 +13,22 @@ import re
 import shutil
 import subprocess
 import time
+from contextvars import ContextVar
 from decimal import Decimal
 from pathlib import Path
 from uuid import UUID
 
 from scripts.factor02_measurement import BASE, GIB, ResourceGuard, measure_host, require, write_new
 
+DOCKER_DEADLINE = ContextVar("factor02_docker_deadline", default=None)
+
 
 def docker(*args, timeout=5):
+    deadline = DOCKER_DEADLINE.get()
+    if deadline is not None:
+        remaining = deadline-time.monotonic()
+        require(remaining > 0, "F02_DEADLINE")
+        timeout = min(timeout, remaining)
     result = subprocess.run(["docker", *args], capture_output=True, timeout=timeout, check=False)
     require(result.returncode == 0, "F02_DOCKER_UNAVAILABLE")
     return result.stdout.decode("utf-8")
@@ -43,10 +51,24 @@ def host_ram():
 
 
 def host_preflight(vhdx, evidence, fallback, *, launch=True):
+    from scripts.diagnostics.factor_recovery_r6_host_disk_guard import (
+        checked_host_path,
+        fixed_volume,
+        volume_identity,
+        volume_root,
+        volume_type,
+    )
+
     # Do not print daemon metadata, host paths, env or Docker inspection payloads.
     info = json.loads(docker("info", "--format", "{{json .}}"))
     require(info.get("OSType") == "linux", "F02_LINUX_ENGINE_REQUIRED")
     facts = measure_host(vhdx)
+    volumes = [fixed_volume(checked_host_path(p, directory=True), volume_root,
+                            volume_type, volume_identity) for p in (evidence, fallback)]
+    require(volumes[1]["identity"] not in {
+        facts["identity"]["volume"], volumes[0]["identity"]}, "F02_FALLBACK_VOLUME_NOT_INDEPENDENT")
+    facts["identity"].update(evidence_volume=volumes[0]["identity"],
+                             fallback_volume=volumes[1]["identity"])
     facts.update(host_ram_free=host_ram(), docker_ram=info["MemTotal"],
                  docker_cpus=info["NCPU"], evidence_free=shutil.disk_usage(evidence).free,
                  fallback_free=shutil.disk_usage(fallback).free)
@@ -155,6 +177,15 @@ class LiveObservation:
                       "-c", sql).strip()
 
     def collect(self):
+        # One observation's multiple Docker calls share the same freshness budget.
+        token = DOCKER_DEADLINE.set(min(time.monotonic()+10,
+                                       DOCKER_DEADLINE.get() or float("inf")))
+        try:
+            return self._collect()
+        finally:
+            DOCKER_DEADLINE.reset(token)
+
+    def _collect(self):
         began = time.monotonic()
         app, pg = self.inspected()
         if not self.pg_identity_checked:
@@ -170,6 +201,10 @@ class LiveObservation:
                     system_identifier=self.config["system_identifier"],
                     shared_buffers=GIB//2, work_mem=4*1024**2,
                     max_connections=20, autovacuum="on"), "F02_PG_CONFIGURATION")
+            databases = set(self.query("SELECT datname FROM pg_database",
+                                      "factor02_control_test").splitlines())
+            require(databases == {"template0", "template1", "postgres", "factor02_control_test"},
+                    "F02_UNEXPECTED_DATABASES")
             self.pg_identity_checked = True
         host = host_preflight(self.config["vhdx"], self.evidence, self.fallback, launch=False)
         # Running floors are checked by ResourceGuard, not the launch floors.
@@ -328,7 +363,35 @@ def open_wave(evidence, host):
     return value
 
 
+def verify_wave_inventory(config, evidence):
+    """Read only this wave's labels; never affect any existing unrelated resource."""
+    claims = [json.loads((Path(evidence)/f"claim-{i}.json").read_text())
+              for i in range(1, config["arm_index"]+1)]
+    require(all(v["pg_id"] == config["pg_id"] and v["wave_id"] == config["wave_id"]
+                for v in claims), "F02_MULTIPLE_PG")
+    apps = {v["app_id"] for v in claims}
+    runs = {v["run_id"] for v in claims}
+    require(len(apps) == len(runs) == len(claims) <= 9, "F02_ATTEMPT_ID_REUSED")
+    options = ("--no-trunc", "--filter", "label=space.factor02.wave="+config["wave_id"],
+               "--format", "{{.ID}}")
+    owned = set(docker("ps", "--all", *options).splitlines())
+    running = set(docker("ps", *options).splitlines())
+    require(owned == apps | {config["pg_id"]}
+            and running == {config["pg_id"], config["app_id"]}, "F02_CONTAINER_COUNT")
+
+
 def monitor(config, evidence, fallback, output):
+    wave = json.loads((Path(evidence)/"wave.json").read_text())
+    duration = {"Smoke": 1800, "Small": 2700, "Medium": 4500}[config["scale"]]
+    token = DOCKER_DEADLINE.set(min(time.monotonic()+duration,
+                                   wave["started_monotonic"]+8*3600))
+    try:
+        return monitor_arm(config, evidence, fallback, output)
+    finally:
+        DOCKER_DEADLINE.reset(token)
+
+
+def monitor_arm(config, evidence, fallback, output):
     """One arm only; provisioning stays an explicit normal Docker operation."""
     wave = json.loads((Path(evidence)/"wave.json").read_text())
     require(abs((time.monotonic()-wave["started_monotonic"])
@@ -350,6 +413,7 @@ def monitor(config, evidence, fallback, output):
     observer = LiveObservation(config, evidence, fallback)
     started = time.monotonic()
     try:
+        verify_wave_inventory(config, evidence)
         first = observer.collect()
         guard = ResourceGuard(expected, first, wave_started=wave["started_monotonic"],
                               arm_started=started, wave_growth_start=wave)
@@ -359,14 +423,13 @@ def monitor(config, evidence, fallback, output):
                       run_id=config["run_id"], error_class=type(exc).__name__,
                       reason="F02_INITIAL_ADMISSION_FAILED")
         renew_lease(Path(evidence)/"lease.json", dict(state="REVOKED", run_id=config["run_id"]))
-        write_new(output, result)
-        write_new(Path(evidence)/"wave.blocked.json", result)
+        persist_result(output, fallback, result)
+        persist_result(Path(evidence)/"wave.blocked.json", fallback, result)
         return result
     lease = dict(run_id=config["run_id"], business_sha=BASE, harness_sha=config["harness_sha"],
                  app_id=config["app_id"], pg_id=config["pg_id"], state="ADMITTED",
                  app_image=config["app_image"], pg_image=config["pg_image"],
-                 hard_deadline_epoch=time.time()+min(duration,
-                    wave["started_monotonic"]+8*3600-time.monotonic()))
+                 hard_deadline_epoch=time.time()+DOCKER_DEADLINE.get()-time.monotonic())
     samples = 0
 
     def emit(value):
@@ -391,10 +454,21 @@ def monitor(config, evidence, fallback, output):
             result["status"] = "COMPLETE"
         except Exception as exc:
             result.update(status="UNCONFIRMED", cleanup="RETAINED", error_class=type(exc).__name__)
-    write_new(output, result)
+    result = persist_result(output, fallback, result)
     if result["status"] != "COMPLETE":
-        write_new(Path(evidence)/"wave.blocked.json", result)
+        persist_result(Path(evidence)/"wave.blocked.json", fallback, result)
     return result
+
+
+def persist_result(output, fallback, result):
+    """One exclusive primary attempt, then the admitted independent fallback volume."""
+    try:
+        write_new(output, result)
+        return result
+    except OSError:
+        retained = dict(result, status="UNCONFIRMED", primary_output_failed=True)
+        write_new(Path(fallback)/Path(output).name, retained)
+        return retained
 
 
 def renew_lease(path, value):
