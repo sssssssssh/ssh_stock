@@ -4,7 +4,7 @@
 
 # 当前接续：FACTOR-02测量器整改与基线准备（2026-12-01）
 
-唯一任务：**BIZ-PERF-FACTOR-02**。状态 **RESOURCE_DEFERRED / CP-D**；FACTOR-01为REVIEW_PASS。业务实现固定4f78d020；M1–M5整改及212项本机定向回归完成，lint及新增测试模块同名收集问题已补正，测量器提交/同SHA完整CI以实际Git、Actions和交付回执核验。仅授权10×23/50×23/150×64各3臂baseline，8小时/9臂上限；任何失败保留资源并停止，不补跑、不启动FACTOR-03。
+唯一任务：**BIZ-PERF-FACTOR-02**。状态 **RESOURCE_DEFERRED / CP-D**；FACTOR-01为REVIEW_PASS。业务实现固定4f78d020；M1–M5整改及216项本机定向回归完成，lint及新增测试模块同名收集问题已补正，测量器提交/同SHA完整CI以实际Git、Actions和交付回执核验。仅授权10×23/50×23/150×64各3臂baseline，8小时/9臂上限；任何失败保留资源并停止，不补跑、不启动FACTOR-03。
 
 开始时原工作区CLEAN且本地/远端均4f78d020；实际预检F02_DOCKER_UNAVAILABLE，未创建资源，Smoke/Small/Medium各0/3，实验总时钟尚未启动。Linux专有旧测试、Ruff及完整PG17验证使用既有CI；离线监督通过不能代替真实资源接线。当前检查点、阻塞与恢复规则见[项目状态](../../PROJECT_STATUS.md#biz-perf-factor-01-current)及[基线摘要](../acceptance/BIZ_PERF_FACTOR_02_BASELINE.md)。不更改v14_test_database、overhead、V4 manifest、business_sql_snapshot、biz03-once或R6旧身份/授权。
 

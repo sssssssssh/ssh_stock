@@ -532,8 +532,13 @@ def observe_loop(guard, collect, emit, cancel, stop, *, clock=time.monotonic,
     observed = False
     while True:
         began = clock()
-        if observed and executor_finished():
-            return {"status": "EXIT_REQUIRES_VERIFICATION", "cleanup": "NOT_ATTEMPTED"}
+        if observed:
+            try:
+                if executor_finished():
+                    return {"status": "EXIT_REQUIRES_VERIFICATION", "cleanup": "NOT_ATTEMPTED"}
+            except Exception:
+                error = "F02_OBSERVATION_FAILED"
+                break
         if began >= deadline-20:
             error = "F02_DEADLINE"
             break
@@ -551,24 +556,42 @@ def observe_loop(guard, collect, emit, cancel, stop, *, clock=time.monotonic,
             break
         sleep(max(0, 5-(clock()-began)))
     # Never return a successful measurement, even when cancellation exits cleanly.
+    stop_started = clock()
     try:
         cancel(error)
     except Exception:
         pass  # Preserve primary reason, failed cancellation is not an exit proof.
-    critical = error in {"F02_HOST_DISK", "F02_OOM", "F02_APP_MEMORY", "F02_PG_MEMORY",
-                         "F02_VHDX_IDENTITY", "F02_ARM_DISK_GROWTH", "F02_WAVE_DISK_GROWTH",
-                         "F02_SAMPLE_STALE", "F02_OBSERVATION_FAILED"}
-    grace = clock() if critical else min(deadline-15, clock()+330)
+    critical = error not in {"F02_USER_CANCEL", "F02_ROOT_TIMEOUT", "F02_DEADLINE"}
+    # Reserve 10s for the final sample and 45s for exact-ID checks/finite stop.
+    grace = clock() if critical else min(deadline-55, stop_started+275)
+    secondary = None
     while clock() < grace:
-        if executor_finished():
-            return {"status": "FAILED", "reason": error, "cleanup": "RETAINED"}
-        sleep(min(5, grace-clock()))
+        began = clock()
+        try:
+            if executor_finished():
+                return {"status": "FAILED", "reason": error, "cleanup": "RETAINED"}
+            sample = collect()
+            require(clock()-began <= 10, "F02_SAMPLE_STALE")
+            # Only expected soft timeout/cancel is ignored; emergency and hard
+            # budgets, heartbeat, fresh evidence and identity stay enforced.
+            guard.check(sample, now=clock(), stopping=True)
+            emit(sample)
+        except Exception as exc:
+            secondary = str(exc) if isinstance(exc, ValueError) \
+                and str(exc).startswith("F02_") else "F02_OBSERVATION_FAILED"
+            break
+        sleep(max(0, min(5, grace-clock())))
+    token = DOCKER_DEADLINE.set(min(DOCKER_DEADLINE.get() or float("inf"),
+                                   deadline, stop_started+330))
     try:
-        stopped = stop(error)
-    except Exception:
-        stopped = False
+        try:
+            stopped = stop(error)
+        except Exception:
+            stopped = False
+    finally:
+        DOCKER_DEADLINE.reset(token)
     return {"status": "UNCONFIRMED", "reason": error, "forced_stop_observed": stopped,
-            "cleanup": "RETAINED"}
+            "secondary_reason": secondary, "cleanup": "RETAINED"}
 
 
 def cleanup_after_exit(intent, receipt, execution, fresh_database_facts, drop):

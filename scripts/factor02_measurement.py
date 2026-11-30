@@ -222,7 +222,7 @@ class Evidence:
                                 name="factor02-cancel", daemon=True)
                             self.cancel_thread.start()
                 if time() >= min(lease["hard_deadline_epoch"]-1,
-                                  lost_at+330 if lost_at is not None else float("inf")):
+                                  lost_at+10 if lost_at is not None else float("inf")):
                     # Only this explicitly isolated App process. This is FAILED /
                     # UNCONFIRMED, never a business CANCELLED or cleanup permission.
                     os._exit(86)
@@ -631,7 +631,7 @@ class ResourceGuard:
         self.app_high_samples = 0
         self.last_heartbeat = None
 
-    def check(self, sample, *, now, preflight=False):
+    def check(self, sample, *, now, preflight=False, stopping=False):
         mandatory = ("sampled", "host_free", "host_ram_free", "docker_ram", "docker_cpus",
                      "logical", "allocated", "identity", "app_bytes", "app_rss", "pg_bytes",
                      "app_oom", "pg_oom", "pg_fs_free", "evidence_free", "fallback_free",
@@ -652,7 +652,7 @@ class ResourceGuard:
         require(sample["runner_alive"] is True, "F02_RUNNER_LOST")
         require(now-self.wave_started < 8*3600 and now-self.arm_started < self.arm_limit,
                 "F02_DEADLINE")
-        require(sample.get("cancel_requested", False) is False, "F02_USER_CANCEL")
+        require(stopping or sample.get("cancel_requested", False) is False, "F02_USER_CANCEL")
         require(sample.get("output_writable", True) is True, "F02_OUTPUT_FAILED")
         require(not sample["app_oom"] and not sample["pg_oom"], "F02_OOM")
         require(sample["host_free"] >= (self.free_start if preflight else self.free_stop),
@@ -673,7 +673,7 @@ class ResourceGuard:
         require(sample["app_rss"] < 2.75*GIB and self.app_high_samples < 2,
                 "F02_APP_MEMORY")
         require(sample["pg_bytes"] < .9*3*GIB, "F02_PG_MEMORY")
-        if sample.get("root_started") is not None:
+        if sample.get("root_started") is not None and not stopping:
             require(now-sample["root_started"] < self.root_limit, "F02_ROOT_TIMEOUT")
         if sample.get("job_running") is True:
             heartbeat = sample.get("heartbeat_epoch")

@@ -563,3 +563,79 @@ def test_live_memory_threshold_uses_cgroup_current_instead_of_cli_cache_adjustme
     with pytest.raises(ValueError, match="F02_CGROUP_CURRENT_UNAVAILABLE"):
         m.parse_cgroup(["unknown", "1234", "usage_usec 456", "oom 0", "oom_kill 0"],
                        with_current=True)
+
+
+def test_cancellation_grace_keeps_observing_and_stops_immediately_on_oom():
+    clock, calls, samples = [0], [], [sample() | {"cancel_requested": True},
+                                    sample() | {"app_oom": True}]
+    result = s.observe_loop(guard(), lambda: samples.pop(0), lambda value: None,
+        lambda reason: calls.append("cancel"), lambda reason: calls.append("stop"),
+        clock=lambda: clock[0], sleep=lambda seconds: clock.__setitem__(0, clock[0]+seconds))
+    assert clock[0] < 330 and samples == []
+    assert result["reason"] == "F02_USER_CANCEL" and result["secondary_reason"] == "F02_OOM"
+    assert result["cleanup"] == "RETAINED" and calls == ["cancel", "stop"]
+
+
+def test_failed_exit_observation_cannot_escape_the_finite_stop_path():
+    clock, calls, checks = [0], [], [False, ConnectionError("synthetic exit API failure")]
+    def finished():
+        value = checks.pop(0)
+        if isinstance(value, Exception):
+            raise value
+        return value
+    result = s.observe_loop(guard(), sample, lambda value: None,
+        lambda reason: calls.append("cancel"), lambda reason: calls.append("stop"),
+        executor_finished=finished, clock=lambda: clock[0],
+        sleep=lambda seconds: clock.__setitem__(0, clock[0]+seconds))
+    assert result["status"] == "UNCONFIRMED" and result["cleanup"] == "RETAINED"
+    assert calls == ["cancel", "stop"]
+
+
+def test_lost_supervisor_forces_only_own_executor_within_ten_seconds(monkeypatch):
+    clock, attempts, exits = [0], [], []
+    def lease(*args):
+        attempts.append(1)
+        if len(attempts) == 1:
+            return {"hard_deadline_epoch": 1000}
+        raise ValueError("F02_SUPERVISOR_STALE")
+    class StopForTest(BaseException):
+        pass
+    def exit_own(code):
+        exits.append(code)
+        raise StopForTest()
+    ticks = iter((1, 12))
+    class Watch:
+        def wait(self, seconds):
+            clock[0] = next(ticks)
+            return False
+    class ImmediateThread:
+        def __init__(self, *, target, **kwargs):
+            self.target = target
+        def start(self):
+            self.target()
+    monkeypatch.setattr(m, "verify_lease", lease)
+    monkeypatch.setattr(m, "time", lambda: clock[0])
+    monkeypatch.setattr(m.os, "_exit", exit_own)
+    monkeypatch.setattr(m.threading, "Thread", ImmediateThread)
+    evidence = m.Evidence()
+    evidence.watch_stop = Watch()
+    with pytest.raises(StopForTest):
+        evidence.watch_supervisor(None, options())
+    assert exits == [86] and clock[0] == 12
+
+
+def test_cancel_confirmation_reserves_sampling_and_finite_stop_inside_330_seconds():
+    clock, stopping = [0], []
+    def collect():
+        value = sample() | {"sampled": clock[0], "cancel_requested": True}
+        clock[0] += 10  # Maximum fresh sample latency, including during cancellation.
+        return value
+    def stop(reason):
+        stopping.append(clock[0])
+        clock[0] += 45  # Exact-ID inspection, finite stop and exit observation.
+        return False
+    result = s.observe_loop(guard(), collect, lambda value: None, lambda reason: None,
+        stop, clock=lambda: clock[0],
+        sleep=lambda seconds: clock.__setitem__(0, clock[0]+seconds))
+    assert result["status"] == "UNCONFIRMED" and result["cleanup"] == "RETAINED"
+    assert len(stopping) == 1 and clock[0]-10 <= 330

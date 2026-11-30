@@ -37,7 +37,7 @@ PG minor、镜像、迁移、实时资源、执行域退出与成功清理尚未
 
 ## 验证与覆盖限制
 
-本机当前定向闭包212 passed，覆盖测量故障、旧终态SQL合同、PG目标守卫、W04A历史/当前治理和终态预算。
+本机当前定向闭包216 passed，覆盖测量故障、旧终态SQL合同、PG目标守卫、W04A历史/当前治理和终态预算。
 曾发生lint及新增unit/integration同名收集失败，均正常补正；unit改名为test_factor02_measurement_offline.py，
 原用例/断言全部保留，不改pytest导入模式或安全插件。最终CI只取同SHA实际结果，不继承部分成功。
 实际Docker配置VHDX、整波起始文件/卷身份与后续采样绑定；备用目录在物理卷身份准入前不宣称独立。
@@ -45,6 +45,8 @@ PG卷须本地默认驱动、无外部挂载选项；早期连接失败也保存
 数据库准备/迁移、独立终态/摘要和清理耗时分开；admin/迁移SQL未观测而非0。
 根超时即使恰在退出采样间隙完成也拒绝；保存写完主报告后的App内存/CPU峰值，退出后独立读取PG峰值、
 DB大小及宿主/VHDX/文件系统，再核对新鲜度和硬预算，失败保留不DROP；仅接受私有cgroup。
+取消期间仍持续采样并更新lease，任何新资源异常立即有限停止；普通取消最多330秒，含10秒采样及45秒身份/停止预留。
+监督失联后10秒内执行者自行退出为UNCONFIRMED，不等待无可信观测的330秒；退出观测失败也进入有限停止。
 容器准备由外部操作，执行者未测其耗时，显式标记NOT_MEASURED。
 内存阈值使用私有cgroup的memory.current，峰值和非杀进程OOM也检查；Docker CLI缓存扣减后的展示值单列，
 不充当cgroup总占用。[Docker官方口径](https://docs.docker.com/reference/cli/docker/container/stats/)
