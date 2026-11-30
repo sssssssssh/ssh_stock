@@ -37,21 +37,17 @@ PG minor、镜像、迁移、实时资源、执行域退出与成功清理尚未
 
 ## 验证与覆盖限制
 
-本机定向169 passed：新增测量故障注入、旧终态SQL合同、PG目标守卫、W04A冻结与当前治理。
-补充硬截止共用预算、独立备用卷、容器清单及未知提交拒绝回归后，最终闭包197 passed。
-首轮228b7bd工程CI发现导入排序及测试循环lambda绑定问题，已最小补正；须核对补正SHA的新CI，
-不能把首轮已通过的独立任务当成整轮成功。备用目录在卷身份准入前仅为本机目录，不宣称已有独立备用卷。
-7422d29三条独立工作流及Ruff成功，但完整pytest在收集阶段中止：新增unit/integration同名模块冲突，
-本机直接复现ImportPathMismatchError。仅将新增unit模块改名为test_factor02_measurement_offline.py，
-全部78项用例及断言保留；不改pytest导入模式、安全插件或既有测试。最终提交须重新完成完整CI。
-最终安全补充把实际Docker配置VHDX、整波起始文件/卷身份及后续采样绑定，拒绝监测其他磁盘；
-PG卷还须本地默认驱动且无外部挂载选项。补充3项故障/正例后，本机最终闭包200 passed。
-首次连接等正常报告初始化前失败也保存独占失败前缀及原始异常类别，拒绝输出连接文本，写入失败不重试；
-补充两项回归后最终闭包202 passed。详细工程结果仍只取最终提交对应CI。
-终态闭包：数据库准备/迁移、独立终态/摘要和清理耗时分开；admin/迁移SQL未观测而非0。
+本机当前定向闭包212 passed，覆盖测量故障、旧终态SQL合同、PG目标守卫、W04A历史/当前治理和终态预算。
+曾发生lint及新增unit/integration同名收集失败，均正常补正；unit改名为test_factor02_measurement_offline.py，
+原用例/断言全部保留，不改pytest导入模式或安全插件。最终CI只取同SHA实际结果，不继承部分成功。
+实际Docker配置VHDX、整波起始文件/卷身份与后续采样绑定；备用目录在物理卷身份准入前不宣称独立。
+PG卷须本地默认驱动、无外部挂载选项；早期连接失败也保存异常类别，不输出连接文本、不重试拒绝写入。
+数据库准备/迁移、独立终态/摘要和清理耗时分开；admin/迁移SQL未观测而非0。
 根超时即使恰在退出采样间隙完成也拒绝；保存写完主报告后的App内存/CPU峰值，退出后独立读取PG峰值、
 DB大小及宿主/VHDX/文件系统，再核对新鲜度和硬预算，失败保留不DROP；仅接受私有cgroup。
-上述终态故障与正例纳入后本机闭包211 passed。容器准备由外部操作，执行者未测其耗时，显式标记NOT_MEASURED。
+容器准备由外部操作，执行者未测其耗时，显式标记NOT_MEASURED。
+内存阈值使用私有cgroup的memory.current，峰值和非杀进程OOM也检查；Docker CLI缓存扣减后的展示值单列，
+不充当cgroup总占用。[Docker官方口径](https://docs.docker.com/reference/cli/docker/container/stats/)
 此前旧biz03扩展集合243 passed/9 failed，9项因Windows没有Linux进程/信号接口；未改断言。
 扩大治理/工作流合同集合为333 passed/1 failed；该旧精确字节用例将Windows CRLF与Git LF直接比较，
 并非本轮修改其源文件。保留原文件/断言，Linux CI须独立确认，不能把本机失败记为PASS。

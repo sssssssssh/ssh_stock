@@ -613,7 +613,7 @@ def main():
                 report["outside_root_intervals"] = [v for v in measure.calls
                     if measure.root_started is None or v["end"] <= measure.root_started
                     or measure.root_ended is not None and v["start"] >= measure.root_ended]
-                report["container_preparation_seconds"] = "NOT_MEASURED_BY_EXECUTOR"
+                report["container_preparation_seconds"] = "NOT_MEASURED"
                 write_new(args.output, report)
                 from scripts.factor02_measurement import executor_terminal_metrics
 

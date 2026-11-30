@@ -548,8 +548,18 @@ def test_exit_sampling_gap_cannot_admit_an_over_budget_result(case, reason):
 
 
 def test_cgroup_snapshot_retains_peak_cpu_and_oom_and_rejects_unknown():
-    assert m.parse_cgroup(["123", "usage_usec 456", "oom_kill 1"]) == {
+    assert m.parse_cgroup(["123", "usage_usec 456", "oom 0", "oom_kill 1"]) == {
         "peak": 123, "cpu_usec": 456, "oom": True}
+    assert m.parse_cgroup(["123", "usage_usec 456", "oom 1", "oom_kill 0"])["oom"]
     for rows in ([], ["unknown"], ["123", "user_usec 456"]):
         with pytest.raises(ValueError):
             m.parse_cgroup(rows)
+
+
+def test_live_memory_threshold_uses_cgroup_current_instead_of_cli_cache_adjustment():
+    value = m.parse_cgroup(["999", "1234", "usage_usec 456", "oom 0", "oom_kill 0"],
+                           with_current=True)
+    assert value == dict(current=999, peak=1234, cpu_usec=456, oom=False)
+    with pytest.raises(ValueError, match="F02_CGROUP_CURRENT_UNAVAILABLE"):
+        m.parse_cgroup(["unknown", "1234", "usage_usec 456", "oom 0", "oom_kill 0"],
+                       with_current=True)

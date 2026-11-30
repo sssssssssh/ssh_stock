@@ -69,12 +69,19 @@ def record_executor_failure(argv, error):
         return False  # No retries; caller still emits the original safe class.
 
 
-def parse_cgroup(rows):
+def parse_cgroup(rows, *, with_current=False):
+    current = {}
+    if with_current:
+        require(rows and rows[0].isdigit(), "F02_CGROUP_CURRENT_UNAVAILABLE")
+        current, rows = {"current": int(rows[0])}, rows[1:]
     require(rows and rows[0].isdigit(), "F02_CGROUP_PEAK_UNAVAILABLE")
     metrics = dict(row.split() for row in rows[1:])
-    require("usage_usec" in metrics and "oom_kill" in metrics, "F02_CGROUP_METRICS")
-    return dict(peak=int(rows[0]), cpu_usec=int(metrics["usage_usec"]),
-                oom=int(metrics["oom_kill"]) > 0)
+    require(all(k in metrics for k in ("usage_usec", "oom", "oom_kill")),
+            "F02_CGROUP_METRICS")
+    values = {k: int(metrics[k]) for k in ("usage_usec", "oom", "oom_kill")}
+    require(min(values.values()) >= 0, "F02_CGROUP_METRICS")
+    return dict(current, peak=int(rows[0]), cpu_usec=values["usage_usec"],
+                oom=values["oom"] > 0 or values["oom_kill"] > 0)
 
 
 def executor_terminal_metrics():

@@ -231,9 +231,10 @@ class LiveObservation:
         used = [quantity(v["MemUsage"].split("/")[0]) for v in stats]
         cgroups = []
         for identity in (self.config["app_id"], self.config["pg_id"]):
-            rows = docker("exec", identity, "cat", "/sys/fs/cgroup/memory.peak",
+            rows = docker("exec", identity, "cat", "/sys/fs/cgroup/memory.current",
+                          "/sys/fs/cgroup/memory.peak",
                           "/sys/fs/cgroup/cpu.stat", "/sys/fs/cgroup/memory.events").splitlines()
-            cgroups.append(parse_cgroup(rows))
+            cgroups.append(parse_cgroup(rows, with_current=True))
         rss_rows = docker("top", self.config["app_id"], "-eo", "rss").splitlines()[1:]
         require(bool(rss_rows) and all(v.strip().isdigit() for v in rss_rows), "F02_APP_RSS")
         free = []
@@ -279,7 +280,9 @@ class LiveObservation:
             self.last_db = time.monotonic()
         files = list(self.evidence.rglob("*"))
         require(all(not p.is_symlink() for p in files), "F02_EVIDENCE_LINK")
-        return dict(host, **self.db_facts, sampled=began, app_bytes=used[0], pg_bytes=used[1],
+        return dict(host, **self.db_facts, sampled=began,
+                    app_bytes=cgroups[0]["current"], pg_bytes=cgroups[1]["current"],
+                    app_docker_cli_bytes=used[0], pg_docker_cli_bytes=used[1],
                     app_rss=sum(int(v)*1024 for v in rss_rows),
                     app_oom=app["State"]["OOMKilled"] or cgroups[0]["oom"],
                     pg_oom=pg["State"]["OOMKilled"] or cgroups[1]["oom"],
