@@ -493,3 +493,24 @@ def test_owned_label_cannot_authorize_external_pg_volume(monkeypatch):
         s.container("a"*64, wave_id="wave", role="pg", image="sha256:"+"b"*64)
     volume["Options"] = None
     assert s.container("a"*64, wave_id="wave", role="pg", image="sha256:"+"b"*64) == config
+
+
+def test_early_connection_failure_retains_class_without_connection_text(tmp_path):
+    output = tmp_path/"result.json"
+    argv = ["--output", str(output), "--run-id", options().run_id]
+    assert m.record_executor_failure(argv, ConnectionError("synthetic-private-connection-text"))
+    value = json.loads(output.with_suffix(".failure.json").read_text())
+    assert value["error_class"] == "ConnectionError"
+    assert value["commit"] == "UNCONFIRMED" and value["cleanup"] == "RETAINED"
+    assert "synthetic-private-connection-text" not in json.dumps(value)
+
+
+def test_failure_prefix_writer_is_exclusive_and_is_not_retried(monkeypatch, tmp_path):
+    calls = []
+    def denied(*args):
+        calls.append(args)
+        raise PermissionError("synthetic denied output")
+    monkeypatch.setattr(m, "write_new", denied)
+    assert not m.record_executor_failure(["--output", str(tmp_path/"result.json"),
+        "--run-id", options().run_id], ConnectionError("synthetic"))
+    assert len(calls) == 1

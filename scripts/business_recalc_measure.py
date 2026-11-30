@@ -633,8 +633,15 @@ if __name__ == "__main__":
     if "--biz03-once" in sys.argv or "--factor-02" in sys.argv:
         try:
             main()
-        except BaseException:
+        except BaseException as exc:
             # Do not expose arbitrary SQLAlchemy/driver traceback in public logs.
+            if "--factor-02" in sys.argv:
+                from scripts.factor02_measurement import record_executor_failure
+
+                recorded = record_executor_failure(sys.argv[1:], exc)
+                print(json.dumps(dict(error_class=type(exc).__name__,
+                                      error_code="F02_STARTUP_OR_EXECUTOR_FAILURE",
+                                      failure_recorded=recorded)))
             print("F02_MEASUREMENT_INCOMPLETE" if "--factor-02" in sys.argv
                   else "BIZ03_MEASUREMENT_INCOMPLETE")
             raise SystemExit(1) from None

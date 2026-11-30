@@ -5,6 +5,7 @@ entry points, after the independent supervisor lease and physical PG17 checks.
 The historical biz03/R6 protocols and R1 V4 source files are not changed.
 """
 
+import argparse
 import ctypes
 import json
 import math
@@ -48,6 +49,24 @@ def write_new(path, value):
         stream.write(raw)
         stream.flush()
         os.fsync(stream.fileno())
+
+
+def record_executor_failure(argv, error):
+    """Also retain pre-connection failures, before main's normal report exists."""
+    parser = argparse.ArgumentParser(add_help=False, exit_on_error=False)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--run-id", required=True)
+    try:
+        args, _ = parser.parse_known_args(argv)
+        require(str(UUID(args.run_id)) == args.run_id, "F02_RUN_ID")
+        write_new(args.output.with_suffix(".failure.json"), dict(
+            schema="factor02.executor-failure.v1", run_id=args.run_id,
+            status="FAILED", error_class=type(error).__name__,
+            error_code="F02_STARTUP_OR_EXECUTOR_FAILURE", commit="UNCONFIRMED",
+            cleanup="RETAINED"))
+        return True
+    except (Exception, SystemExit):
+        return False  # No retries; caller still emits the original safe class.
 
 
 def configure(args, environ):
