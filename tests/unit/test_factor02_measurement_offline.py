@@ -341,12 +341,13 @@ def test_output_failure_stops_once_and_preserves_primary_reason():
 @pytest.mark.parametrize("change", [
     {"Id": "f"*64}, {"Image": "sha256:"+"f"*64},
     {"HostConfig": {"NetworkMode": "bridge"}},
+    {"HostConfig": {"CgroupnsMode": "host"}},
 ])
 def test_live_inspection_rejects_unowned_or_externally_networked_pg(monkeypatch, change):
     config = dict(Id="a"*64, Image="sha256:"+"b"*64,
         Config={"Labels": {"space.factor02.wave": "wave"}},
         HostConfig=dict(NanoCpus=2_000_000_000, Memory=3*m.GIB, MemorySwap=3*m.GIB,
-            RestartPolicy={"Name": "no"}, NetworkMode="none"),
+            RestartPolicy={"Name": "no"}, NetworkMode="none", CgroupnsMode="private"),
         NetworkSettings={"Ports": {}}, Mounts=[])
     if "HostConfig" in change:
         config["HostConfig"].update(change["HostConfig"])
@@ -482,7 +483,7 @@ def test_owned_label_cannot_authorize_external_pg_volume(monkeypatch):
     config = dict(Id="a"*64, Image="sha256:"+"b"*64,
         Config={"Labels": {"space.factor02.wave": "wave"}},
         HostConfig=dict(NanoCpus=2_000_000_000, Memory=3*m.GIB, MemorySwap=3*m.GIB,
-            RestartPolicy={"Name": "no"}, NetworkMode="none"),
+            RestartPolicy={"Name": "no"}, NetworkMode="none", CgroupnsMode="private"),
         NetworkSettings={"Ports": {}}, Mounts=[dict(Type="volume", Name="owned",
             Destination="/var/lib/postgresql/data")])
     volume = dict(Driver="local", Options={"type": "nfs"},
@@ -514,3 +515,41 @@ def test_failure_prefix_writer_is_exclusive_and_is_not_retried(monkeypatch, tmp_
     assert not m.record_executor_failure(["--output", str(tmp_path/"result.json"),
         "--run-id", options().run_id], ConnectionError("synthetic"))
     assert len(calls) == 1
+
+
+@pytest.mark.parametrize("case,reason", [
+    ("root", "F02_ROOT_TIMEOUT"), ("database", "F02_DATABASE_GROWTH"),
+    ("disk", "F02_ARM_DISK_GROWTH"), ("app_rss", "F02_APP_MEMORY"),
+    ("pg_peak", "F02_PG_MEMORY"), ("unknown", "F02_TERMINAL_METRICS_UNKNOWN"),
+    ("deadline", "F02_DEADLINE"),
+])
+def test_exit_sampling_gap_cannot_admit_an_over_budget_result(case, reason):
+    host = sample()
+    app = dict(peak=m.GIB, rss_peak=m.GIB, cpu_usec=100, oom=False)
+    pg = dict(peak=m.GIB, cpu_usec=100, oom=False)
+    db_bytes, root_seconds, now = 100, 899, 1000
+    guard().check_terminal(host, app, pg, db_bytes, root_seconds, now=now)
+    if case == "root":
+        root_seconds = 900
+    elif case == "database":
+        db_bytes = m.GIB//2
+    elif case == "disk":
+        host["allocated"] += m.GIB
+    elif case == "app_rss":
+        app["rss_peak"] = 2.75*m.GIB
+    elif case == "pg_peak":
+        pg["peak"] = 2.7*m.GIB
+    elif case == "unknown":
+        app["oom"] = None
+    elif case == "deadline":
+        now = 1800
+    with pytest.raises(ValueError, match=reason):
+        guard().check_terminal(host, app, pg, db_bytes, root_seconds, now=now)
+
+
+def test_cgroup_snapshot_retains_peak_cpu_and_oom_and_rejects_unknown():
+    assert m.parse_cgroup(["123", "usage_usec 456", "oom_kill 1"]) == {
+        "peak": 123, "cpu_usec": 456, "oom": True}
+    for rows in ([], ["unknown"], ["123", "user_usec 456"]):
+        with pytest.raises(ValueError):
+            m.parse_cgroup(rows)

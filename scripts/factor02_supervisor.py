@@ -18,7 +18,15 @@ from decimal import Decimal
 from pathlib import Path
 from uuid import UUID
 
-from scripts.factor02_measurement import BASE, GIB, ResourceGuard, measure_host, require, write_new
+from scripts.factor02_measurement import (
+    BASE,
+    GIB,
+    ResourceGuard,
+    measure_host,
+    parse_cgroup,
+    require,
+    write_new,
+)
 
 DOCKER_DEADLINE = ContextVar("factor02_docker_deadline", default=None)
 
@@ -95,6 +103,7 @@ def container(identity, *, wave_id, role, image):
             and host["MemorySwap"] == host["Memory"]
             and host["RestartPolicy"]["Name"] == "no"
             and not host.get("Privileged") and host.get("PidMode", "") == ""
+            and host.get("CgroupnsMode") == "private"
             and not host.get("CapAdd") and not host.get("Devices")
             and not host.get("PortBindings")
             and not any(value["NetworkSettings"].get("Ports", {}).values()),
@@ -224,11 +233,7 @@ class LiveObservation:
         for identity in (self.config["app_id"], self.config["pg_id"]):
             rows = docker("exec", identity, "cat", "/sys/fs/cgroup/memory.peak",
                           "/sys/fs/cgroup/cpu.stat", "/sys/fs/cgroup/memory.events").splitlines()
-            require(rows and rows[0].isdigit(), "F02_CGROUP_PEAK_UNAVAILABLE")
-            metrics = dict(row.split() for row in rows[1:])
-            require("usage_usec" in metrics and "oom_kill" in metrics, "F02_CGROUP_METRICS")
-            cgroups.append(dict(peak=int(rows[0]), cpu_usec=int(metrics["usage_usec"]),
-                                oom=int(metrics["oom_kill"]) > 0))
+            cgroups.append(parse_cgroup(rows))
         rss_rows = docker("top", self.config["app_id"], "-eo", "rss").splitlines()[1:]
         require(bool(rss_rows) and all(v.strip().isdigit() for v in rss_rows), "F02_APP_RSS")
         free = []
@@ -314,11 +319,15 @@ class LiveObservation:
         return (not app["State"]["Running"] and app["State"]["Pid"] == 0
                 and bool(app["State"].get("FinishedAt")))
 
-    def cleanup(self, deadline):
+    def cleanup(self, deadline, guard):
         """New PG connection plus repeated exact-container exit/security observations."""
         require(time.monotonic()+40 < deadline, "F02_EXIT_BUDGET")
         intent = json.loads(self.output.with_suffix(".db-created.json").read_text())
         result = json.loads(self.output.read_text())
+        terminal = json.loads(self.output.with_suffix(".executor-final.json").read_text())
+        require(terminal["run_id"] == self.config["run_id"]
+                and terminal["harness_sha"] == self.config["harness_sha"],
+                "F02_TERMINAL_IDENTITY")
         first, _ = self.inspected()
         require(self.finished() and first["State"]["ExitCode"] == 0, "F02_EXECUTOR_UNCONFIRMED")
         time.sleep(1)
@@ -329,6 +338,7 @@ class LiveObservation:
                 and intent["pg_id"] == self.config["pg_id"], "F02_DATABASE_OWNERSHIP")
         require(self.root_id is not None, "F02_ROOT_IDENTITY")
         facts = json.loads(self.query("SELECT json_build_object('name',current_database(),"
+            "'db_bytes',pg_database_size(current_database()),"
             "'oid',d.oid,'owner',r.rolname,'marker',current_setting('v14.test_instance',true),"
             "'system_identifier',(SELECT system_identifier::text FROM pg_control_system()),"
             "'sessions',(SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() "
@@ -338,6 +348,23 @@ class LiveObservation:
             "'publication',(SELECT state FROM public.data_publication WHERE "
             f"job_id='{self.root_id}'::uuid)) FROM pg_database d JOIN pg_roles r "
             "ON d.datdba=r.oid WHERE d.datname=current_database()", intent["database"]))
+        terminal_sample_started = time.monotonic()
+        host = host_preflight(self.config["vhdx"], self.evidence, self.fallback, launch=False)
+        pg_metrics = parse_cgroup(docker("exec", self.config["pg_id"], "cat",
+            "/sys/fs/cgroup/memory.peak", "/sys/fs/cgroup/cpu.stat",
+            "/sys/fs/cgroup/memory.events").splitlines())
+        pg_free = docker("exec", self.config["pg_id"], "df", "-B1", "--output=avail",
+                         "/var/lib/postgresql/data").splitlines()
+        require(len(pg_free) == 2 and pg_free[1].strip().isdigit()
+                and int(pg_free[1]) >= 8*GIB, "F02_FILESYSTEM_SPACE")
+        db_bytes = facts.pop("db_bytes")
+        files = list(self.evidence.rglob("*"))
+        require(all(not p.is_symlink() for p in files)
+                and sum(p.stat().st_size for p in files if p.is_file()) < 256*1024**2,
+                "F02_EVIDENCE_BUDGET")
+        require(time.monotonic()-terminal_sample_started <= 10, "F02_SAMPLE_STALE")
+        guard.check_terminal(host, terminal, pg_metrics, db_bytes,
+                             result["root_measurement"]["wall_seconds"], now=time.monotonic())
         proof = dict(app_id=self.config["app_id"], run_id=self.config["run_id"],
                      container_exited=True, exit_code=0, private_pid_namespace=True,
                      no_escape_mounts=True, runtime_scope_closed=True, supervisor_healthy=True)
@@ -345,7 +372,9 @@ class LiveObservation:
         # jointly with final commit and a fresh physical/database/session proof.
         receipt = dict(result["factor02"], app_id=self.config["app_id"])
         write_new(self.output.with_suffix(".exit-proof.json"),
-                  dict(execution=proof, database=facts))
+                  dict(execution=proof, database=facts, db_bytes=db_bytes,
+                       terminal_app=terminal, terminal_pg=pg_metrics, terminal_host=host,
+                       pg_filesystem_free=int(pg_free[1])))
 
         def drop(name, oid, owner):
             require(owner == "factor02_owner" and type(oid) is int, "F02_DATABASE_OWNER")
@@ -452,12 +481,16 @@ def monitor_arm(config, evidence, fallback, output):
     lease.update(state="REVOKED", observed_epoch=time.time())
     renew_lease(Path(evidence)/"lease.json", lease)
     if result["status"] == "EXIT_REQUIRES_VERIFICATION":
+        cleanup_started = time.monotonic()
         try:
             result["cleanup"] = observer.cleanup(min(started+duration,
-                wave["started_monotonic"]+8*3600))
+                wave["started_monotonic"]+8*3600), guard)
             result["status"] = "COMPLETE"
         except Exception as exc:
             result.update(status="UNCONFIRMED", cleanup="RETAINED", error_class=type(exc).__name__)
+        result["cleanup_seconds"] = time.monotonic()-cleanup_started
+    result.update(elapsed_seconds=time.monotonic()-started,
+                  observer_sql_calls=observer.observer_sql_calls)
     result = persist_result(output, fallback, result)
     if result["status"] != "COMPLETE":
         persist_result(Path(evidence)/"wave.blocked.json", fallback, result)

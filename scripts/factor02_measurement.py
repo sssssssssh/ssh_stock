@@ -69,6 +69,24 @@ def record_executor_failure(argv, error):
         return False  # No retries; caller still emits the original safe class.
 
 
+def parse_cgroup(rows):
+    require(rows and rows[0].isdigit(), "F02_CGROUP_PEAK_UNAVAILABLE")
+    metrics = dict(row.split() for row in rows[1:])
+    require("usage_usec" in metrics and "oom_kill" in metrics, "F02_CGROUP_METRICS")
+    return dict(peak=int(rows[0]), cpu_usec=int(metrics["usage_usec"]),
+                oom=int(metrics["oom_kill"]) > 0)
+
+
+def executor_terminal_metrics():
+    import resource
+
+    rows = []
+    for name in ("memory.peak", "cpu.stat", "memory.events"):
+        rows.extend((Path("/sys/fs/cgroup")/name).read_text().splitlines())
+    return dict(parse_cgroup(rows),
+                rss_peak=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss*1024)
+
+
 def configure(args, environ):
     require(not any((args.optimized, args.biz03_once, args.profile,
                      args.candidate_diagnostics, args.phase_file)), "F02_CONFLICTING_MODE")
@@ -498,6 +516,7 @@ def owned_database(patch, args, state):
     """No DROP in this process, on success or failure. Supervisor owns cleanup."""
     from scripts.v14_test_database import verified_test_url
 
+    prepare_started = monotonic()
     lease = verify_lease(args.supervisor_lease, args.run_id)
     require(lease["harness_sha"] == state["harness_sha"], "F02_HARNESS_MISMATCH")
     url = verified_test_url()  # Must precede CREATE, Settings and Alembic imports.
@@ -527,7 +546,9 @@ def owned_database(patch, args, state):
             state.update(oid=identity["oid"], owner=identity["owner"])
             state["postgres_version"] = db.scalar(text("SHOW server_version"))
         write_new(args.output.with_suffix(".db-created.json"), state)
+        state["database_create_and_verify_seconds"] = monotonic()-prepare_started
         engine = create_engine(url.set(database=name), hide_parameters=True)
+        migration_started = monotonic()
         with engine.begin() as db:
             config = Config("alembic.ini")
             config.attributes["connection"] = db
@@ -538,6 +559,8 @@ def owned_database(patch, args, state):
             require(ScriptDirectory.from_config(config).get_heads() == [current]
                     == ["0058_data_publication"], "F02_MIGRATION_IDENTITY")
             state["alembic_current"] = state["alembic_heads"] = current
+        state["migration_seconds"] = monotonic()-migration_started
+        state["admin_and_migration_sql"] = "NOT_MEASURED"
         factory = sessionmaker(bind=engine, expire_on_commit=False)
         patch.setattr("app.core.agent_db.SessionLocal", factory)
         yield factory, engine
@@ -614,6 +637,9 @@ class ResourceGuard:
                         "identity", "app_oom", "pg_oom", "runner_alive", "supervisor_alive"}),
                 "F02_RESOURCE_INVALID")
         require(0 <= now-sample["sampled"] <= 10, "F02_SAMPLE_STALE")
+        require(min(sample[k] for k in ("app_memory_peak", "pg_memory_peak", "app_rss",
+                                        "app_bytes", "pg_bytes")) > 0,
+                "F02_RESOURCE_NOT_MEASURED")
         require(sample["identity"] == self.initial["identity"], "F02_VHDX_IDENTITY")
         require(sample["supervisor_alive"] is True, "F02_SUPERVISOR_LOST")
         require(sample["runner_alive"] is True, "F02_RUNNER_LOST")
@@ -646,6 +672,37 @@ class ResourceGuard:
             heartbeat = sample.get("heartbeat_epoch")
             require(type(heartbeat) in (float, int) and 0 <= time()-heartbeat < 90,
                     "F02_HEARTBEAT_STALE")
+
+    def check_terminal(self, host, app, pg, db_bytes, root_seconds, *, now):
+        """Fresh exit proof closes the final sampling gap; no fake running sample."""
+        numeric = [db_bytes, root_seconds, app["rss_peak"], app["peak"], app["cpu_usec"],
+                   pg["peak"], pg["cpu_usec"], *[host[k] for k in (
+                       "host_free", "host_ram_free", "evidence_free", "fallback_free",
+                       "logical", "allocated")]]
+        require(all(type(v) in (int, float) and math.isfinite(v) and v >= 0 for v in numeric),
+                "F02_TERMINAL_METRICS_UNKNOWN")
+        require(all(type(v.get("oom")) is bool for v in (app, pg))
+                and min(app["rss_peak"], app["peak"], pg["peak"], db_bytes) > 0,
+                "F02_TERMINAL_METRICS_UNKNOWN")
+        require(root_seconds < self.root_limit, "F02_ROOT_TIMEOUT")
+        require(now < min(self.wave_started+8*3600, self.arm_started+self.arm_limit),
+                "F02_DEADLINE")
+        require(host["identity"] == self.initial["identity"], "F02_VHDX_IDENTITY")
+        for key in ("logical", "allocated"):
+            require(0 <= host[key]-self.initial[key] < self.growth_limit,
+                    "F02_ARM_DISK_GROWTH")
+            require(0 <= host[key]-self.wave_growth_start[key] < 8*GIB,
+                    "F02_WAVE_DISK_GROWTH")
+        require(host["host_free"] >= self.free_stop, "F02_HOST_DISK")
+        require(host["host_ram_free"] >= 2*GIB, "F02_HOST_RAM")
+        require(host["docker_ram"] >= 9*GIB and host["docker_cpus"] >= 4,
+                "F02_DOCKER_RESOURCES")
+        require(host["evidence_free"] >= 8*GIB and host["fallback_free"] >= GIB,
+                "F02_FILESYSTEM_SPACE")
+        require(db_bytes < self.db_limit, "F02_DATABASE_GROWTH")
+        require(not app["oom"] and not pg["oom"], "F02_OOM")
+        require(app["rss_peak"] < 2.75*GIB, "F02_APP_MEMORY")
+        require(pg["peak"] < .9*3*GIB, "F02_PG_MEMORY")
 
 
 def measure_host(vhdx):

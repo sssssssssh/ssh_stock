@@ -474,6 +474,10 @@ def main():
                 if measure:
                     measure.freeze_root()
                     report["root_measurement"] = measure.serializable_root()
+                    if report["root_measurement"]["wall_seconds"] >= {
+                            10: 900, 50: 1800, 150: 3600}[args.stocks]:
+                        raise ValueError("F02_ROOT_TIMEOUT")
+                    terminal_verification_started = monotonic()
                 execution_seconds = monotonic() - execution_started if channel else None
                 # execute includes the Worker finally/temporary-view cleanup. Freeze
                 # before independent terminal reads, hashes and test-database destruction.
@@ -519,6 +523,10 @@ def main():
                 report["independent_rr_readers_no_candidate_leak"] = (
                     bool(rr_checks) and all(rr_checks))
                 report["tables"] = {}
+                if measure:
+                    measure.interval("verification", "terminal_state",
+                                     terminal_verification_started, monotonic())
+                    output_verification_started = monotonic()
                 for model in MODELS:
                     name = model.__tablename__
                     # Normalize only this root UUID; preserve NULL/other sources,
@@ -547,6 +555,8 @@ def main():
                                    for table in ("stock_factor_daily", "stock_state_daily",
                                                  "stock_opportunity_daily", "market_daily"))):
                         raise ValueError("F02_OUTPUT_IDENTITY")
+                    measure.interval("verification", "output_digest_and_identity",
+                                     output_verification_started, monotonic())
             if plan_input and not channel:
                 if measure:
                     raise ValueError("F02_PLAN_FORBIDDEN")
@@ -600,7 +610,16 @@ def main():
                 monkeypatch.undo()
                 report["factor02_sql_all_phases"] = [dict(domain=k[0], stage=k[1], kind=k[2],
                     **dict(v)) for k, v in measure.all_sql.items()]
+                report["outside_root_intervals"] = [v for v in measure.calls
+                    if measure.root_started is None or v["end"] <= measure.root_started
+                    or measure.root_ended is not None and v["start"] >= measure.root_ended]
+                report["container_preparation_seconds"] = "NOT_MEASURED_BY_EXECUTOR"
                 write_new(args.output, report)
+                from scripts.factor02_measurement import executor_terminal_metrics
+
+                write_new(args.output.with_suffix(".executor-final.json"), dict(
+                    executor_terminal_metrics(), run_id=args.run_id,
+                    harness_sha=factor02_state["harness_sha"]))
         elif channel:
             from scripts.biz_perf_03_b_once import write_json
 

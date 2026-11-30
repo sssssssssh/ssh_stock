@@ -7,7 +7,7 @@
 唯一任务：**BIZ-PERF-FACTOR-02**。状态 **RESOURCE_DEFERRED / CP-D**。FACTOR-01已由ChatGPT独立审阅通过（REVIEW_PASS）；本轮按负责人任务书整改测量器，仅授权独立Docker PG17的9臂baseline，不运行其他优化臂、非空题材、后验评价或生产负载。
 
 业务基准固定`4f78d02035c55c33bba5f46cbf16a154c1b2ff87`；开始时HEAD/origin/master/实际GitHub master一致且CLEAN。该SHA四条CI成功，Main 46273960230为8400 passed/1原有skip/90.04%。这些结果不归属于本轮新测量器。
-CP-A已完成：无可见并发开发/本轮测量进程。CP-B：显式FACTOR-02测量、独立失败保留及有限资源监督已实现，M5接口准备但拒绝运行非baseline。CP-C：最终202项本机定向通过，旧biz03另9项依赖Linux接口，本机完整业务依赖不可用。首轮两项lint已补正；7422d29三条独立流/Ruff通过，但完整收集因新增模块同名冲突失败，仅改名并保留全部原用例；最终补充实际配置VHDX/整波身份绑定、本地PG卷守卫及初始连接失败前缀。最终同SHA完整Linux/PG17 CI以Git/交付回执核验，不能继承旧版或部分成功。
+CP-A已完成：无可见并发开发/本轮测量进程。CP-B：显式FACTOR-02测量、独立失败保留及有限资源监督已实现，M5接口准备但拒绝运行非baseline。CP-C：最终211项本机定向通过，旧biz03另9项依赖Linux接口，本机完整业务依赖不可用。首轮两项lint已补正；7422d29三条独立流/Ruff通过，但完整收集因新增模块同名冲突失败，仅改名并保留全部原用例；最终补充VHDX/整波身份绑定、私有cgroup、本地PG卷及初始失败前缀，退出后再交叉核对根时限/DB大小/资源峰值才允许清理。最终同SHA完整Linux/PG17 CI以Git/交付回执核验，不能继承旧版或部分成功。
 
 CP-D实际预检：Docker desktop-linux引擎管道不可用（F02_DOCKER_UNAVAILABLE），RESOURCE_DEFERRED；未创建容器/数据库，实际0/9、8小时波次尚未开始。CP-E/F/G均0/3，CP-H尚无实测基线、中位数或TOP5。监督离线回归通过不等于真实接线准入通过。详情及恢复条件见[性能基线摘要](docs/acceptance/BIZ_PERF_FACTOR_02_BASELINE.md)。恢复先核对原进程、精确资源/回执/总预算；本轮没有wave.json，不能把未知运行当作可重跑。未满足强制资源门禁不得启动负载或自动恢复旧容器。
 
