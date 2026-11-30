@@ -1,7 +1,8 @@
 """Explicit, synthetic PG17 business measurement; never reads .env.
 
 Run in a fresh process. TEST_DATABASE_URL, marker and physical ID are mandatory.
-The existing isolation helper owns and removes only its UUID database.
+Legacy modes use the existing isolation helper. FACTOR-02 retains databases for
+an independently verified supervisor; it never drops one inside the executor.
 """
 
 import argparse
@@ -15,6 +16,7 @@ import re
 import subprocess
 import sys
 from collections import Counter
+from contextlib import nullcontext
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from time import monotonic, process_time
@@ -31,7 +33,26 @@ def main():
     parser.add_argument("--implementation-sha")
     parser.add_argument("--biz03-once", action="store_true")
     parser.add_argument("--phase-file", type=Path)
+    parser.add_argument("--factor-02", action="store_true")
+    parser.add_argument("--arm", choices=("baseline", "input-reuse", "raw-preflight", "cpu"))
+    parser.add_argument("--run-id")
+    parser.add_argument("--supervisor-lease", type=Path)
     args = parser.parse_args()
+    if sum(value == "--arm" or value.startswith("--arm=") for value in sys.argv[1:]) > 1:
+        parser.error("only one --arm is allowed")
+    measure = None
+    factor02_state = {}
+    if args.factor_02:
+        from scripts.factor02_measurement import Evidence, configure, wait_for_supervisor, write_new
+
+        args.arm = args.arm or "baseline"
+        factor02_state["flags"] = configure(args, os.environ)
+        if Path(".env").exists():
+            raise ValueError("F02_ENV_FILE_FORBIDDEN")
+        wait_for_supervisor(args.supervisor_lease, args.run_id)
+        measure = Evidence()
+    elif any((args.arm, args.run_id, args.supervisor_lease)):
+        parser.error("FACTOR-02 arguments require --factor-02")
     channel = None
     sql_snapshot = None
     if args.biz03_once:
@@ -52,9 +73,10 @@ def main():
     os.environ["DATABASE_URL"] = url.render_as_string(hide_password=False)
     os.environ["TUSHARE_TOKEN"] = "synthetic-business-performance"
     os.environ["LLM_ENABLED"] = "false"
-    os.environ["FACTOR_INPUT_REUSE_ENABLED"] = str(args.optimized).lower()
-    os.environ["RAW_PREFLIGHT_BATCH_ENABLED"] = str(args.optimized).lower()
-    os.environ["FACTOR_CPU_OPTIMIZATION_ENABLED"] = str(args.optimized).lower()
+    if not measure:
+        os.environ["FACTOR_INPUT_REUSE_ENABLED"] = str(args.optimized).lower()
+        os.environ["RAW_PREFLIGHT_BATCH_ENABLED"] = str(args.optimized).lower()
+        os.environ["FACTOR_CPU_OPTIMIZATION_ENABLED"] = str(args.optimized).lower()
     from app.core.config import Settings
 
     Settings.model_config = {**Settings.model_config, "env_file": None}
@@ -120,13 +142,44 @@ def main():
         "inclusive stages overlap; do not sum as exclusive overall",
     ]
     args.output.parent.mkdir(parents=True, exist_ok=True)
+    if measure:
+        import importlib.metadata
+
+        require_clean = subprocess.check_output(
+            ["git", "status", "--porcelain", "--untracked-files=all"], text=True)
+        if require_clean.strip() or args.output.exists():
+            raise ValueError("F02_CLEAN_COMMITTED_HARNESS_AND_NEW_OUTPUT_REQUIRED")
+        factor02_state.update(harness_sha=head, run_id=args.run_id, status="INCOMPLETE",
+                              business_sha=args.implementation_sha)
+        factor02_state["sources"] = {p: hashlib.sha256(Path(p).read_bytes()).hexdigest()
+            for p in ("scripts/business_recalc_measure.py", "scripts/factor02_measurement.py",
+                      "scripts/factor02_supervisor.py", "scripts/business_sql_snapshot.py",
+                      "scripts/v14_test_database.py")}
+        write_new(args.output.with_suffix(".start.json"), factor02_state)
+        report.update(schema="factor02.measurement.v1", run_id=args.run_id,
+                      theme_coverage="CORE_WITH_THEME_UNAVAILABLE",
+                      harness_sha=head, factor02=factor02_state)
+        report["dependencies"] = {name: importlib.metadata.version(name)
+            for name in ("pandas", "numpy", "psycopg", "SQLAlchemy", "alembic")}
+        report["python_version"] = platform.python_version()
     monkeypatch = pytest.MonkeyPatch()
     candidate_observer = None
     try:
-        with isolated_v14_database(monkeypatch) as (factory, engine):
+        if measure:
+            from scripts.factor02_measurement import owned_database
+
+        with (owned_database(monkeypatch, args, factor02_state) if measure
+              else isolated_v14_database(monkeypatch)) as (factory, engine):
             # Heartbeat and checkpoint must use the SAME newly-owned test DB.
             monkeypatch.setattr("app.services.job_worker.SessionLocal", factory)
             settings = get_settings()
+            if measure:
+                from scripts.factor02_measurement import FLAGS
+
+                if {key: getattr(settings, key) for key in FLAGS} != factor02_state["flags"]:
+                    raise ValueError("F02_EFFECTIVE_FLAGS_MISMATCH")
+                measure.install(monkeypatch, engine)
+                measure.watch_supervisor(factory, args)
             if channel:
                 require(all(getattr(settings, key.lower()) is False for key in (
                     "FACTOR_INPUT_REUSE_ENABLED", "RAW_PREFLIGHT_BATCH_ENABLED",
@@ -156,7 +209,8 @@ def main():
                 if rows:
                     db.execute(insert(model), rows)
 
-            with factory() as db:
+            with factory() as db, (measure.phase("initialization", "seed")
+                                  if measure else nullcontext()):
                 seed_rows(db, m.TradeCalendar, [dict(cal_date=d, is_open=d.weekday() < 5)
                                                for d in days])
                 seed_rows(db, m.StockBasic, [dict(ts_code=c, name="synthetic",
@@ -192,7 +246,8 @@ def main():
             report["raw_daily_rows"] = len(opens) * len(codes)
             report["dataset_protocol"] = "constant-price-frozen-audit-v2"
             report["raw_snapshot"] = {}
-            with factory() as db:
+            with factory() as db, (measure.phase("verification", "input_snapshot")
+                                  if measure else nullcontext()):
                 db.execute(text("SET LOCAL statement_timeout='300000'"))
                 for model in (m.StockBasic, m.TradeCalendar, m.StockDaily, m.StockAdjFactor,
                               m.StockDailyBasic, m.StockLimitDaily, m.IndexDaily,
@@ -225,6 +280,13 @@ def main():
             report["dataset_sha256"] = hashlib.sha256(json.dumps(
                 report["raw_snapshot"], sort_keys=True,
             ).encode()).hexdigest()
+            if measure:
+                from scripts.factor02_measurement import SCALES, verify_lease
+
+                expected = SCALES[args.stocks, args.months]
+                if (report["raw_daily_rows"], len(report["windows"]["factor_chunks"])) != expected:
+                    raise ValueError("F02_FIXTURE_IDENTITY")
+                verify_lease(args.supervisor_lease, args.run_id)
             from scripts.business_sql_snapshot import RootCounts, build
 
             counts = RootCounts() if channel else Counter()
@@ -235,7 +297,7 @@ def main():
             sql_digests, sql_failures = Counter(), []
             fetches = []
             recent_stage = {"name": "job.orchestration"}
-            for cursor_class in (psycopg.Cursor, psycopg.ServerCursor):
+            for cursor_class in (() if measure else (psycopg.Cursor, psycopg.ServerCursor)):
                 for method_name in ("fetchone", "fetchmany", "fetchall"):
                     method = getattr(cursor_class, method_name)
 
@@ -304,10 +366,11 @@ def main():
                         rr_checks.append(reader.scalar(text(
                             "SELECT count(*) FROM public.stock_factor_daily")) == 0)
 
-            monkeypatch.setattr(ProgressStep, "report", observe_step)
+            if not measure:
+                monkeypatch.setattr(ProgressStep, "report", observe_step)
             from app.services.data_publication import PublicationWorkspace
 
-            for method_name in ("_lookup_batch", "_store_batch"):
+            for method_name in (() if measure else ("_lookup_batch", "_store_batch")):
                 original = getattr(PublicationWorkspace, method_name)
 
                 def instrument(method, label):
@@ -365,9 +428,10 @@ def main():
                     sqlstate=getattr(context.original_exception, "sqlstate", None),
                     stage=getattr(context.execution_context, "biz_stage", None)))
 
-            event.listen(engine, "before_cursor_execute", before)
-            event.listen(engine, "after_cursor_execute", after)
-            event.listen(engine, "handle_error", failed)
+            if not measure:
+                event.listen(engine, "before_cursor_execute", before)
+                event.listen(engine, "after_cursor_execute", after)
+                event.listen(engine, "handle_error", failed)
             if args.candidate_diagnostics:
                 from scripts.business_candidate_observer import CandidateObserver
 
@@ -378,18 +442,37 @@ def main():
                 profile.enable()
             if channel:
                 channel.begin_root()
+            if measure:
+                write_new(args.output.with_suffix(".root-start.json"),
+                          dict(run_id=args.run_id, started_epoch=datetime.now(UTC).timestamp()))
+                measure.begin_root()
             with factory() as db:
-                job = create_recalculation_job(db, start=start, end=end,
-                    evaluate_signals=False, mode="manual")
+                with (measure.phase("task_control", "enqueue") if measure else nullcontext()):
+                    job = create_recalculation_job(db, start=start, end=end,
+                        evaluate_signals=False, mode="manual")
+                if measure:
+                    report["root_job_id"] = str(job.id)
+                    measure.root_id = str(job.id)
+                    write_new(args.output.with_suffix(".root.json"),
+                              dict(run_id=args.run_id, job_id=str(job.id),
+                                   created_epoch=datetime.now(UTC).timestamp()))
                 if channel:
                     report["root_job_id"] = str(job.id)
-                identity = claim_next_job(db, "biz-perf-isolated")
+                with (measure.phase("task_control", "claim") if measure else nullcontext()):
+                    identity = claim_next_job(db, "biz-perf-isolated")
                 db.refresh(job)
+                if measure and identity != job.id:
+                    raise ValueError("F02_CLAIM_IDENTITY")
                 if channel:
                     require(identity == job.id, "CLAIM_IDENTITY")
                 execution_started = monotonic() if channel else None
-                execute_claimed_job(db, identity, expected_worker=job.worker_id,
-                                    expected_token=job.execution_token)
+                with (measure.phase("business", "worker.execute")
+                      if measure else nullcontext()):
+                    execute_claimed_job(db, identity, expected_worker=job.worker_id,
+                                        expected_token=job.execution_token)
+                if measure:
+                    measure.freeze_root()
+                    report["root_measurement"] = measure.serializable_root()
                 execution_seconds = monotonic() - execution_started if channel else None
                 # execute includes the Worker finally/temporary-view cleanup. Freeze
                 # before independent terminal reads, hashes and test-database destruction.
@@ -416,6 +499,16 @@ def main():
                 report["runs"][-1].update(sql_by_stage=dict(sql_by_stage),
                     sql_driver_seconds_by_stage=dict(seconds_by_stage),
                     sql_digests=dict(sql_digests), sql_failures=sql_failures.copy())
+                if measure:
+                    # Never retain the legacy normal-mode post-verification timer/counts.
+                    report["runs"][-1] = dict(
+                        overall=report["root_measurement"]["wall_seconds"],
+                        cpu=report["root_measurement"]["process_cpu_seconds"],
+                        job_status=result.status,
+                        publication_state=ledger.state if ledger else None,
+                        sql_counts=report["root_measurement"]["sql_attempts"])
+                    if result.status != "SUCCESS" or ledger is None or ledger.state != "PUBLISHED":
+                        raise ValueError("F02_TERMINAL_NOT_SUCCESS")
                 if channel:
                     report["runs"][-1]["execute_claimed_job_seconds"] = execution_seconds
                     report["runs"][-1].pop("error", None)
@@ -444,7 +537,18 @@ def main():
                 report["candidate_source_mismatches"] = db.scalar(text("""SELECT count(*)
                     FROM public.data_publication_row WHERE publication_id=:root
                     AND source_id IS DISTINCT FROM :root"""), {"root": job.id})
+                if measure:
+                    report["independent_rr_readers_no_candidate_leak"] = (
+                        report["root_measurement"]["rr_no_candidate_leak"])
+                    if (report["candidate_source_mismatches"] != 0
+                            or not report["independent_rr_readers_no_candidate_leak"]
+                            or any((report["root_row_counts"] or {}).get(table, 0) <= 0
+                                   for table in ("stock_factor_daily", "stock_state_daily",
+                                                 "stock_opportunity_daily", "market_daily"))):
+                        raise ValueError("F02_OUTPUT_IDENTITY")
             if plan_input and not channel:
+                if measure:
+                    raise ValueError("F02_PLAN_FORBIDDEN")
                 # Untimed: only the original SELECT from our disposable synthetic DB.
                 with engine.connect() as connection:
                     raw_plan = connection.exec_driver_sql(
@@ -463,15 +567,37 @@ def main():
                     return value
 
                 report["untimed_candidate_lookup_plan"] = sanitized_plan(raw_plan)
+            if measure:
+                factor02_state.update(status="COMPLETE", commit="CONFIRMED")
     except Exception as exc:
         report["failure_class"] = type(exc).__name__
+        if measure:
+            factor02_state.update(status="FAILED", error_class=type(exc).__name__,
+                                  error_code="F02_MEASUREMENT_FAILED", commit="UNCONFIRMED")
         if channel:
             from scripts.biz_perf_03_b_once import clean_error
 
             channel.fail(clean_error(exc))
         raise
     finally:
-        if channel:
+        if measure:
+            active_error = sys.exc_info()[0]
+            if active_error is not None:
+                factor02_state.update(status="FAILED", error_class=active_error.__name__,
+                                      error_code="F02_MEASUREMENT_FAILED", commit="UNCONFIRMED")
+            try:
+                measure.close()
+            except Exception as cleanup_error:
+                factor02_state.update(status="FAILED", commit="UNCONFIRMED",
+                                      cleanup_error=type(cleanup_error).__name__)
+                if active_error is None:
+                    raise RuntimeError("F02_OBSERVER_EXIT_UNCONFIRMED") from None
+            finally:
+                monkeypatch.undo()
+                report["factor02_sql_all_phases"] = [dict(domain=k[0], stage=k[1], kind=k[2],
+                    **dict(v)) for k, v in measure.all_sql.items()]
+                write_new(args.output, report)
+        elif channel:
             from scripts.biz_perf_03_b_once import write_json
 
             try:
@@ -500,12 +626,13 @@ def main():
 
 
 if __name__ == "__main__":
-    if "--biz03-once" in sys.argv:
+    if "--biz03-once" in sys.argv or "--factor-02" in sys.argv:
         try:
             main()
         except BaseException:
             # Do not expose arbitrary SQLAlchemy/driver traceback in public logs.
-            print("BIZ03_MEASUREMENT_INCOMPLETE")
+            print("F02_MEASUREMENT_INCOMPLETE" if "--factor-02" in sys.argv
+                  else "BIZ03_MEASUREMENT_INCOMPLETE")
             raise SystemExit(1) from None
     else:
         main()

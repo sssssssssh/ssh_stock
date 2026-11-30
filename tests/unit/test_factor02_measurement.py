@@ -1,0 +1,386 @@
+"""FACTOR-02 safety/measurement failures without a DB, Docker or business imports."""
+
+import ast
+import json
+from pathlib import Path
+from threading import Thread
+from types import SimpleNamespace
+
+import pytest
+
+from scripts import factor02_measurement as m
+from scripts import factor02_supervisor as s
+
+
+def options(**changes):
+    return SimpleNamespace(**(dict(optimized=False, biz03_once=False, profile=False,
+        candidate_diagnostics=False, phase_file=None, implementation_sha=m.BASE,
+        stocks=10, months=1, arm="baseline", run_id="00000000-0000-0000-0000-000000000001",
+        supervisor_lease=Path("lease.json")) | changes))
+
+
+def test_baseline_forces_every_optional_flag_off_and_legacy_file_is_untouched():
+    env = {key.upper(): "true" for key in m.FLAGS}
+    assert not any(m.configure(options(), env).values())
+    assert set(env.values()) == {"false"}
+    source = Path("scripts/business_recalc_measure.py").read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    assert any(isinstance(n, ast.If) and ast.unparse(n.test) == "plan_input and (not channel)"
+               for n in ast.walk(tree))  # Exact old branch stays available to old tests.
+    assert "if measure:" in source and "F02_PLAN_FORBIDDEN" in source
+
+
+@pytest.mark.parametrize("field", ["optimized", "biz03_once", "profile", "candidate_diagnostics",
+                                   "phase_file"])
+def test_modes_are_mutually_exclusive(field):
+    with pytest.raises(ValueError, match="F02_CONFLICTING_MODE"):
+        m.configure(options(**{field: True}), {})
+
+
+@pytest.mark.parametrize("arm,expected", [("baseline", ()), ("input-reuse", (m.FLAGS[0],)),
+    ("raw-preflight", (m.FLAGS[1],)), ("cpu", (m.FLAGS[2],))])
+def test_each_single_arm_has_exactly_its_own_flag_and_cannot_run_unauthorized(arm, expected):
+    assert m.ARMS[arm] == expected
+    if arm != "baseline":
+        with pytest.raises(ValueError, match="F02_COMPARISON_NOT_AUTHORIZED"):
+            m.configure(options(arm=arm), {})
+
+
+@pytest.mark.parametrize("sql,compiled,stage,expected", [
+    ("WITH q AS (SELECT 1) INSERT INTO t SELECT * FROM q", None, "query", "OTHER"),
+    ("WITH q AS (DELETE FROM t RETURNING *) SELECT * FROM q", None, "query", "OTHER"),
+    ("WITH q AS (...) INSERT INTO t ...", SimpleNamespace(is_insert=True), "query", "INSERT"),
+    ("WITH input_keys AS (SELECT ...) SELECT ...", None, "candidate.lookup", "SELECT"),
+    ("SELECT 1", None, "x", "SELECT"), ("LOCK TABLE t IN SHARE MODE", None, "x", "LOCK"),
+    ("SET LOCAL lock_timeout='1s'", None, "x", "CONTROL"),
+    ("", None, "x", "OTHER"),
+])
+def test_sql_classification_never_guesses_with(sql, compiled, stage, expected):
+    context = SimpleNamespace(compiled=SimpleNamespace(statement=compiled))
+    assert m.sql_kind(sql, context, stage) == expected
+
+
+def attempt(evidence, *, fail=False):
+    context = SimpleNamespace(compiled=None)
+    evidence.before(None, None, "SELECT 1", None, context, False)
+    evidence.end(context, failed=fail)
+
+
+def test_real_root_boundary_keeps_worker_finally_and_excludes_verification():
+    ticks = iter(range(100))
+    evidence = m.Evidence(clock=lambda: next(ticks))
+    attempt(evidence)  # Seed is outside root.
+    evidence.begin_root()
+    with evidence.phase("business", "worker.execute"):
+        attempt(evidence)
+        with evidence.phase("business", "worker.cleanup"):
+            attempt(evidence, fail=True)
+    frozen = evidence.freeze_root()
+    attempt(evidence)  # Independent verification cannot mutate the root snapshot.
+    assert evidence.root_snapshot == frozen
+    assert frozen["sql_attempts"] == {"SELECT": 2}
+    assert sum(v["failures"] for v in frozen["sql"].values()) == 1
+    assert {v["stage"] for v in frozen["intervals"]} == {"worker.execute", "worker.cleanup"}
+    assert frozen["server_execution_seconds"] == "NOT_MEASURED"
+    assert frozen["wire_bytes"] == "NOT_MEASURED"
+
+
+def test_inflight_query_cannot_freeze_and_failed_query_attempt_is_retained():
+    evidence = m.Evidence()
+    evidence.begin_root()
+    context = SimpleNamespace(compiled=None)
+    evidence.before(None, None, "SELECT 1", None, context, False)
+    with pytest.raises(ValueError, match="F02_SQL_IN_FLIGHT"):
+        evidence.freeze_root()
+    evidence.failed(SimpleNamespace(execution_context=context))
+    assert evidence.freeze_root()["sql_attempts"] == {"SELECT": 1}
+
+
+def test_concurrent_heartbeat_does_not_inherit_business_context():
+    evidence = m.Evidence()
+    evidence.begin_root()
+    with m.area("business", "engine.factors"):
+        thread = Thread(target=attempt, args=(evidence,))
+        thread.start()
+        thread.join()
+        attempt(evidence)
+    result = evidence.freeze_root()
+    assert ("heartbeat_control", "independent_thread", "SELECT") in result["sql"]
+    assert ("business", "engine.factors", "SELECT") in result["sql"]
+
+
+def test_output_is_exclusive_and_has_no_nan(tmp_path):
+    target = tmp_path / "result.json"
+    m.write_new(target, {"status": "INCOMPLETE"})
+    with pytest.raises(FileExistsError):
+        m.write_new(target, {"status": "SUCCESS"})
+    assert json.loads(target.read_text())["status"] == "INCOMPLETE"
+    with pytest.raises(ValueError):
+        m.write_new(tmp_path / "nan.json", {"cpu": float("nan")})
+
+
+def valid_cleanup():
+    intent = dict(database="f02_"+"b"*32+"_test", oid=99, owner="synthetic_owner",
+                  marker="synthetic-marker", system_identifier="synthetic-system", run_id="run")
+    result = dict(run_id="run", status="COMPLETE", commit="CONFIRMED", app_id="a"*64)
+    execution = dict(app_id="a"*64, run_id="run", container_exited=True, exit_code=0,
+                     private_pid_namespace=True, no_escape_mounts=True,
+                     runtime_scope_closed=True, supervisor_healthy=True)
+    facts = dict(name=intent["database"], oid=99, owner=intent["owner"], marker=intent["marker"],
+                 system_identifier=intent["system_identifier"], sessions=0,
+                 prepared_transactions=0, job_status="SUCCESS", publication="PUBLISHED")
+    return intent, result, execution, facts
+
+
+@pytest.mark.parametrize("field,value", [("oid", 100), ("owner", "other"), ("name", "other_test"),
+    ("marker", "wrong"), ("system_identifier", "wrong"), ("sessions", 1),
+    ("prepared_transactions", 1), ("job_status", "RUNNING"), ("publication", "PREPARING")])
+def test_wrong_db_or_unknown_transaction_is_retained(field, value):
+    intent, result, execution, facts = valid_cleanup()
+    facts[field] = value
+    deleted = []
+    with pytest.raises(ValueError):
+        s.cleanup_after_exit(intent, result, execution, facts, lambda *a: deleted.append(a))
+    assert deleted == []
+
+
+@pytest.mark.parametrize("key,value", [("container_exited", False), ("exit_code", 86),
+    ("private_pid_namespace", False), ("no_escape_mounts", False), ("runtime_scope_closed", False),
+    ("supervisor_healthy", False), ("app_id", "f"*64)])
+def test_child_return_or_empty_connection_list_does_not_prove_exit(key, value):
+    intent, result, execution, facts = valid_cleanup()
+    execution[key] = value
+    with pytest.raises(ValueError, match="F02_EXECUTOR_UNCONFIRMED"):
+        m.cleanup_permitted(intent, result, execution, facts)
+
+
+def test_success_cleanup_exact_owned_identity_and_unknown_drop_not_retried():
+    values = valid_cleanup()
+    calls = []
+    def drop(*args):
+        calls.append(args)
+        raise ConnectionError("synthetic lost ACK")
+    with pytest.raises(ConnectionError):
+        s.cleanup_after_exit(*values, drop)
+    assert calls == [(values[0]["database"], 99, "synthetic_owner")]
+
+
+def sample():
+    return dict(sampled=0, host_free=50*m.GIB, host_ram_free=12*m.GIB,
+        docker_ram=10*m.GIB, docker_cpus=4, logical=10*m.GIB, allocated=5*m.GIB,
+        identity={"volume": "volume1", "device": 1, "inode": 2},
+        app_bytes=m.GIB, app_rss=m.GIB, pg_bytes=m.GIB,
+        app_oom=False, pg_oom=False, pg_fs_free=20*m.GIB, evidence_free=20*m.GIB,
+        fallback_free=2*m.GIB, runner_alive=True, supervisor_alive=True, db_bytes=100,
+        evidence_bytes=100, output_writable=True, app_memory_peak=m.GIB,
+        pg_memory_peak=m.GIB, app_cpu_usec=100, pg_cpu_usec=100)
+
+
+def guard():
+    return m.ResourceGuard("Smoke", sample(), wave_started=0, arm_started=0,
+                           wave_growth_start=sample())
+
+
+@pytest.mark.parametrize("changes,now,reason", [
+    ({"host_free": m.GIB}, 0, "F02_HOST_DISK"),
+    ({"allocated": None}, 0, "F02_RESOURCE_NOT_MEASURED"),
+    ({"logical": 11*m.GIB}, 0, "F02_ARM_DISK_GROWTH"),
+    ({"identity": {"volume": "other"}}, 0, "F02_VHDX_IDENTITY"),
+    ({"db_bytes": m.GIB}, 0, "F02_DATABASE_GROWTH"),
+    ({"host_ram_free": m.GIB}, 0, "F02_HOST_RAM"),
+    ({"app_oom": True}, 0, "F02_OOM"), ({"pg_oom": True}, 0, "F02_OOM"),
+    ({}, 11, "F02_SAMPLE_STALE"),
+    ({"runner_alive": False}, 0, "F02_RUNNER_LOST"),
+    ({"supervisor_alive": False}, 0, "F02_SUPERVISOR_LOST"),
+    ({"cancel_requested": True}, 0, "F02_USER_CANCEL"),
+    ({"output_writable": False}, 0, "F02_OUTPUT_FAILED"),
+    ({"sampled": 900, "root_started": 0}, 900, "F02_ROOT_TIMEOUT"),
+    ({"app_rss": 2.75*m.GIB}, 0, "F02_APP_MEMORY"),
+    ({"pg_bytes": 2.7*m.GIB}, 0, "F02_PG_MEMORY"),
+])
+def test_resource_failures_stop_without_unknown_metrics_becoming_zero(changes, now, reason):
+    value = sample() | changes
+    with pytest.raises(ValueError, match=reason):
+        guard().check(value, now=now)
+
+
+def test_two_consecutive_five_second_samples_define_sustained_app_memory_limit():
+    value = sample() | {"app_bytes": 3.6*m.GIB}
+    resource = guard()
+    resource.check(value, now=0)
+    value["sampled"] = 5
+    with pytest.raises(ValueError, match="F02_APP_MEMORY"):
+        resource.check(value, now=5)
+
+
+def test_stop_deadline_cannot_be_extended_and_drop_is_never_part_of_failure():
+    ticks = [1799]
+    resource = guard()
+    calls = []
+    result = s.observe_loop(resource, lambda: sample(), lambda x: calls.append("emit"),
+        lambda reason: calls.append("cancel"), lambda reason: calls.append("stop"),
+        clock=lambda: ticks[0], sleep=lambda seconds: ticks.__setitem__(0, ticks[0]+seconds))
+    assert ticks[0] <= 1800
+    assert result["status"] == "UNCONFIRMED" and result["cleanup"] == "RETAINED"
+    assert calls == ["cancel", "stop"]
+
+
+def test_database_lifecycle_contains_no_child_drop_and_preserves_all_fixed_files():
+    source = Path("scripts/factor02_measurement.py").read_text(encoding="utf-8")
+    function = next(n for n in ast.parse(source).body
+                    if isinstance(n, ast.FunctionDef) and n.name == "owned_database")
+    assert "DROP DATABASE" not in ast.unparse(function)
+    assert "finally" in ast.unparse(function) and "engine.dispose()" in ast.unparse(function)
+    manifest = json.loads(Path("docs/acceptance/r1_current_business_sources_v4.json").read_text())
+    import hashlib
+    for relative, digest in manifest["sources"].items():
+        raw = Path(relative).read_bytes().replace(b"\r\n", b"\n")
+        assert hashlib.sha256(raw).hexdigest() == digest
+
+
+def test_expired_or_mismatched_supervisor_cannot_authorize_even_a_connection(tmp_path):
+    lease = tmp_path / "lease.json"
+    data = dict(run_id="run", state="ADMITTED", observed_epoch=100, business_sha=m.BASE,
+                harness_sha="a"*40, app_id="b"*64, pg_id="c"*64)
+    m.write_new(lease, data)
+    assert m.verify_lease(lease, "run", now=lambda: 105) == data
+    for run_id, instant in (("other", 105), ("run", 111)):
+        with pytest.raises(ValueError):
+            m.verify_lease(lease, run_id, now=lambda: instant)
+
+
+def test_preflight_docker_failure_never_creates_resources(monkeypatch, tmp_path, capsys):
+    def unavailable(*args):
+        raise ValueError("F02_DOCKER_UNAVAILABLE")
+    monkeypatch.setattr(s, "docker", unavailable)
+    monkeypatch.setattr("sys.argv", ["preflight", "--preflight", "--evidence", str(tmp_path),
+        "--fallback", str(tmp_path), "--output", str(tmp_path/"preflight.json")])
+    assert s.main() == 2
+    result = json.loads((tmp_path/"preflight.json").read_text())
+    assert result["resources_created"] == result["root_attempts"] == 0
+    assert result["wave_started"] is False
+    assert "DSN" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("version,marker,physical,code", [
+    ("160000", "00000000-0000-0000-0000-000000000001", "123", "MARKER_MISMATCH"),
+    ("170000", "wrong", "123", "MARKER_MISMATCH"),
+    ("170000", "00000000-0000-0000-0000-000000000001", "wrong", "ID_MISMATCH"),
+])
+def test_reused_physical_verifier_fails_before_any_resource_creation(
+        monkeypatch, version, marker, physical, code):
+    from scripts import v14_test_database
+    from scripts.v14_test_database import verified_test_url
+
+    monkeypatch.setenv("TEST_DATABASE_URL", "postgresql+psycopg://127.0.0.1/factor02_control_test")
+    monkeypatch.setenv("V14_TEST_INSTANCE", "00000000-0000-0000-0000-000000000001")
+    monkeypatch.setenv("V14_TEST_SYSTEM_IDENTIFIER", "123")
+    calls = []
+    class Connection:
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            pass
+        def scalar(self, statement):
+            calls.append(str(statement))
+            return version if "server_version_num" in str(statement) else physical \
+                if "system_identifier" in str(statement) else marker
+    monkeypatch.setattr(v14_test_database, "create_engine", lambda *a, **k:
+        SimpleNamespace(connect=Connection, dispose=lambda: None))
+    with pytest.raises(RuntimeError, match=code):
+        verified_test_url()
+    assert not any("CREATE" in sql or "DROP" in sql for sql in calls)
+
+
+def test_lost_create_ack_retains_intent_and_never_drops(monkeypatch, tmp_path):
+    import sqlalchemy
+    from sqlalchemy.engine import make_url
+
+    from scripts import v14_test_database
+
+    args = options(supervisor_lease=tmp_path/"lease.json")
+    args.output = tmp_path/"result.json"
+    m.write_new(args.supervisor_lease, dict(run_id=args.run_id, state="ADMITTED",
+        observed_epoch=m.time(), business_sha=m.BASE, harness_sha="a"*40,
+        app_id="b"*64, pg_id="c"*64))
+    monkeypatch.setenv("V14_TEST_INSTANCE", "synthetic-marker")
+    monkeypatch.setenv("V14_TEST_SYSTEM_IDENTIFIER", "123")
+    monkeypatch.setattr(v14_test_database, "verified_test_url", lambda:
+        make_url("postgresql+psycopg://127.0.0.1/factor02_control_test"))
+    calls = []
+    class Connection:
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            pass
+        def execute(self, statement, *args):
+            calls.append(str(statement))
+            raise ConnectionError("synthetic unknown CREATE response")
+    monkeypatch.setattr(sqlalchemy, "create_engine", lambda *a, **k:
+        SimpleNamespace(connect=Connection, dispose=lambda: None))
+    with pytest.raises(ConnectionError):
+        with m.owned_database(None, args, {"harness_sha": "a"*40}):
+            pytest.fail("No DB yielded after uncertain creation")
+    assert len(calls) == 1 and calls[0].startswith("CREATE DATABASE")
+    assert args.output.with_suffix(".db-intent.json").is_file()
+    assert not args.output.with_suffix(".db-created.json").exists()
+
+
+def test_output_failure_stops_once_and_preserves_primary_reason():
+    calls = []
+    def output_failure(value):
+        raise OSError("synthetic disk failure")
+    result = s.observe_loop(guard(), sample, output_failure,
+        lambda reason: calls.append(("cancel", reason)),
+        lambda reason: calls.append(("stop", reason)), clock=lambda: 0)
+    assert result["status"] == "UNCONFIRMED" and result["cleanup"] == "RETAINED"
+    assert [v[0] for v in calls] == ["cancel", "stop"]
+    assert result["reason"] == "F02_OBSERVATION_FAILED"
+
+
+@pytest.mark.parametrize("change", [
+    {"Id": "f"*64}, {"Image": "sha256:"+"f"*64},
+    {"HostConfig": {"NetworkMode": "bridge"}},
+])
+def test_live_inspection_rejects_unowned_or_externally_networked_pg(monkeypatch, change):
+    config = dict(Id="a"*64, Image="sha256:"+"b"*64,
+        Config={"Labels": {"space.factor02.wave": "wave"}},
+        HostConfig=dict(NanoCpus=2_000_000_000, Memory=3*m.GIB, MemorySwap=3*m.GIB,
+            RestartPolicy={"Name": "no"}, NetworkMode="none"),
+        NetworkSettings={"Ports": {}}, Mounts=[])
+    if "HostConfig" in change:
+        config["HostConfig"].update(change["HostConfig"])
+    else:
+        config.update(change)
+    monkeypatch.setattr(s, "docker", lambda *a, **k: json.dumps([config]))
+    with pytest.raises(ValueError):
+        s.container("a"*64, wave_id="wave", role="pg", image="sha256:"+"b"*64)
+
+
+def test_initial_monitor_failure_revokes_lease_and_blocks_wave(monkeypatch, tmp_path):
+    s.open_wave(tmp_path, dict(logical=0, allocated=0))
+    config = dict(arm_index=1, scale="Smoke", run_id="run")
+    monkeypatch.setattr(s, "LiveObservation", lambda *a:
+        SimpleNamespace(collect=lambda: (_ for _ in ()).throw(OSError("synthetic"))))
+    result = s.monitor(config, tmp_path, tmp_path, tmp_path/"supervisor-1.json")
+    assert result["status"] == "UNCONFIRMED" and result["cleanup"] == "RETAINED"
+    assert json.loads((tmp_path/"lease.json").read_text())["state"] == "REVOKED"
+    assert (tmp_path/"wave.blocked.json").is_file()
+    with pytest.raises(ValueError, match="F02_WAVE_BLOCKED"):
+        s.monitor(config, tmp_path, tmp_path, tmp_path/"supervisor-1.json")
+
+
+def test_top_level_intervals_are_disjoint_from_inclusive_detail():
+    ticks = iter(range(100))
+    evidence = m.Evidence(clock=lambda: next(ticks))
+    evidence.begin_root()
+    for domain, stage in (("task_control", "enqueue"), ("task_control", "claim"),
+                          ("business", "worker.execute")):
+        with evidence.phase(domain, stage):
+            with evidence.phase(domain, "nested"):
+                pass
+    evidence.freeze_root()
+    value = evidence.serializable_root()
+    assert len(value["top_level_intervals"]) == 3
+    assert all(not v["inclusive"] for v in value["top_level_intervals"])
+    assert value["top_level_unattributed_seconds"] >= 0

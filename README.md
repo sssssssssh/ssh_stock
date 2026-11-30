@@ -50,7 +50,7 @@ CI仅在精确登记的非契约说明块变化时快速分流；本次关键治
 cc380a2b的四条CI已通过，8400 passed/1原有skip/90.04%；后续SHA须核对自身Actions，普通绿灯不等于性能达标。
 
 停止全量历史归档与Native开发；S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、PERFORMANCE_OPEN。
-本地188清理及原电脑同步尚阻塞，下一BIZ-PERF-FACTOR-01暂停；不为阅读本入口启动Worker、生产访问或性能实验。
+本地188项清理及原电脑同步已经完成，FACTOR-01只读审查已独立通过；当前任务为BIZ-PERF-FACTOR-02，按其明确预算整改测量器并在资源准入通过后运行隔离合成baseline。阅读本入口不自动启动Worker或生产访问；实际检查点与阻塞以PROJECT_STATUS为准。
 下方原业务说明及历次记录保留；标注旧版本/日期的实施状态、PostgreSQL16、直写CLI及旧Compose示例以本入口和实际配置接续。
 
 ## BIZ-PERF-04-D 实验依赖锁（2026-11-06）

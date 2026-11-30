@@ -2,9 +2,11 @@
 <a id="gp-g03-closeout-final-handoff"></a>
 <a id="biz-perf-factor-01-handoff"></a>
 
-# 当前接续：治理批准、原电脑同步与性能主线待执行（2026-11-29）
+# 当前接续：FACTOR-02测量器整改与基线准备（2026-12-01）
 
-唯一任务：**BIZ-PERF-FACTOR-01**。状态 **待执行 / NOT_STARTED**；GP-G03-CLOSEOUT-FINAL只做最终同步及五份文档批准登记。本轮交付后停止，下一任务具体输入、资源预算、测量协议及运行许可须由独立任务明确，不自动启动。
+唯一任务：**BIZ-PERF-FACTOR-02**。状态 **RESOURCE_DEFERRED / CP-D**；FACTOR-01为REVIEW_PASS。业务实现固定4f78d020；M1–M5整改及169项本机定向回归完成，测量器提交/同SHA完整CI以实际Git、Actions和交付回执核验。仅授权10×23/50×23/150×64各3臂baseline，8小时/9臂上限；任何失败保留资源并停止，不补跑、不启动FACTOR-03。
+
+开始时原工作区CLEAN且本地/远端均4f78d020；实际预检F02_DOCKER_UNAVAILABLE，未创建资源，Smoke/Small/Medium各0/3，实验总时钟尚未启动。Linux专有旧测试、Ruff及完整PG17验证使用既有CI；离线监督通过不能代替真实资源接线。当前检查点、阻塞与恢复规则见[项目状态](../../PROJECT_STATUS.md#biz-perf-factor-01-current)及[基线摘要](../acceptance/BIZ_PERF_FACTOR_02_BASELINE.md)。不更改v14_test_database、overhead、V4 manifest、business_sql_snapshot、biz03-once或R6旧身份/授权。
 
 ## 正式版本与当前事实
 
@@ -20,9 +22,9 @@
 
 先按[AGENTS](../../AGENTS.md)核对实际master与GitHub，依次阅读章程、状态、路线图、决策和本入口，再按业务权威顺序读[PRD](../股票机会发现系统_PRD_V1.0.md)、[系统设计](../股票机会发现系统_系统设计_V1.0.md)、[规则](../../PROJECT_RULES.md#current-rule-index)、[README](../../README.md#current-operation-entry)。无需退役的188项文件、本机临时报告或旧聊天才能接续；旧入口的清理阻塞/待批准措辞由当前状态和最新决策接续。
 
-本次治理新提交须通过现有路由要求的工程CI，最终在原电脑验证HEAD = origin/master = GitHub master、tracked/untracked/staged均0及无冲突，才报告GP-G03-CLOSEOUT-FINAL通过；最终SHA/CI以交付回执和Actions为准，不预填成功。本轮随后交ChatGPT独立审阅。
+此前GP-G03-CLOSEOUT-FINAL的治理提交已发布为4f78d020；本轮测量工具新提交须通过现有完整工程CI并核验原电脑同步。工程CI不代表资源准入或实际性能通过；最终SHA/CI以交付回执和Actions为准。本轮随后交ChatGPT独立审阅。
 
-下一阶段BIZ-PERF-FACTOR-01回归真实因子计算性能主线，复用现有模块；性能验收后再独立授权部署/现场验证；产品功能按实际需求单独推进。本任务只登记，不运行性能实验。
+下一步完成FACTOR-02的CP-D资源准入及CP-E至CP-H九臂基线/分析；在Docker、镜像、隔离、物理磁盘/实际分配及全部资源门禁明确通过前不启动负载。不启动FACTOR-03，不运行其他优化臂。性能验收后再独立授权部署/现场验证；产品功能按实际需求单独推进。
 
 最新事实见[项目状态](../../PROJECT_STATUS.md#biz-perf-factor-01-current)，批准和接续见[本轮决策](../../DECISION_LOG.md#dec-20261129-gp-g03-closeout-final-001)。任务编号仅取两份文档当前区域唯一“唯一任务”行，历史编号不参与判定。
 

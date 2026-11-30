@@ -1,0 +1,510 @@
+"""Windows FACTOR-02 preflight and finite observation; never starts a workload.
+
+Container creation is an explicit operator action after preflight. This module
+accepts only exact owned IDs, never searches, restarts, deletes or prunes Docker
+resources. A rejected/unknown observation cannot mint a child admission.
+"""
+
+import argparse
+import ctypes
+import json
+import os
+import re
+import shutil
+import subprocess
+import time
+from decimal import Decimal
+from pathlib import Path
+from uuid import UUID
+
+from scripts.factor02_measurement import BASE, GIB, ResourceGuard, measure_host, require, write_new
+
+
+def docker(*args, timeout=5):
+    result = subprocess.run(["docker", *args], capture_output=True, timeout=timeout, check=False)
+    require(result.returncode == 0, "F02_DOCKER_UNAVAILABLE")
+    return result.stdout.decode("utf-8")
+
+
+def host_ram():
+    require(os.name == "nt", "F02_WINDOWS_HOST_REQUIRED")
+
+    class Memory(ctypes.Structure):
+        _fields_ = [("length", ctypes.c_ulong), ("load", ctypes.c_ulong),
+                    *[(key, ctypes.c_ulonglong) for key in (
+                        "total_phys", "avail_phys", "total_page", "avail_page",
+                        "total_virtual", "avail_virtual", "avail_extended")]]
+
+    value = Memory()
+    value.length = ctypes.sizeof(value)
+    require(ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(value)) != 0,
+            "F02_HOST_RAM_UNAVAILABLE")
+    return value.avail_phys
+
+
+def host_preflight(vhdx, evidence, fallback, *, launch=True):
+    # Do not print daemon metadata, host paths, env or Docker inspection payloads.
+    info = json.loads(docker("info", "--format", "{{json .}}"))
+    require(info.get("OSType") == "linux", "F02_LINUX_ENGINE_REQUIRED")
+    facts = measure_host(vhdx)
+    facts.update(host_ram_free=host_ram(), docker_ram=info["MemTotal"],
+                 docker_cpus=info["NCPU"], evidence_free=shutil.disk_usage(evidence).free,
+                 fallback_free=shutil.disk_usage(fallback).free)
+    if launch:
+        require(facts["host_ram_free"] >= 10*GIB and facts["docker_ram"] >= 9*GIB
+                and facts["docker_cpus"] >= 4, "F02_RESOURCE_DEFERRED")
+        require(facts["host_free"] >= 20*GIB and facts["evidence_free"] >= 8*GIB
+                and facts["fallback_free"] >= GIB, "F02_RESOURCE_DEFERRED")
+    return facts
+
+
+def container(identity, *, wave_id, role, image):
+    require(re.fullmatch(r"[0-9a-f]{64}", identity) is not None, "F02_CONTAINER_ID")
+    value, = json.loads(docker("inspect", identity))
+    host, config = value["HostConfig"], value["Config"]
+    require(re.fullmatch(r"sha256:[0-9a-f]{64}", image) is not None
+            and value["Id"] == identity and value["Image"] == image
+            and config.get("Labels", {}).get("space.factor02.wave") == wave_id,
+            "F02_CONTAINER_OWNERSHIP")
+    require(host["NanoCpus"] == 2_000_000_000
+            and host["Memory"] == (4 if role == "app" else 3)*GIB
+            and host["MemorySwap"] == host["Memory"]
+            and host["RestartPolicy"]["Name"] == "no"
+            and not host.get("Privileged") and host.get("PidMode", "") == ""
+            and not host.get("CapAdd") and not host.get("Devices")
+            and not host.get("PortBindings")
+            and not any(value["NetworkSettings"].get("Ports", {}).values()),
+            "F02_CONTAINER_BOUNDARY")
+    if role == "pg":
+        require(host["NetworkMode"] == "none", "F02_NETWORK")
+        for mount in value.get("Mounts", []):
+            require(mount.get("Type") == "volume"
+                    and mount.get("Destination") == "/var/lib/postgresql/data",
+                    "F02_PG_MOUNT")
+            volume, = json.loads(docker("volume", "inspect", mount["Name"]))
+            require((volume.get("Labels") or {}).get("space.factor02.wave") == wave_id,
+                    "F02_PG_VOLUME_OWNERSHIP")
+    else:
+        require(config.get("User") not in (None, "", "0", "root")
+                and host.get("ReadonlyRootfs") is True
+                and "ALL" in (host.get("CapDrop") or [])
+                and any("no-new-privileges" in v for v in host.get("SecurityOpt", []))
+                and host["NetworkMode"].startswith("container:"), "F02_APP_BOUNDARY")
+    for mount in value.get("Mounts", []):
+        require(mount.get("Destination") not in ("/var/run/docker.sock", "/proc", "/sys", "/")
+                and not str(mount.get("Source", "")).lower().endswith(".env"),
+                "F02_ESCAPE_MOUNT")
+    return value
+
+
+def quantity(value):
+    match = re.fullmatch(r"([0-9]+(?:\.[0-9]+)?)(B|KiB|MiB|GiB|TiB)", value.strip())
+    require(match is not None, "F02_DOCKER_METRIC")
+    return int(Decimal(match[1]) * 1024**("B", "KiB", "MiB", "GiB", "TiB").index(match[2]))
+
+
+class LiveObservation:
+    """Exact-ID read-only sampling and one owned Job cancellation/finite App stop."""
+    def __init__(self, config, evidence, fallback):
+        self.config, self.evidence, self.fallback = config, Path(evidence), Path(fallback)
+        self.output = self.evidence / config["output_name"]
+        require(self.output.parent == self.evidence and self.output.suffix == ".json",
+                "F02_OUTPUT_PATH")
+        require(str(UUID(config["run_id"])) == config["run_id"], "F02_RUN_ID")
+        require(str(UUID(config["wave_id"])) == config["wave_id"], "F02_WAVE_ID")
+        require(re.fullmatch(r"[0-9a-f]{40}", config["harness_sha"]), "F02_HARNESS_ID")
+        self.root_id = None
+        self.db_facts = {"db_bytes": 0, "job_running": False}
+        self.last_db = -float("inf")
+        self.observer_sql_calls = 0
+        self.root_started = None
+        self.pg_identity_checked = False
+
+    def inspected(self):
+        config = self.config
+        pg = container(config["pg_id"], wave_id=config["wave_id"], role="pg",
+                       image=config["pg_image"])
+        app = container(config["app_id"], wave_id=config["wave_id"], role="app",
+                        image=config["app_image"])
+        require(app["HostConfig"]["NetworkMode"] == "container:"+config["pg_id"],
+                "F02_NETWORK")
+        require(app["Config"].get("Labels", {}).get("space.factor02.run") == config["run_id"],
+                "F02_RUN_OWNERSHIP")
+        require(all(v["Destination"] in {"/workspace", "/evidence", "/run/secrets", "/tmp"}
+                    and (not v["RW"] or v["Destination"] in {"/evidence", "/tmp"})
+                    for v in app.get("Mounts", [])), "F02_APP_MOUNTS")
+        require(app["Config"].get("Entrypoint") in (None, [])
+                and app["Config"].get("WorkingDir") == "/workspace",
+                "F02_APP_ENTRYPOINT")
+        stocks, months = {"Smoke": (10, 1), "Small": (50, 1), "Medium": (150, 3)}[
+            config["scale"]]
+        require(app["Config"].get("Cmd") == ["python", "-m", "scripts.business_recalc_measure",
+                "--factor-02", "--arm", "baseline", "--stocks", str(stocks),
+                "--months", str(months), "--implementation-sha", BASE,
+                "--run-id", config["run_id"], "--supervisor-lease", "/evidence/lease.json",
+                "--output", "/evidence/"+config["output_name"]], "F02_APP_COMMAND")
+        return app, pg
+
+    def query(self, sql, database):
+        require(re.fullmatch(r"(?:f02_[0-9a-f]{32}_test|factor02_control_test)", database)
+                is not None, "F02_DATABASE_NAME")
+        self.observer_sql_calls += 1
+        # The dedicated PG image must use this synthetic owner/control database.
+        return docker("exec", "--user", "postgres", self.config["pg_id"], "psql", "-XAt",
+                      "-v", "ON_ERROR_STOP=1", "-U", "factor02_owner", "-d", database,
+                      "-c", sql).strip()
+
+    def collect(self):
+        began = time.monotonic()
+        app, pg = self.inspected()
+        if not self.pg_identity_checked:
+            actual = json.loads(self.query("SELECT json_build_object('version',"
+                "current_setting('server_version_num')::int/10000,'marker',"
+                "current_setting('v14.test_instance',true),'system_identifier',"
+                "(SELECT system_identifier::text FROM pg_control_system()),"
+                "'shared_buffers',pg_size_bytes(current_setting('shared_buffers')),"
+                "'work_mem',pg_size_bytes(current_setting('work_mem')),"
+                "'max_connections',current_setting('max_connections')::int,"
+                "'autovacuum',current_setting('autovacuum'))", "factor02_control_test"))
+            require(actual == dict(version=17, marker=self.config["marker"],
+                    system_identifier=self.config["system_identifier"],
+                    shared_buffers=GIB//2, work_mem=4*1024**2,
+                    max_connections=20, autovacuum="on"), "F02_PG_CONFIGURATION")
+            self.pg_identity_checked = True
+        host = host_preflight(self.config["vhdx"], self.evidence, self.fallback, launch=False)
+        # Running floors are checked by ResourceGuard, not the launch floors.
+        stats = [json.loads(line) for line in docker("stats", "--no-stream", "--no-trunc",
+            "--format", "{{json .}}", self.config["app_id"], self.config["pg_id"]).splitlines()]
+        require(len(stats) == 2, "F02_CONTAINER_METRICS")
+        by_id = {value["ID"]: value for value in stats}
+        require(set(by_id) == {self.config["app_id"], self.config["pg_id"]},
+                "F02_CONTAINER_METRIC_IDENTITY")
+        stats = [by_id[self.config[key]] for key in ("app_id", "pg_id")]
+        used = [quantity(v["MemUsage"].split("/")[0]) for v in stats]
+        cgroups = []
+        for identity in (self.config["app_id"], self.config["pg_id"]):
+            rows = docker("exec", identity, "cat", "/sys/fs/cgroup/memory.peak",
+                          "/sys/fs/cgroup/cpu.stat", "/sys/fs/cgroup/memory.events").splitlines()
+            require(rows and rows[0].isdigit(), "F02_CGROUP_PEAK_UNAVAILABLE")
+            metrics = dict(row.split() for row in rows[1:])
+            require("usage_usec" in metrics and "oom_kill" in metrics, "F02_CGROUP_METRICS")
+            cgroups.append(dict(peak=int(rows[0]), cpu_usec=int(metrics["usage_usec"]),
+                                oom=int(metrics["oom_kill"]) > 0))
+        rss_rows = docker("top", self.config["app_id"], "-eo", "rss").splitlines()[1:]
+        require(bool(rss_rows) and all(v.strip().isdigit() for v in rss_rows), "F02_APP_RSS")
+        free = []
+        for identity, path in ((self.config["pg_id"], "/var/lib/postgresql/data"),
+                               (self.config["app_id"], "/evidence")):
+            row = docker("exec", identity, "df", "-B1", "--output=avail", path).splitlines()
+            require(len(row) == 2 and row[1].strip().isdigit(), "F02_CONTAINER_FILESYSTEM")
+            free.append(int(row[1]))
+        root = self.output.with_suffix(".root.json")
+        root_start = self.output.with_suffix(".root-start.json")
+        if root_start.exists() and self.root_started is None:
+            record = json.loads(root_start.read_text())
+            require(record["run_id"] == self.config["run_id"], "F02_ROOT_IDENTITY")
+            elapsed = time.time()-record["started_epoch"]
+            require(0 <= elapsed <= 8*3600, "F02_ROOT_CLOCK")
+            self.root_started = began-elapsed
+        if root.exists() and self.root_id is None:
+            record = json.loads(root.read_text())
+            require(record["run_id"] == self.config["run_id"], "F02_ROOT_IDENTITY")
+            self.root_id = str(UUID(record["job_id"]))
+            require(self.root_started is not None, "F02_ROOT_START_MISSING")
+        intent_path = self.output.with_suffix(".db-created.json")
+        creation = self.output.with_suffix(".db-intent.json")
+        if creation.exists() and not intent_path.exists():
+            # Unknown CREATE outcome cannot be represented as zero database growth.
+            raise ValueError("F02_DATABASE_CREATION_UNCONFIRMED")
+        if time.monotonic()-self.last_db >= 30 and intent_path.exists():
+            intent = json.loads(intent_path.read_text())
+            require(intent["run_id"] == self.config["run_id"], "F02_DATABASE_OWNERSHIP")
+            name = intent["database"]
+            require(re.fullmatch(r"f02_[0-9a-f]{32}_test", name), "F02_DATABASE_NAME")
+            db = self.query("SELECT json_build_object('bytes',pg_database_size(current_database()),"
+                "'oid',(SELECT oid FROM pg_database WHERE datname=current_database()))", name)
+            db = json.loads(db)
+            require(db["oid"] == intent["oid"], "F02_DATABASE_IDENTITY")
+            self.db_facts = {"db_bytes": db["bytes"], "job_running": False}
+            if self.root_id:
+                job = json.loads(self.query("SELECT json_build_object('status',status,"
+                    "'heartbeat',extract(epoch from heartbeat_at)) FROM public.job_run "
+                    f"WHERE id='{self.root_id}'::uuid", name))
+                self.db_facts.update(job_running=job["status"] == "RUNNING",
+                                     heartbeat_epoch=job["heartbeat"])
+            self.last_db = time.monotonic()
+        files = list(self.evidence.rglob("*"))
+        require(all(not p.is_symlink() for p in files), "F02_EVIDENCE_LINK")
+        return dict(host, **self.db_facts, sampled=began, app_bytes=used[0], pg_bytes=used[1],
+                    app_rss=sum(int(v)*1024 for v in rss_rows),
+                    app_oom=app["State"]["OOMKilled"] or cgroups[0]["oom"],
+                    pg_oom=pg["State"]["OOMKilled"] or cgroups[1]["oom"],
+                    app_memory_peak=cgroups[0]["peak"], pg_memory_peak=cgroups[1]["peak"],
+                    app_cpu_usec=cgroups[0]["cpu_usec"], pg_cpu_usec=cgroups[1]["cpu_usec"],
+                    app_cpu_percent=stats[0]["CPUPerc"], pg_cpu_percent=stats[1]["CPUPerc"],
+                    pg_fs_free=free[0], evidence_free=min(host["evidence_free"], free[1]),
+                    evidence_bytes=sum(p.stat().st_size for p in files if p.is_file()),
+                    runner_alive=app["State"]["Running"], supervisor_alive=True,
+                    cancel_requested=(self.evidence / "cancel.request").exists(),
+                    root_started=self.root_started)
+
+    def cancel(self, reason):
+        if self.root_id is None:
+            return
+        intent = json.loads(self.output.with_suffix(".db-created.json").read_text())
+        require(intent["run_id"] == self.config["run_id"], "F02_DATABASE_OWNERSHIP")
+        # Same data-lane advisory -> NO KEY UPDATE order as the existing cancel API.
+        # Only this UUID root, original worker, confirmed RUNNING may be requested.
+        self.query("BEGIN; SET LOCAL lock_timeout='1s'; SET LOCAL statement_timeout='3s'; "
+            "SELECT pg_advisory_xact_lock(730720260915); "
+            f"SELECT id FROM public.job_run WHERE id='{self.root_id}'::uuid "
+            "FOR NO KEY UPDATE; UPDATE public.job_run SET cancel_requested=true,"
+            "cancel_requested_at=COALESCE(cancel_requested_at,now()) "
+            f"WHERE id='{self.root_id}'::uuid AND status='RUNNING' "
+            "AND worker_id='biz-perf-isolated' AND execution_token IS NOT NULL "
+            "AND NOT COALESCE((job_metadata->>'execution_unconfirmed')::boolean,false); COMMIT;",
+            intent["database"])
+
+    def stop(self, reason):
+        self.inspected()  # Recheck exact IDs/ownership before affecting the App only.
+        docker("stop", "--timeout", "10", self.config["app_id"], timeout=15)
+        return self.finished()
+
+    def finished(self):
+        app, _ = self.inspected()
+        return (not app["State"]["Running"] and app["State"]["Pid"] == 0
+                and bool(app["State"].get("FinishedAt")))
+
+    def cleanup(self, deadline):
+        """New PG connection plus repeated exact-container exit/security observations."""
+        require(time.monotonic()+40 < deadline, "F02_EXIT_BUDGET")
+        intent = json.loads(self.output.with_suffix(".db-created.json").read_text())
+        result = json.loads(self.output.read_text())
+        first, _ = self.inspected()
+        require(self.finished() and first["State"]["ExitCode"] == 0, "F02_EXECUTOR_UNCONFIRMED")
+        time.sleep(1)
+        second, _ = self.inspected()
+        require(second["State"] == first["State"] and self.finished(),
+                "F02_EXECUTOR_UNCONFIRMED")
+        require(intent["app_id"] == self.config["app_id"]
+                and intent["pg_id"] == self.config["pg_id"], "F02_DATABASE_OWNERSHIP")
+        require(self.root_id is not None, "F02_ROOT_IDENTITY")
+        facts = json.loads(self.query("SELECT json_build_object('name',current_database(),"
+            "'oid',d.oid,'owner',r.rolname,'marker',current_setting('v14.test_instance',true),"
+            "'system_identifier',(SELECT system_identifier::text FROM pg_control_system()),"
+            "'sessions',(SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() "
+            "AND pid<>pg_backend_pid()),'prepared_transactions',(SELECT count(*) FROM "
+            "pg_prepared_xacts WHERE database=current_database()),'job_status',"
+            f"(SELECT status FROM public.job_run WHERE id='{self.root_id}'::uuid),"
+            "'publication',(SELECT state FROM public.data_publication WHERE "
+            f"job_id='{self.root_id}'::uuid)) FROM pg_database d JOIN pg_roles r "
+            "ON d.datdba=r.oid WHERE d.datname=current_database()", intent["database"]))
+        proof = dict(app_id=self.config["app_id"], run_id=self.config["run_id"],
+                     container_exited=True, exit_code=0, private_pid_namespace=True,
+                     no_escape_mounts=True, runtime_scope_closed=True, supervisor_healthy=True)
+        # Docker's exited private PID namespace + no-escape contract is required
+        # jointly with final commit and a fresh physical/database/session proof.
+        receipt = dict(result["factor02"], app_id=self.config["app_id"])
+        write_new(self.output.with_suffix(".exit-proof.json"),
+                  dict(execution=proof, database=facts))
+
+        def drop(name, oid, owner):
+            require(owner == "factor02_owner" and type(oid) is int, "F02_DATABASE_OWNER")
+            require(time.monotonic()+10 < deadline, "F02_EXIT_BUDGET")
+            self.query(f'DROP DATABASE "{name}"', "factor02_control_test")
+
+        cleanup_after_exit(intent, receipt, proof, facts, drop)
+        absent = self.query("SELECT count(*) FROM pg_database WHERE datname="
+                            f"'{intent['database']}' OR oid={intent['oid']}",
+                            "factor02_control_test")
+        require(absent == "0", "F02_DROP_UNCONFIRMED")
+        return "CONFIRMED_OWNED_DATABASE_ABSENT"
+
+
+def open_wave(evidence, host):
+    value = dict(started_monotonic=time.monotonic(), started_epoch=time.time(),
+                 logical=host["logical"], allocated=host["allocated"])
+    write_new(Path(evidence)/"wave.json", value)
+    return value
+
+
+def monitor(config, evidence, fallback, output):
+    """One arm only; provisioning stays an explicit normal Docker operation."""
+    wave = json.loads((Path(evidence)/"wave.json").read_text())
+    require(abs((time.monotonic()-wave["started_monotonic"])
+                - (time.time()-wave["started_epoch"])) <= 5, "F02_WAVE_CLOCK_CHANGED")
+    index = config["arm_index"]
+    require(type(index) is int and 1 <= index <= 9, "F02_ARM_COUNT")
+    expected = ("Smoke", "Small", "Medium")[(index-1)//3]
+    require(config["scale"] == expected, "F02_ARM_ORDER")
+    for previous in range(1, index):
+        prior = json.loads((Path(evidence)/f"supervisor-{previous}.json").read_text())
+        require(prior["status"] == "COMPLETE" and prior["cleanup"]
+                == "CONFIRMED_OWNED_DATABASE_ABSENT", "F02_PREVIOUS_ARM_INCOMPLETE")
+    require(not (Path(evidence)/"wave.blocked.json").exists(), "F02_WAVE_BLOCKED")
+    duration = {"Smoke": 1800, "Small": 2700, "Medium": 4500}[expected]
+    require(time.monotonic()+duration < wave["started_monotonic"]+8*3600,
+            "F02_INSUFFICIENT_REMAINING_BUDGET")
+    require(Path(output) == Path(evidence)/f"supervisor-{index}.json", "F02_OUTPUT_PATH")
+    write_new(Path(evidence)/f"claim-{index}.json", config)
+    observer = LiveObservation(config, evidence, fallback)
+    started = time.monotonic()
+    try:
+        first = observer.collect()
+        guard = ResourceGuard(expected, first, wave_started=wave["started_monotonic"],
+                              arm_started=started, wave_growth_start=wave)
+        guard.check(first, now=time.monotonic(), preflight=True)
+    except Exception as exc:
+        result = dict(status="UNCONFIRMED", cleanup="RETAINED", arm_index=index,
+                      run_id=config["run_id"], error_class=type(exc).__name__,
+                      reason="F02_INITIAL_ADMISSION_FAILED")
+        renew_lease(Path(evidence)/"lease.json", dict(state="REVOKED", run_id=config["run_id"]))
+        write_new(output, result)
+        write_new(Path(evidence)/"wave.blocked.json", result)
+        return result
+    lease = dict(run_id=config["run_id"], business_sha=BASE, harness_sha=config["harness_sha"],
+                 app_id=config["app_id"], pg_id=config["pg_id"], state="ADMITTED",
+                 app_image=config["app_image"], pg_image=config["pg_image"],
+                 hard_deadline_epoch=time.time()+min(duration,
+                    wave["started_monotonic"]+8*3600-time.monotonic()))
+    samples = 0
+
+    def emit(value):
+        nonlocal samples
+        write_new(Path(evidence)/f"sample-{index}-{samples:05d}.json", value)
+        samples += 1
+        lease["observed_epoch"] = time.time()
+        renew_lease(Path(evidence)/"lease.json", lease)
+
+    emit(first)
+    result = observe_loop(guard, observer.collect, emit, observer.cancel, observer.stop,
+                          executor_finished=observer.finished)
+    result.update(arm_index=index, run_id=config["run_id"], samples=samples,
+                  elapsed_seconds=time.monotonic()-started,
+                  observer_sql_calls=observer.observer_sql_calls)
+    lease.update(state="REVOKED", observed_epoch=time.time())
+    renew_lease(Path(evidence)/"lease.json", lease)
+    if result["status"] == "EXIT_REQUIRES_VERIFICATION":
+        try:
+            result["cleanup"] = observer.cleanup(min(started+duration,
+                wave["started_monotonic"]+8*3600))
+            result["status"] = "COMPLETE"
+        except Exception as exc:
+            result.update(status="UNCONFIRMED", cleanup="RETAINED", error_class=type(exc).__name__)
+    write_new(output, result)
+    if result["status"] != "COMPLETE":
+        write_new(Path(evidence)/"wave.blocked.json", result)
+    return result
+
+
+def renew_lease(path, value):
+    """Only replace this supervisor's own live lease, never an immutable result."""
+    path = Path(path)
+    require(not path.is_symlink(), "F02_LEASE_LINK")
+    pending = path.with_suffix(".pending")
+    write_new(pending, value)
+    os.replace(pending, path)
+
+
+def observe_loop(guard, collect, emit, cancel, stop, *, clock=time.monotonic,
+                 sleep=time.sleep, executor_finished=lambda: False):
+    """Failure sticky; cancellation has <=330s and cannot extend hard deadlines.
+
+    Callbacks are the exact run's adapter, not permission to affect other jobs.
+    Offline tests exercise the same state machine used by the live supervisor.
+    """
+    deadline = min(guard.wave_started+8*3600, guard.arm_started+guard.arm_limit)
+    error = None
+    observed = False
+    while True:
+        began = clock()
+        if observed and executor_finished():
+            return {"status": "EXIT_REQUIRES_VERIFICATION", "cleanup": "NOT_ATTEMPTED"}
+        if began >= deadline-20:
+            error = "F02_DEADLINE"
+            break
+        try:
+            sample = collect()
+            require(clock()-began <= 10, "F02_SAMPLE_STALE")
+            guard.check(sample, now=clock())
+            emit(sample)  # Failed evidence output also enters the stop path.
+            observed = True
+            if executor_finished():
+                return {"status": "EXIT_REQUIRES_VERIFICATION", "cleanup": "NOT_ATTEMPTED"}
+        except Exception as exc:
+            error = str(exc) if isinstance(exc, ValueError) and str(exc).startswith("F02_") \
+                else "F02_OBSERVATION_FAILED"
+            break
+        sleep(max(0, 5-(clock()-began)))
+    # Never return a successful measurement, even when cancellation exits cleanly.
+    try:
+        cancel(error)
+    except Exception:
+        pass  # Preserve primary reason, failed cancellation is not an exit proof.
+    critical = error in {"F02_HOST_DISK", "F02_OOM", "F02_APP_MEMORY", "F02_PG_MEMORY",
+                         "F02_VHDX_IDENTITY", "F02_ARM_DISK_GROWTH", "F02_WAVE_DISK_GROWTH",
+                         "F02_SAMPLE_STALE", "F02_OBSERVATION_FAILED"}
+    grace = clock() if critical else min(deadline-15, clock()+330)
+    while clock() < grace:
+        if executor_finished():
+            return {"status": "FAILED", "reason": error, "cleanup": "RETAINED"}
+        sleep(min(5, grace-clock()))
+    try:
+        stopped = stop(error)
+    except Exception:
+        stopped = False
+    return {"status": "UNCONFIRMED", "reason": error, "forced_stop_observed": stopped,
+            "cleanup": "RETAINED"}
+
+
+def cleanup_after_exit(intent, receipt, execution, fresh_database_facts, drop):
+    from scripts.factor02_measurement import cleanup_permitted
+
+    cleanup_permitted(intent, receipt, execution, fresh_database_facts)
+    # A failed/unknown DROP is never retried here, and FORCE is never used.
+    drop(intent["database"], intent["oid"], intent["owner"])
+    return "DROP_ACKNOWLEDGED_REQUIRES_ABSENCE_CHECK"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    modes = parser.add_mutually_exclusive_group(required=True)
+    modes.add_argument("--preflight", action="store_true")
+    modes.add_argument("--monitor", type=Path)
+    parser.add_argument("--begin-wave", action="store_true")
+    parser.add_argument("--vhdx", type=Path)
+    parser.add_argument("--evidence", type=Path, required=True)
+    parser.add_argument("--fallback", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    if args.monitor:
+        require(not args.begin_wave, "F02_CONFLICTING_MODE")
+        result = monitor(json.loads(args.monitor.read_text()), args.evidence,
+                         args.fallback, args.output)
+        print(json.dumps(result))
+        return 0 if result["status"] == "COMPLETE" else 2
+    result = {"schema": "factor02.preflight.v1", "business_sha": BASE,
+              "status": "RESOURCE_DEFERRED", "root_attempts": 0,
+              "wave_started": False, "resources_created": 0}
+    try:
+        from scripts.diagnostics.factor_recovery_r6_host_disk_guard import discover_vhdx
+
+        # Check the engine first; do not reinterpret a missing pipe as permission to start it.
+        docker("info", "--format", "{{.OSType}}")
+        path = discover_vhdx(args.vhdx)
+        result["host"] = host_preflight(path, args.evidence, args.fallback)
+        if args.begin_wave:
+            open_wave(args.evidence, result["host"])
+        # This read-only stage never substitutes for App/PG inspect + live supervision.
+        result["status"] = "HOST_READY_CONTAINER_ADMISSION_PENDING"
+    except Exception as exc:
+        result["error_class"] = type(exc).__name__
+        result["error_code"] = str(exc) if isinstance(exc, ValueError) \
+            and str(exc).startswith("F02_") else "F02_PREFLIGHT_UNAVAILABLE"
+    write_new(args.output, result)
+    print(json.dumps({k: v for k, v in result.items() if k != "host"}))
+    return 0 if result["status"] != "RESOURCE_DEFERRED" else 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

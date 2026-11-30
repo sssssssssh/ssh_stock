@@ -492,3 +492,12 @@ G01/G02/G03/G04/G05 是治理与跨设备同步标签，不重命名既有 BIZ-P
 - 同步结果：12项源码/测试与22bd37e Git内容相同（2原始字节相同、10仅CRLF/LF差异），3治理旧稿由正式记录接续，无独有业务修改。通过限定15路径的正常Git stash保存现场，原master从84d8374f快进22bd37e；本轮登记前已实测原电脑HEAD/origin/master/实时GitHub master一致、工作区CLEAN、暂存空且无冲突，新增保护stash保留。五份文档提交推送后再做同样最终验收，不用另一干净检出替代。
 - 接续决定：停止全量历史归档、D01–D23/121路径工程及Native开发；复用已实现业务模块。当前状态和任务入口统一登记BIZ-PERF-FACTOR-01为待执行/NOT_STARTED；回归因子计算真实链路瓶颈及最小等价优化，输入/资源/测量协议另行明确，性能验收后再进入独立批准的部署与现场验证，产品功能按实际需求单独推进。
 - 边界：本轮只修改五份指定治理文档，不改业务源码、测试断言、迁移、历史manifest或工作流。S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、PERFORMANCE_OPEN及V4 execution_authorized=false保持。必要同SHA CI及原电脑最终同步通过后停止，交ChatGPT独立审阅，不自动开始下一阶段。
+
+<a id="dec-20261201-biz-perf-factor-02-001"></a>
+
+## DEC-20261201-BIZ-PERF-FACTOR-02-001：独立测量器接续与资源准入延期
+
+- 负责人已认可FACTOR-01独立审阅PASS，本轮唯一任务FACTOR-02；业务实现固定4f78d020。仅按明确资源/时间预算授权隔离合成数据九臂baseline，不继承旧R6/W05/C2授权，不开发业务算法或Native平台。
+- 采用显式FACTOR-02模式及专用小范围观测/监督helper；旧biz03、first-token、冻结源码和V4 manifest保持。执行进程不DROP，独立监督在联合身份、执行域退出、连接/事务及发布确认后才允许精确UUID清理；失败、未知状态一律保留并停止，不补跑。
+- 实际预检Docker desktop-linux引擎不可达，F02_DOCKER_UNAVAILABLE，RESOURCE_DEFERRED；0资源/0根/0臂，无wave.json，8小时预算未启动。不自行启动Docker以免复活既有资源；强制指标未知时不降低门禁试跑。M1–M5代码及169项本机定向回归完成，完整Linux/PG17/Ruff须查新提交同SHA CI；旧基准成功不能归属新版本。
+- 简洁[基线摘要](docs/acceptance/BIZ_PERF_FACTOR_02_BASELINE.md)保留当前事实和恢复条件；原始预检LOCAL_ONLY，不能冒称跨电脑恢复或实测热点。下一步仍CP-D资源接线至CP-H九臂/分析，不自动启动FACTOR-03，不预选优化；性能PERFORMANCE_OPEN及全部原安全门禁不变。
