@@ -211,40 +211,40 @@ def main():
                 if rows:
                     db.execute(insert(model), rows)
 
-            with factory() as db, (measure.phase("initialization", "seed")
-                                  if measure else nullcontext()):
-                seed_rows(db, m.TradeCalendar, [dict(cal_date=d, is_open=d.weekday() < 5)
-                                               for d in days])
-                seed_rows(db, m.StockBasic, [dict(ts_code=c, name="synthetic",
-                    list_status="L", list_date=first, exchange="SZSE") for c in codes])
-                seed_rows(db, m.Sector, [dict(sector_id=101, source="SW", source_code="BIZ",
-                                            name="synthetic", level="L1")])
-                db.flush()
-                seed_rows(db, m.SectorMember, [dict(sector_id=101, ts_code=c,
-                                                   valid_from=first) for c in codes])
-                for day_index, day in enumerate(opens):
-                    rows = [dict(trade_date=day, ts_code=c, open=20, high=20.1,
-                                 low=19.9, close=20, pre_close=20, pct_chg=0,
-                                 vol=100000, amount=1000000) for c in codes]
-                    seed_rows(db, m.StockDaily, rows)
-                    seed_rows(db, m.StockAdjFactor, [dict(trade_date=day, ts_code=c,
-                                                        adj_factor=1) for c in codes])
-                    seed_rows(db, m.StockDailyBasic, [dict(trade_date=day, ts_code=c,
-                        close=20, total_mv=1000000, circ_mv=1000000) for c in codes])
-                    seed_rows(db, m.StockLimitDaily, [dict(trade_date=day, ts_code=c,
-                        pre_close=20, up_limit=22, down_limit=18) for c in codes])
-                    seed_rows(db, m.IndexDaily, [{**rows[0], "ts_code": c}
-                        for c in settings.strategy["benchmark"]["market_indices"]])
-                    seed_rows(db, m.DataQualityDaily, [dict(trade_date=day, dataset=d,
-                        status="PASS", expected_rows=0, actual_rows=0)
-                        for d in ("stock_st", "suspend_d")])
-                    if day_index % 30 == 0:
-                        db.commit()
-                db.commit()
-                report["server_version"] = db.scalar(text("SHOW server_version"))
-                if channel:
-                    report["alembic_revision"] = db.scalar(text(
-                        "SELECT version_num FROM alembic_version"))
+            with (measure.phase("initialization", "seed") if measure else nullcontext()):
+                with factory() as db:
+                    seed_rows(db, m.TradeCalendar, [dict(cal_date=d, is_open=d.weekday() < 5)
+                                                   for d in days])
+                    seed_rows(db, m.StockBasic, [dict(ts_code=c, name="synthetic",
+                        list_status="L", list_date=first, exchange="SZSE") for c in codes])
+                    seed_rows(db, m.Sector, [dict(sector_id=101, source="SW", source_code="BIZ",
+                                                name="synthetic", level="L1")])
+                    db.flush()
+                    seed_rows(db, m.SectorMember, [dict(sector_id=101, ts_code=c,
+                                                       valid_from=first) for c in codes])
+                    for day_index, day in enumerate(opens):
+                        rows = [dict(trade_date=day, ts_code=c, open=20, high=20.1,
+                                     low=19.9, close=20, pre_close=20, pct_chg=0,
+                                     vol=100000, amount=1000000) for c in codes]
+                        seed_rows(db, m.StockDaily, rows)
+                        seed_rows(db, m.StockAdjFactor, [dict(trade_date=day, ts_code=c,
+                                                            adj_factor=1) for c in codes])
+                        seed_rows(db, m.StockDailyBasic, [dict(trade_date=day, ts_code=c,
+                            close=20, total_mv=1000000, circ_mv=1000000) for c in codes])
+                        seed_rows(db, m.StockLimitDaily, [dict(trade_date=day, ts_code=c,
+                            pre_close=20, up_limit=22, down_limit=18) for c in codes])
+                        seed_rows(db, m.IndexDaily, [{**rows[0], "ts_code": c}
+                            for c in settings.strategy["benchmark"]["market_indices"]])
+                        seed_rows(db, m.DataQualityDaily, [dict(trade_date=day, dataset=d,
+                            status="PASS", expected_rows=0, actual_rows=0)
+                            for d in ("stock_st", "suspend_d")])
+                        if day_index % 30 == 0:
+                            db.commit()
+                    db.commit()
+                    report["server_version"] = db.scalar(text("SHOW server_version"))
+                    if channel:
+                        report["alembic_revision"] = db.scalar(text(
+                            "SELECT version_num FROM alembic_version"))
             report["raw_daily_rows"] = len(opens) * len(codes)
             report["dataset_protocol"] = "constant-price-frozen-audit-v2"
             report["raw_snapshot"] = {}
