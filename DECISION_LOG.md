@@ -535,3 +535,13 @@ G01/G02/G03/G04/G05 是治理与跨设备同步标签，不重命名既有 BIZ-P
 - 取舍：仅测试在准备阶段冻结时钟，before_start恢复真实单调时间，启动/执行阶段原250ms预算和清理有界等待保持；启动前拒绝与启动后故障分别验证，保留真实固定模拟子进程、14场景、原回收/首因/prefix/授权断言。相同注入6 GREEN；本机监督器111、合同/导入隔离/parity 197、安全插件/脱敏155、FACTOR-02 150项通过。治理/历史合同、全仓Ruff及diff检查通过；新SHA完整CI仍按实际结果验收。
 - 安全诊断复用既有机制，仅对固定审阅文件Blob、函数、14合法参数节点和七断言位置扩展标签；未知身份/位置/异常返回UNKNOWN，原observer白名单、JUnit脱敏、测试结果/选择/覆盖率不变，不输出异常消息或局部变量。
 - 资源及交付：负责人另批1个无网络App供15分钟总执行预算回归，无PG/新卷，不启动旧容器；旧波次3d368d02-ee6a-40cc-92e5-e3d9d3b62e09、原8小时预算、原失败资源、已停止诊断资源、证据/stash/backup ref保留，业务根0，新波次未授权，LOCAL_ONLY及NOT_MEASURED不变。有效整改通过必要回归后正常提交推送master，新SHA仅一次既有四条CI；任一失败保留证据并停止，交独立审阅，不自动开始性能负载或FACTOR-03。S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、V4 execution_authorized=false、PERFORMANCE_OPEN保持。
+
+<a id="dec-20261202-biz-perf-factor-02-resume-02"></a>
+
+## DEC-20261202-BIZ-PERF-FACTOR-02-RESUME-02：工程审阅通过、新波次授权与历史现场差异待确认
+
+- 正式审阅：CI-STABILITY-01 REVIEW_PASS、CPD-FIX-01 ENGINEERING_PASS，CI_HOLD解除；工程1f75b680五条同SHA首次CI成功，8686 passed/0 failed/1既有skip、90.04%，业务4f78d020不变。不回填旧失败根因，不重复旧SHA完整CI。
+- 负责人已批准一个独立新波次、1PG/1卷/最多9个串行App及独立8小时预算，沿原规模、监督和失败停止合同完成CP-D至CP-H；不逐臂重复请示，不实施优化或进入FACTOR-03。
+- 实际只读宿主预检通过，Docker Linux/WSL2、内存/CPU、活动VHDX、主/独立备用证据卷满足启动阈值；普通preflight未创建wave.json。历史精确ID核对发现原失败App、两个PG17诊断容器和CI-STABILITY容器已不在当前daemon，原PG已Exit255，原因待负责人说明。原PG/两卷、镜像、六项关键原证据哈希、stash/backup ref仍保留，不把当前资源缺失误记为本轮删除。
+- 取舍：原现场保护证据不完整时停于CP-D，不启动新波次或消费新预算。新增资源0、根任务0、三规模各0/3，基线NOT_MEASURED；LOCAL_ONLY原始证据保存本次检查和差异。历史波次仍封闭，原预算不重置，未知原因不自动重建或补跑。治理仅登记真实结果，最新提交结果独立核验。
+- 安全：S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、R1 V4 execution_authorized=false、PERFORMANCE_OPEN；不访问生产/TuShare，不修改测量/业务/阈值或停止删除既有资源。下一步先核实现场差异及恢复条件，交ChatGPT独立审阅。
