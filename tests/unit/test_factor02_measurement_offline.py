@@ -662,3 +662,409 @@ def test_sql_attribution_does_not_recompile_the_same_orm_shape_for_every_event(m
     assert frozen["sql_attempts"] == {"SELECT": 100}
     assert set(key[0] for key in frozen["sql"]) == {"task_control"}
     assert len(calls) == 1
+
+
+@pytest.fixture
+def active_disk(monkeypatch, tmp_path):
+    from scripts.diagnostics import factor_recovery_r6_host_disk_guard as disk
+
+    path = tmp_path / "docker_data.vhdx"
+    path.write_bytes(b"x" * 128)
+    metadata = disk.file_metadata(path)
+    state = dict(metadata=metadata, reads=0, allocations=[64, 96], volumes=["volume"] * 3,
+                 configured=path, elapsed=0, wall_elapsed=0, changes={})
+    def stat(p, *args):
+        state["reads"] += 1
+        if state["reads"] > 1:
+            for key, delta in state["changes"].items():
+                state["metadata"][key] += delta
+        return dict(state["metadata"], path=str(p))
+    monkeypatch.setattr(disk, "file_metadata", stat)
+    monkeypatch.setattr(disk, "discover_vhdx", lambda: state["configured"])
+    monkeypatch.setattr(disk, "fixed_volume", lambda *a: dict(
+        root=str(tmp_path), identity=state["volumes"].pop(0), drive_type=3))
+    monkeypatch.setattr(disk, "disk_metrics", lambda *a: dict(
+        total_bytes=1000, free_bytes=500-state["reads"]))
+    monkeypatch.setattr(m, "allocated_bytes", lambda p: state["allocations"].pop(0))
+    monkeypatch.setattr(m, "monotonic", lambda: 10 if not state["reads"] else
+                        10+state["elapsed"])
+    monkeypatch.setattr(m, "time", lambda: 100 if not state["reads"] else
+                        100+state["wall_elapsed"])
+    return path, state
+
+
+@pytest.mark.parametrize("field,increment", [("modified_ns", 1), ("size", 32)])
+def test_active_vhdx_dynamic_growth_is_not_replacement(active_disk, monkeypatch, field, increment):
+    path, state = active_disk
+    state["changes"] = {field: increment}
+    value = m.measure_host(path)
+    assert value["logical"] == state["metadata"]["size"]
+    assert value["allocated"] == 96
+    assert value["host_free"] <= 499
+
+
+@pytest.mark.parametrize("field", ["device", "inode"])
+def test_active_vhdx_replacement_during_allocation_is_rejected(active_disk, monkeypatch, field):
+    path, state = active_disk
+    def replace(p):
+        state["metadata"][field] += 1
+        return 64
+    monkeypatch.setattr(m, "allocated_bytes", replace)
+    with pytest.raises(ValueError, match="F02_VHDX_IDENTITY"):
+        m.measure_host(path)
+
+
+def test_active_vhdx_volume_replacement_is_rejected(active_disk):
+    path, state = active_disk
+    state["volumes"][1] = "replacement"
+    with pytest.raises(ValueError, match="F02_VHDX_IDENTITY"):
+        m.measure_host(path)
+
+
+def test_active_vhdx_configuration_mismatch_is_rejected(active_disk):
+    path, state = active_disk
+    state["configured"] = path.with_name("other.vhdx")
+    with pytest.raises(ValueError, match="F02_CONFIGURED_VHDX_MISMATCH"):
+        m.measure_host(path)
+
+
+@pytest.mark.parametrize("value", [None, 0, -1, True, float("nan")])
+def test_active_vhdx_unknown_allocation_is_not_zero(active_disk, value):
+    path, state = active_disk
+    state["allocations"] = [value, value]
+    with pytest.raises(ValueError, match="F02_ALLOCATED_SIZE_FAILED"):
+        m.measure_host(path)
+
+
+@pytest.mark.parametrize("elapsed,wall", [(6, 6), (-1, 0), (1, -1), (1, 6), (0, float("nan"))])
+def test_active_vhdx_stale_or_changed_clock_is_rejected(active_disk, elapsed, wall):
+    path, state = active_disk
+    state.update(elapsed=elapsed, wall_elapsed=wall)
+    with pytest.raises(ValueError, match="F02_SAMPLE_STALE"):
+        m.measure_host(path)
+
+
+def test_active_vhdx_capacity_shrink_is_unconfirmed(active_disk):
+    path, state = active_disk
+    state["allocations"] = [96, 64]
+    with pytest.raises(ValueError, match="F02_VHDX_CAPACITY_INCONSISTENT"):
+        m.measure_host(path)
+
+
+@pytest.fixture
+def preflight_cli(monkeypatch, tmp_path):
+    from scripts.diagnostics import factor_recovery_r6_host_disk_guard as disk
+
+    primary, fallback = tmp_path/"primary", tmp_path/"fallback"
+    primary.mkdir()
+    fallback.mkdir()
+    output = primary/"preflight.json"
+    argv = ["factor02", "--preflight", "--evidence", str(primary), "--fallback", str(fallback),
+            "--output", str(output)]
+    monkeypatch.setattr("sys.argv", argv)
+    monkeypatch.setattr(s, "docker", lambda *a: "linux")
+    monkeypatch.setattr(disk, "discover_vhdx", lambda p: tmp_path/"fake.vhdx")
+    monkeypatch.setattr(s, "host_preflight", lambda *a: sample())
+    return primary, fallback, output, argv
+
+
+@pytest.mark.parametrize("begin", [False, True])
+def test_preflight_reports_actual_wave_creation(preflight_cli, begin):
+    primary, _, output, argv = preflight_cli
+    if begin:
+        argv.append("--begin-wave")
+    assert s.main() == 0
+    result = json.loads(output.read_text())
+    assert result["wave_started"] is begin
+    assert (primary/"wave.json").exists() is begin
+
+
+def test_begin_wave_cannot_overwrite_existing_or_closed_wave(preflight_cli):
+    primary, _, output, argv = preflight_cli
+    wave = s.open_wave(primary, sample())
+    m.write_new(primary/"wave.blocked.json", {"status": "UNCONFIRMED"})
+    before = (primary/"wave.json").read_bytes()
+    argv.append("--begin-wave")
+    assert s.main() == 2
+    assert (primary/"wave.json").read_bytes() == before
+    assert json.loads(output.read_text())["wave_started"] is False
+    assert json.loads(before) == wave
+
+
+def test_wave_survives_receipt_write_failure_without_restarting_budget(
+        preflight_cli, monkeypatch, capsys):
+    primary, _, output, argv = preflight_cli
+    argv.append("--begin-wave")
+    writer = s.write_new
+    def fail_receipt(path, value):
+        if Path(path) == output:
+            raise OSError("synthetic private output detail")
+        writer(path, value)
+    monkeypatch.setattr(s, "write_new", fail_receipt)
+    assert s.main() == 2
+    result = json.loads(capsys.readouterr().out)
+    assert result["wave_started"] is True
+    assert result["error_code"] == "F02_PREFLIGHT_RECEIPT_FAILED"
+    before = (primary/"wave.json").read_bytes()
+    assert s.main() == 2
+    assert (primary/"wave.json").read_bytes() == before
+
+
+def test_initial_failure_records_safe_stage_and_code(monkeypatch, tmp_path):
+    s.open_wave(tmp_path, sample())
+    monkeypatch.setattr(s, "verify_wave_inventory", lambda *a:
+                        (_ for _ in ()).throw(ValueError("F02_CONTAINER_COUNT")))
+    monkeypatch.setattr(s, "LiveObservation", lambda *a: SimpleNamespace())
+    result = s.monitor(dict(arm_index=1, scale="Smoke", run_id="run"),
+                       tmp_path, tmp_path, tmp_path/"supervisor-1.json")
+    assert result["failure_stage"] == "WAVE_INVENTORY"
+    assert result["error_code"] == "F02_CONTAINER_COUNT"
+    assert result["error_class"] == "ValueError"
+
+
+@pytest.mark.parametrize("point", ["constructor", "claim", "first_evidence", "lease"])
+def test_every_initial_failure_closes_wave_and_never_issues_admission(
+        monkeypatch, tmp_path, point):
+    s.open_wave(tmp_path, sample())
+    monkeypatch.setattr(s, "verify_wave_inventory", lambda *a: None)
+    def observer(*a):
+        if point == "constructor":
+            raise ValueError("F02_fake_password_not_a_whitelisted_code")
+        return SimpleNamespace(collect=lambda: sample() | {"sampled": s.time.monotonic()})
+    monkeypatch.setattr(s, "LiveObservation", observer)
+    writer, renew = s.write_new, s.renew_lease
+    def write(path, value):
+        if ((point == "claim" and Path(path).name == "claim-1.json") or
+                (point == "first_evidence" and Path(path).name.startswith("sample-"))):
+            raise OSError("synthetic private connection detail")
+        writer(path, value)
+    def lease(path, value):
+        if point == "lease" and value["state"] == "ADMITTED":
+            raise OSError("synthetic private connection detail")
+        renew(path, value)
+    monkeypatch.setattr(s, "write_new", write)
+    monkeypatch.setattr(s, "renew_lease", lease)
+    result = s.monitor(dict(arm_index=1, scale="Smoke", run_id="run", harness_sha="a"*40,
+        app_id="b"*64, pg_id="c"*64, app_image="app", pg_image="pg"),
+        tmp_path, tmp_path, tmp_path/"supervisor-1.json")
+    assert result["status"] == "UNCONFIRMED" and result["cleanup"] == "RETAINED"
+    assert json.loads((tmp_path/"lease.json").read_text())["state"] == "REVOKED"
+    assert (tmp_path/"wave.blocked.json").is_file()
+    assert "private" not in json.dumps(result) and "password" not in json.dumps(result)
+    before = {p.name: p.read_bytes() for p in tmp_path.iterdir()}
+    with pytest.raises(ValueError, match="F02_WAVE_BLOCKED"):
+        s.monitor(dict(arm_index=1, scale="Smoke", run_id="run"),
+                  tmp_path, tmp_path, tmp_path/"supervisor-1.json")
+    assert before == {p.name: p.read_bytes() for p in tmp_path.iterdir()}
+
+
+@pytest.mark.parametrize("kind", ["network", "reparse", "symlink"])
+def test_active_vhdx_path_checks_are_retained(active_disk, monkeypatch, kind):
+    import stat
+
+    path, _ = active_disk
+    original = Path.lstat
+    def metadata(p, *a, **k):
+        value = original(p, *a, **k)
+        if p == path:
+            return SimpleNamespace(st_mode=stat.S_IFLNK if kind == "symlink" else value.st_mode,
+                                   st_file_attributes=0x400 if kind == "reparse" else 0)
+        return value
+    monkeypatch.setattr(Path, "lstat", metadata)
+    with pytest.raises(ValueError):
+        m.measure_host("//server/private.vhdx" if kind == "network" else path)
+
+
+def test_active_vhdx_allocation_read_error_is_not_a_zero_sample(active_disk, monkeypatch):
+    path, _ = active_disk
+    def unavailable(p):
+        raise OSError("synthetic allocation unavailable")
+    monkeypatch.setattr(m, "allocated_bytes", unavailable)
+    with pytest.raises(OSError):
+        m.measure_host(path)
+
+
+def test_active_vhdx_real_replacement_cannot_supply_another_files_allocation(
+        active_disk, monkeypatch):
+    import os
+
+    path, _ = active_disk
+    replacement = path.with_name("replacement.vhdx")
+    replacement.write_bytes(b"y" * 128)
+    def allocation(p):
+        if os.name == "nt":
+            with pytest.raises(PermissionError):
+                os.replace(replacement, p)  # The held Windows read handle denies deletion.
+        else:
+            os.replace(replacement, p)
+        return 64
+    monkeypatch.setattr(m, "allocated_bytes", allocation)
+    if os.name == "nt":
+        assert m.measure_host(path)["allocated"] == 64
+        assert path.read_bytes() == b"x" * 128
+    else:
+        # Use real pathname metadata too: the held fd still identifies the old inode.
+        from scripts.diagnostics import factor_recovery_r6_host_disk_guard as disk
+        monkeypatch.setattr(disk, "file_metadata", lambda p: dict(
+            path=str(p), size=p.stat().st_size, device=p.stat().st_dev,
+            inode=p.stat().st_ino, modified_ns=p.stat().st_mtime_ns))
+        with pytest.raises(ValueError, match="F02_VHDX_IDENTITY"):
+            m.measure_host(path)
+
+
+@pytest.mark.parametrize("field", ["logical", "allocated"])
+def test_active_sampler_does_not_relax_wave_growth_limit(field):
+    initial = sample()
+    initial[field] += 10*m.GIB
+    baseline = dict(initial, **{field: initial[field]-8*m.GIB})
+    resource = m.ResourceGuard("Medium", initial, wave_started=0, arm_started=0,
+                               wave_growth_start=baseline)
+    with pytest.raises(ValueError, match="F02_WAVE_DISK_GROWTH"):
+        resource.check(initial, now=0)
+
+
+@pytest.mark.parametrize("phase,stage,code", [
+    ("container", "CONTAINER_IDENTITY", "F02_CONTAINER_BOUNDARY"),
+    ("pg", "PG_IDENTITY", "F02_PG_CONFIGURATION"),
+    ("host", "HOST_VHDX", "F02_ALLOCATED_SIZE_FAILED"),
+    ("metrics", "CONTAINER_RESOURCES", "F02_CONTAINER_RESOURCES_FAILED"),
+    ("guard", "RESOURCE_GUARD", "F02_HOST_RAM"),
+])
+def test_real_initial_observation_failure_stages(monkeypatch, tmp_path, phase, stage, code):
+    s.open_wave(tmp_path, sample())
+    config = dict(arm_index=1, scale="Smoke", run_id="00000000-0000-0000-0000-000000000001",
+        wave_id="00000000-0000-0000-0000-000000000002", harness_sha="a"*40,
+        output_name="arm-1.json", marker="synthetic", system_identifier="123",
+        vhdx="synthetic.vhdx", app_id="b"*64, pg_id="c"*64)
+    def inspected(self):
+        if phase == "container":
+            raise ValueError("F02_CONTAINER_BOUNDARY")
+        return {}, {}
+    def query(self, sql, database):
+        if phase == "pg":
+            return "{}"
+        return json.dumps(dict(version=17, marker="synthetic", system_identifier="123",
+            shared_buffers=m.GIB//2, work_mem=4*1024**2, max_connections=20,
+            autovacuum="on")) if "json_build_object" in sql else (
+                "template0\ntemplate1\npostgres\nfactor02_control_test")
+    def host(*a, **k):
+        raise ValueError("F02_ALLOCATED_SIZE_FAILED")
+    monkeypatch.setattr(s.LiveObservation, "inspected", inspected)
+    monkeypatch.setattr(s.LiveObservation, "query", query)
+    monkeypatch.setattr(s, "verify_wave_inventory", lambda *a: None)
+    monkeypatch.setattr(s, "host_preflight", host if phase == "host" else lambda *a, **k: sample())
+    monkeypatch.setattr(s, "docker", lambda *a, **k:
+                        (_ for _ in ()).throw(RuntimeError("synthetic password=never-log")))
+    if phase == "guard":
+        monkeypatch.setattr(s.LiveObservation, "_collect", lambda self:
+                            sample() | {"sampled": s.time.monotonic(), "host_ram_free": 0})
+    result = s.monitor(config, tmp_path, tmp_path, tmp_path/"supervisor-1.json")
+    assert (result["failure_stage"], result["error_code"]) == (stage, code)
+    assert result["run_id"] == config["run_id"] and result["arm_index"] == 1
+    assert result["lease_revocation"] == result["wave_closure"] == "CONFIRMED"
+    assert "never-log" not in json.dumps(result)
+
+
+@pytest.mark.parametrize("failure", ["lease", "primary_block", "all_block", "receipt"])
+def test_failure_protections_are_attempted_independently(monkeypatch, tmp_path, failure):
+    primary, fallback = tmp_path/"primary", tmp_path/"fallback"
+    primary.mkdir()
+    fallback.mkdir()
+    s.open_wave(primary, sample())
+    monkeypatch.setattr(s, "LiveObservation", lambda *a: SimpleNamespace())
+    monkeypatch.setattr(s, "verify_wave_inventory", lambda *a:
+                        (_ for _ in ()).throw(ValueError("F02_CONTAINER_COUNT")))
+    writer, attempted = s.write_new, []
+    def write(path, value):
+        path = Path(path)
+        attempted.append(path.name)
+        if ((failure == "lease" and path.name == "lease.pending") or
+            (failure == "primary_block" and path == primary/"wave.blocked.json") or
+            (failure == "all_block" and path.name == "wave.blocked.json") or
+            (failure == "receipt" and path.name == "supervisor-1.json")):
+            raise OSError("synthetic private data")
+        writer(path, value)
+    monkeypatch.setattr(s, "write_new", write)
+    result = s.monitor(dict(arm_index=1, scale="Smoke", run_id="run"),
+                       primary, fallback, primary/"supervisor-1.json")
+    assert result["cleanup"] == "RETAINED" and result["status"] == "UNCONFIRMED"
+    assert {"lease.pending", "wave.blocked.json", "supervisor-1.json"} <= set(attempted)
+    if failure == "lease":
+        assert result["lease_revocation"] == "UNCONFIRMED"
+    elif failure == "all_block":
+        assert result["wave_closure"] == "UNCONFIRMED"
+    elif failure == "receipt":
+        assert result["receipt_persistence"] == "UNCONFIRMED"
+    if failure != "all_block":
+        with pytest.raises(ValueError, match="F02_WAVE_BLOCKED"):
+            s.monitor(dict(arm_index=1, scale="Smoke", run_id="run"),
+                      primary, fallback, primary/"supervisor-1.json")
+
+
+@pytest.mark.parametrize("partial", [False, True])
+def test_wave_write_failure_never_claims_success_or_resets_clock(
+        preflight_cli, monkeypatch, partial):
+    primary, _, output, argv = preflight_cli
+    argv.append("--begin-wave")
+    writer = s.write_new
+    def fail_wave(path, value):
+        if Path(path).name == "wave.json":
+            if partial:
+                Path(path).write_bytes(b'{"started_monotonic":')
+            raise OSError("synthetic write failure")
+        writer(path, value)
+    monkeypatch.setattr(s, "write_new", fail_wave)
+    assert s.main() == 2
+    result = json.loads(output.read_text())
+    assert result["wave_started"] is (None if partial else False)
+    assert result["wave_persistence"] == ("UNCONFIRMED" if partial else "NOT_CREATED")
+    if partial:
+        before = (primary/"wave.json").read_bytes()
+        with pytest.raises(ValueError, match="F02_WAVE_EXISTS"):
+            s.open_wave(primary, sample())
+        assert (primary/"wave.json").read_bytes() == before
+
+
+@pytest.mark.parametrize("changes,code", [
+    ({"host_ram_free": 9*m.GIB}, "F02_HOST_RAM"),
+    ({"host_free": 19*m.GIB}, "F02_HOST_DISK"),
+])
+def test_initial_host_floors_stay_stricter_than_running_floors(changes, code):
+    value = sample() | changes
+    guard().check(value, now=0)
+    with pytest.raises(ValueError, match=code):
+        guard().check(value, now=0, preflight=True)
+
+
+@pytest.mark.parametrize("exc", [ValueError("F02_password=synthetic-secret"),
+    RuntimeError("synthetic-secret"), type("synthetic_secret_class", (Exception,), {})(
+        "synthetic-secret")])
+def test_unknown_errors_never_publish_messages_or_arbitrary_class_names(exc):
+    value = s.safe_failure(exc)
+    assert value["error_code"] == "F02_UNKNOWN_EXCEPTION"
+    assert "secret" not in json.dumps(value) and "password" not in json.dumps(value)
+
+
+def test_configuration_is_checked_again_after_allocation(active_disk, monkeypatch):
+    path, state = active_disk
+    def allocation(p):
+        state["configured"] = path.with_name("other.vhdx")
+        return 64
+    monkeypatch.setattr(m, "allocated_bytes", allocation)
+    with pytest.raises(ValueError, match="F02_CONFIGURED_VHDX_MISMATCH"):
+        m.measure_host(path)
+
+
+@pytest.mark.parametrize("change,code", [
+    ({"scale": "Small"}, "F02_ARM_ORDER"),
+    ({"arm_index": 2}, "F02_WAVE_VALIDATION_FAILED"),
+])
+def test_initial_wave_validation_also_revokes_and_closes(monkeypatch, tmp_path, change, code):
+    s.open_wave(tmp_path, sample())
+    config = dict(arm_index=1, scale="Smoke", run_id="run") | change
+    result = s.monitor(config, tmp_path, tmp_path,
+                       tmp_path/f"supervisor-{config['arm_index']}.json")
+    assert result["failure_stage"] == "WAVE_VALIDATION"
+    assert result["error_code"] == code
+    assert (tmp_path/"wave.blocked.json").exists()
+    assert json.loads((tmp_path/"lease.json").read_text())["state"] == "REVOKED"

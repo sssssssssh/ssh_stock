@@ -29,6 +29,50 @@ from scripts.factor02_measurement import (
 )
 
 DOCKER_DEADLINE = ContextVar("factor02_docker_deadline", default=None)
+ADMISSION_STAGE = ContextVar("factor02_admission_stage", default="UNKNOWN")
+FAILURE_STAGES = frozenset({"UNKNOWN", "WAVE_INVENTORY", "OBSERVER_SETUP", "CLAIM",
+    "CONTAINER_IDENTITY", "PG_IDENTITY", "HOST_VHDX", "CONTAINER_RESOURCES",
+    "EXECUTOR_EVIDENCE", "RESOURCE_GUARD", "INITIAL_EVIDENCE", "INITIAL_LEASE",
+    "WAVE_VALIDATION"})
+STAGE_ERROR_CODES = {stage: "F02_"+stage+"_FAILED" for stage in FAILURE_STAGES
+                     if stage != "UNKNOWN"}
+# Only exact literal codes are publishable, never an exception message/prefix.
+SAFE_ERROR_CODES = frozenset({
+    "F02_CONTAINER_COUNT", "F02_MULTIPLE_PG", "F02_ATTEMPT_ID_REUSED", "F02_OUTPUT_PATH",
+    "F02_RUN_ID", "F02_WAVE_ID", "F02_HARNESS_ID", "F02_CONTAINER_ID",
+    "F02_CONTAINER_OWNERSHIP", "F02_CONTAINER_BOUNDARY", "F02_NETWORK", "F02_PG_MOUNT",
+    "F02_PG_VOLUME_OWNERSHIP", "F02_EXTERNAL_PG_VOLUME", "F02_APP_BOUNDARY",
+    "F02_ESCAPE_MOUNT", "F02_RUN_OWNERSHIP", "F02_APP_MOUNTS", "F02_APP_ENTRYPOINT",
+    "F02_APP_COMMAND", "F02_PG_CONFIGURATION", "F02_UNEXPECTED_DATABASES",
+    "F02_VHDX_IDENTITY", "F02_CONFIGURED_VHDX_MISMATCH", "F02_ALLOCATED_SIZE_UNAVAILABLE",
+    "F02_ALLOCATED_SIZE_FAILED", "F02_VHDX_CAPACITY_INCONSISTENT", "F02_SAMPLE_STALE",
+    "F02_LINUX_ENGINE_REQUIRED", "F02_FALLBACK_VOLUME_NOT_INDEPENDENT",
+    "F02_WINDOWS_HOST_REQUIRED", "F02_HOST_RAM_UNAVAILABLE", "F02_RESOURCE_DEFERRED",
+    "F02_CONTAINER_METRICS", "F02_CONTAINER_METRIC_IDENTITY", "F02_DOCKER_METRIC",
+    "F02_CGROUP_UNAVAILABLE", "F02_CGROUP_CURRENT_UNAVAILABLE", "F02_APP_RSS",
+    "F02_CONTAINER_FILESYSTEM", "F02_ROOT_IDENTITY", "F02_ROOT_CLOCK",
+    "F02_ROOT_START_MISSING", "F02_DATABASE_CREATION_UNCONFIRMED", "F02_DATABASE_NAME",
+    "F02_DATABASE_OWNERSHIP", "F02_DATABASE_IDENTITY", "F02_EVIDENCE_LINK",
+    "F02_WAVE_VHDX_IDENTITY", "F02_RESOURCE_NOT_MEASURED", "F02_RESOURCE_INVALID",
+    "F02_SUPERVISOR_LOST", "F02_RUNNER_LOST", "F02_DEADLINE", "F02_USER_CANCEL",
+    "F02_OUTPUT_FAILED", "F02_OOM", "F02_HOST_DISK", "F02_HOST_RAM",
+    "F02_DOCKER_RESOURCES", "F02_FILESYSTEM_SPACE", "F02_ARM_DISK_GROWTH",
+    "F02_WAVE_DISK_GROWTH", "F02_DATABASE_GROWTH", "F02_EVIDENCE_BUDGET",
+    "F02_APP_MEMORY", "F02_PG_MEMORY", "F02_ROOT_TIMEOUT", "F02_HEARTBEAT_STALE",
+    "F02_DOCKER_UNAVAILABLE", "F02_WAVE_BLOCKED", "F02_WAVE_EXISTS",
+    "F02_WAVE_CLOCK_CHANGED", "F02_ARM_ORDER", "F02_PREVIOUS_ARM_INCOMPLETE",
+    "F02_INSUFFICIENT_REMAINING_BUDGET"})
+
+
+def safe_failure(exc, stage="UNKNOWN"):
+    name = type(exc).__name__ if type(exc) in {
+        ValueError, OSError, FileNotFoundError, FileExistsError, PermissionError,
+        TimeoutError, ConnectionError, RuntimeError, KeyError, TypeError,
+        json.JSONDecodeError, subprocess.TimeoutExpired} else "Exception"
+    code = exc.args[0] if type(exc) is ValueError and len(exc.args) == 1 else None
+    return dict(error_class=name, error_code=code if type(code) is str
+                and code in SAFE_ERROR_CODES else STAGE_ERROR_CODES.get(
+                    stage, "F02_UNKNOWN_EXCEPTION"))
 
 
 def docker(*args, timeout=5):
@@ -200,8 +244,10 @@ class LiveObservation:
 
     def _collect(self):
         began = time.monotonic()
+        ADMISSION_STAGE.set("CONTAINER_IDENTITY")
         app, pg = self.inspected()
         if not self.pg_identity_checked:
+            ADMISSION_STAGE.set("PG_IDENTITY")
             actual = json.loads(self.query("SELECT json_build_object('version',"
                 "current_setting('server_version_num')::int/10000,'marker',"
                 "current_setting('v14.test_instance',true),'system_identifier',"
@@ -219,8 +265,10 @@ class LiveObservation:
             require(databases == {"template0", "template1", "postgres", "factor02_control_test"},
                     "F02_UNEXPECTED_DATABASES")
             self.pg_identity_checked = True
+        ADMISSION_STAGE.set("HOST_VHDX")
         host = host_preflight(self.config["vhdx"], self.evidence, self.fallback, launch=False)
         # Running floors are checked by ResourceGuard, not the launch floors.
+        ADMISSION_STAGE.set("CONTAINER_RESOURCES")
         stats = [json.loads(line) for line in docker("stats", "--no-stream", "--no-trunc",
             "--format", "{{json .}}", self.config["app_id"], self.config["pg_id"]).splitlines()]
         require(len(stats) == 2, "F02_CONTAINER_METRICS")
@@ -243,6 +291,7 @@ class LiveObservation:
             row = docker("exec", identity, "df", "-B1", "--output=avail", path).splitlines()
             require(len(row) == 2 and row[1].strip().isdigit(), "F02_CONTAINER_FILESYSTEM")
             free.append(int(row[1]))
+        ADMISSION_STAGE.set("EXECUTOR_EVIDENCE")
         root = self.output.with_suffix(".root.json")
         root_start = self.output.with_suffix(".root-start.json")
         if root_start.exists() and self.root_started is None:
@@ -393,6 +442,8 @@ class LiveObservation:
 
 
 def open_wave(evidence, host):
+    require(not (Path(evidence)/"wave.blocked.json").exists(), "F02_WAVE_BLOCKED")
+    require(not (Path(evidence)/"wave.json").exists(), "F02_WAVE_EXISTS")
     value = dict(started_monotonic=time.monotonic(), started_epoch=time.time(),
                  logical=host["logical"], allocated=host["allocated"], identity=host["identity"])
     write_new(Path(evidence)/"wave.json", value)
@@ -421,61 +472,89 @@ def monitor(config, evidence, fallback, output):
     duration = {"Smoke": 1800, "Small": 2700, "Medium": 4500}[config["scale"]]
     token = DOCKER_DEADLINE.set(min(time.monotonic()+duration,
                                    wave["started_monotonic"]+8*3600))
+    stage_token = ADMISSION_STAGE.set("UNKNOWN")
     try:
         return monitor_arm(config, evidence, fallback, output)
     finally:
         DOCKER_DEADLINE.reset(token)
+        ADMISSION_STAGE.reset(stage_token)
 
 
 def monitor_arm(config, evidence, fallback, output):
     """One arm only; provisioning stays an explicit normal Docker operation."""
     wave = json.loads((Path(evidence)/"wave.json").read_text())
-    require(abs((time.monotonic()-wave["started_monotonic"])
-                - (time.time()-wave["started_epoch"])) <= 5, "F02_WAVE_CLOCK_CHANGED")
     index = config["arm_index"]
     require(type(index) is int and 1 <= index <= 9, "F02_ARM_COUNT")
     expected = ("Smoke", "Small", "Medium")[(index-1)//3]
-    require(config["scale"] == expected, "F02_ARM_ORDER")
-    for previous in range(1, index):
-        prior = json.loads((Path(evidence)/f"supervisor-{previous}.json").read_text())
-        require(prior["status"] == "COMPLETE" and prior["cleanup"]
-                == "CONFIRMED_OWNED_DATABASE_ABSENT", "F02_PREVIOUS_ARM_INCOMPLETE")
-    require(not (Path(evidence)/"wave.blocked.json").exists(), "F02_WAVE_BLOCKED")
+    require(not any((Path(p)/"wave.blocked.json").exists() for p in (evidence, fallback)),
+            "F02_WAVE_BLOCKED")
     duration = {"Smoke": 1800, "Small": 2700, "Medium": 4500}[expected]
-    require(time.monotonic()+duration < wave["started_monotonic"]+8*3600,
-            "F02_INSUFFICIENT_REMAINING_BUDGET")
-    require(Path(output) == Path(evidence)/f"supervisor-{index}.json", "F02_OUTPUT_PATH")
-    write_new(Path(evidence)/f"claim-{index}.json", config)
-    observer = LiveObservation(config, evidence, fallback)
+    canonical_output = Path(evidence)/f"supervisor-{index}.json"
     started = time.monotonic()
-    try:
-        verify_wave_inventory(config, evidence)
-        first = observer.collect()
-        guard = ResourceGuard(expected, first, wave_started=wave["started_monotonic"],
-                              arm_started=started, wave_growth_start=wave)
-        guard.check(first, now=time.monotonic(), preflight=True)
-    except Exception as exc:
-        result = dict(status="UNCONFIRMED", cleanup="RETAINED", arm_index=index,
-                      run_id=config["run_id"], error_class=type(exc).__name__,
-                      reason="F02_INITIAL_ADMISSION_FAILED")
-        renew_lease(Path(evidence)/"lease.json", dict(state="REVOKED", run_id=config["run_id"]))
-        persist_result(output, fallback, result)
-        persist_result(Path(evidence)/"wave.blocked.json", fallback, result)
-        return result
-    lease = dict(run_id=config["run_id"], business_sha=BASE, harness_sha=config["harness_sha"],
-                 app_id=config["app_id"], pg_id=config["pg_id"], state="ADMITTED",
-                 app_image=config["app_image"], pg_image=config["pg_image"],
-                 hard_deadline_epoch=time.time()+DOCKER_DEADLINE.get()-time.monotonic())
     samples = 0
 
     def emit(value):
         nonlocal samples
+        ADMISSION_STAGE.set("INITIAL_EVIDENCE")
         write_new(Path(evidence)/f"sample-{index}-{samples:05d}.json", value)
         samples += 1
         lease["observed_epoch"] = time.time()
+        ADMISSION_STAGE.set("INITIAL_LEASE")
         renew_lease(Path(evidence)/"lease.json", lease)
 
-    emit(first)
+    try:
+        ADMISSION_STAGE.set("WAVE_VALIDATION")
+        require(abs((time.monotonic()-wave["started_monotonic"])
+                    - (time.time()-wave["started_epoch"])) <= 5, "F02_WAVE_CLOCK_CHANGED")
+        require(config["scale"] == expected, "F02_ARM_ORDER")
+        for previous in range(1, index):
+            prior = json.loads((Path(evidence)/f"supervisor-{previous}.json").read_text())
+            require(prior["status"] == "COMPLETE" and prior["cleanup"]
+                    == "CONFIRMED_OWNED_DATABASE_ABSENT", "F02_PREVIOUS_ARM_INCOMPLETE")
+        require(time.monotonic()+duration < wave["started_monotonic"]+8*3600,
+                "F02_INSUFFICIENT_REMAINING_BUDGET")
+        require(Path(output) == canonical_output, "F02_OUTPUT_PATH")
+        ADMISSION_STAGE.set("CLAIM")
+        write_new(Path(evidence)/f"claim-{index}.json", config)
+        ADMISSION_STAGE.set("OBSERVER_SETUP")
+        observer = LiveObservation(config, evidence, fallback)
+        ADMISSION_STAGE.set("WAVE_INVENTORY")
+        verify_wave_inventory(config, evidence)
+        ADMISSION_STAGE.set("UNKNOWN")
+        first = observer.collect()
+        ADMISSION_STAGE.set("RESOURCE_GUARD")
+        guard = ResourceGuard(expected, first, wave_started=wave["started_monotonic"],
+                              arm_started=started, wave_growth_start=wave)
+        guard.check(first, now=time.monotonic(), preflight=True)
+        lease = dict(run_id=config["run_id"], business_sha=BASE, harness_sha=config["harness_sha"],
+                     app_id=config["app_id"], pg_id=config["pg_id"], state="ADMITTED",
+                     app_image=config["app_image"], pg_image=config["pg_image"],
+                     hard_deadline_epoch=time.time()+DOCKER_DEADLINE.get()-time.monotonic())
+        emit(first)
+    except Exception as exc:
+        stage = ADMISSION_STAGE.get()
+        result = dict(status="UNCONFIRMED", cleanup="RETAINED", arm_index=index,
+                      run_id=config["run_id"], **safe_failure(exc, stage),
+                      failure_stage=stage if stage in FAILURE_STAGES else "UNKNOWN",
+                      reason="F02_INITIAL_ADMISSION_FAILED")
+        # Attempt every protection independently; a failed write cannot skip
+        # blocking/receipt persistence. Never claim a revocation was confirmed
+        # when storage failed; the executor's existing stale-lease watchdog stays.
+        try:
+            renew_lease(Path(evidence)/"lease.json", dict(state="REVOKED", run_id=config["run_id"]))
+            result["lease_revocation"] = "CONFIRMED"
+        except Exception:
+            result["lease_revocation"] = "UNCONFIRMED"
+        try:
+            persist_result(Path(evidence)/"wave.blocked.json", fallback, result)
+            result["wave_closure"] = "CONFIRMED"
+        except Exception:
+            result["wave_closure"] = "UNCONFIRMED"
+        try:
+            result = persist_result(canonical_output, fallback, result)
+        except Exception:
+            result["receipt_persistence"] = "UNCONFIRMED"
+        return result
     result = observe_loop(guard, observer.collect, emit, observer.cancel, observer.stop,
                           executor_finished=observer.finished)
     result.update(arm_index=index, run_id=config["run_id"], samples=samples,
@@ -622,7 +701,12 @@ def main():
         return 0 if result["status"] == "COMPLETE" else 2
     result = {"schema": "factor02.preflight.v1", "business_sha": BASE,
               "status": "RESOURCE_DEFERRED", "root_attempts": 0,
-              "wave_started": False, "resources_created": 0}
+              "wave_started": False, "wave_persistence": "NOT_CREATED",
+              "resources_created": 0}
+    wave_path = args.evidence/"wave.json"
+    existed = wave_path.exists()
+    if existed:
+        result["wave_persistence"] = "EXISTING"
     try:
         from scripts.diagnostics.factor_recovery_r6_host_disk_guard import discover_vhdx
 
@@ -631,14 +715,24 @@ def main():
         path = discover_vhdx(args.vhdx)
         result["host"] = host_preflight(path, args.evidence, args.fallback)
         if args.begin_wave:
+            require(not (args.fallback/"wave.blocked.json").exists(), "F02_WAVE_BLOCKED")
             open_wave(args.evidence, result["host"])
+            result.update(wave_started=True, wave_persistence="CREATED")
         # This read-only stage never substitutes for App/PG inspect + live supervision.
         result["status"] = "HOST_READY_CONTAINER_ADMISSION_PENDING"
     except Exception as exc:
-        result["error_class"] = type(exc).__name__
-        result["error_code"] = str(exc) if isinstance(exc, ValueError) \
-            and str(exc).startswith("F02_") else "F02_PREFLIGHT_UNAVAILABLE"
-    write_new(args.output, result)
+        result.update(safe_failure(exc))
+        if args.begin_wave and not existed and wave_path.exists():
+            # A torn/uncertain write reserves the path too. Do not retry, remove,
+            # or silently assign a new clock after an unacknowledged persistence.
+            result.update(wave_started=None, wave_persistence="UNCONFIRMED")
+    result["wave_present"] = wave_path.exists()
+    try:
+        write_new(args.output, result)
+    except Exception:
+        result.update(error_code="F02_PREFLIGHT_RECEIPT_FAILED", receipt_persisted=False)
+        print(json.dumps({k: v for k, v in result.items() if k != "host"}))
+        return 2
     print(json.dumps({k: v for k, v in result.items() if k != "host"}))
     return 0 if result["status"] != "RESOURCE_DEFERRED" else 2
 

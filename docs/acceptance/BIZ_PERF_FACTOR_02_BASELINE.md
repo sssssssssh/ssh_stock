@@ -1,21 +1,40 @@
 # FACTOR-02 当前测量基线与接续（2026-12-01）
 
-**RESOURCE_DEFERRED / CP-D；PERFORMANCE_BASELINE=NOT_MEASURED。**
+**PARTIAL / CP-D / CPD-FIX-01 / FIXED_PENDING_REVIEW；PERFORMANCE_BASELINE=NOT_MEASURED。**
 FACTOR-01 REVIEW_PASS。业务固定 `4f78d02035c55c33bba5f46cbf16a154c1b2ff87`，
 本轮没有修改 backend、config、migrations、冻结源码、manifest 或工作流。
 测量器身份取本文件与工具所在的实际提交；同SHA工程结果查该提交的Actions，不能借用业务基准的CI。
 
 ## 当前实测事实
 
-Windows desktop-linux引擎不可达，独占预检结果为 `F02_DOCKER_UNAVAILABLE`。
-创建容器0、创建数据库0、根任务0；没有wave.json，8小时实验波次未启动。
-Smoke/Small/Medium均0/3，总0/9，耗时/中位数/范围/热点/输出等价均NOT_MEASURED。
-不得将FACTOR-01静态候选或历史报告当作本轮TOP5实测根因。
-PG minor、镜像、迁移、实时资源、执行域退出与成功清理尚未接线验证。
+前轮引擎不可达的预检和0/9记录保留为当时事实；RESUME本轮重新核验后，Docker 29.1.3 Linux/WSL2已恢复，Docker分配15.45GiB/12CPU，宿主启动预检可用12.18GiB。VHDX逻辑/实际分配初值36.36GiB，所在卷余量397.9GiB；主证据卷27.61GiB、独立备用卷1967.8GiB。宿主只读预检为HOST_READY_CONTAINER_ADMISSION_PENDING，不构成实时运行许可。
 
-原始预检为LOCAL_ONLY，受保护的唯一证据目录保留；主要回执提供本机位置。
-预检JSON SHA256：`ff627767fe6c4b2fcd96b497125c191b31661bf5da1f8d51ec910f8a1c1ce4e0`。
-这不构成跨电脑原始证据恢复；本摘要及代码/测试可通过正式Git恢复。
+本轮建立1个PG17.12（2CPU/3GiB）、1个本轮数据卷和第一臂App（2CPU/4GiB），无额外swap；PG network=none，App共享该私有网络命名空间，物理marker/system_identifier及4个初始数据库均核实。既有11个退出容器、旧PG和原有卷均未启动或清理。
+
+- wave_id：`3d368d02-ee6a-40cc-92e5-e3d9d3b62e09`。
+- Smoke第一臂run_id：`0791f91c-59e5-47c3-8ab5-1d24b9dcd324`。
+- 第一臂初始实时准入失败：UNCONFIRMED / F02_INITIAL_ADMISSION_FAILED；wave.blocked.json已封闭整波，lease已撤销。
+- 消费1/9准入尝试；业务根任务0、业务库0、有效性能样本0。Smoke/Small/Medium均0/3；中位数、输出等价、发布和TOP5均NOT_MEASURED。
+- App退出确认：Exit 1、PID 0、未OOM；监督进程退出2。PG和控制库/卷保留，未尝试DROP。没有第二次测量或新增第二臂。
+- 8小时wave.json实际已启动并原样保留；至封闭约221秒。该时钟不重置，剩余预算不构成补跑授权。已观察VHDX逻辑/实际分配增长32MiB，未见预算突破；完整运行资源约束未验证。
+
+初始异常仅保留ValueError及通用原因，原始精确拒绝点UNKNOWN。后续只读host_preflight曾抛出“VHDX identity changed during observation”；旧sample将size/mtime与device/inode整体比较，活动VHDX可能被误拒。另一单次带stat记录的只读采样未复现，稳定物理ID已记录；不能将此直接归因为最初拒绝。没有强制写盘、重跑臂或修改代码来制造复现。
+
+另外，RESUME时--begin-wave写入wave.json后预检输出仍wave_started=false；实际旧波次状态由未改写的wave.json和blocked文件确定。当时只记录问题，未改源码；本次CPD-FIX-01接续实施限定整改。
+
+负责人已通过CPD-FIX-01明确批准以下工程整改；不因此授权恢复旧波次或建立新波次。
+
+## CPD-FIX-01限定整改
+
+1. measure_host保持只读文件句柄，以device/inode、物理卷及Docker配置路径独立复核稳定身份；正常mtime/逻辑大小增长不等于替换。三次身份边界夹持两次实际分配读取，Windows句柄不共享删除；容量取已观测最大值、余量取最小值，缩减/矛盾/未知指标失败关闭。两个时钟保留原五秒窗口，有限采样不重试；原单臂/整波增长和剩余磁盘/内存阈值不变。旧R6及测试原样保留。
+2. 初始准入以固定阶段及白名单错误码记录error_class、failure_stage、error_code、run_id、arm_index及UNCONFIRMED/RETAINED；包含资源清单、容器边界、PG身份、宿主/VHDX、容器采样、ResourceGuard、claim/观察器构造/首份证据/lease。未知异常不发布消息、凭据或任意类名。失败保护分别尝试撤销lease、封闭波次及保存回执，某项存储异常不跳过其余措施，写入不确定明确标记；主/备用封闭标记均阻止后续臂。
+3. 普通预检不创建波次；--begin-wave确认持久化后报告true，写入不确定报告UNCONFIRMED且保留路径。后续回执失败不会否认已创建波次或重建时钟；已有/封闭波次拒绝覆盖。
+
+确定性回归覆盖T01–T19要求：固定e303f91参考函数RED **28 failed/2 passed**，包含mtime/size整体比较误拒、分配读取身份缺口及初始保护遗漏；当前FACTOR-02模块 **150 passed**。旧R6/历史/治理扩大闭包 **748 passed/1 failed**，唯一失败为既有Windows CRLF与Git LF精确表示比较；20项LF合同独立核对通过、原文件与HEAD规范化内容相同，不改原断言，Linux CI仍独立验收。新提交完整工程CI/PG17/Ruff以同SHA Actions和执行回执为准，未提前填PASS；不安装宿主依赖或新建验证容器。
+
+首次实际准入失败的精确原因仍 **UNCONFIRMED**，不能用离线复现的设计缺陷回填原始因果。此次新增Docker资源0、业务根任务0、有效样本0；原1次准入尝试、0业务执行、原8小时预算及原始证据不变，旧波次仍封闭，**新波次尚未授权**。当前没有实际性能基线、中位数或TOP5。
+
+唯一原证据目录保留，原始资料LOCAL_ONLY；主回执提供本机位置。关键原始文件：resume-host-preflight-20261201.json、wave.json、claim-1.json、supervisor-1.json、wave.blocked.json、arm-1.failure.json、resume-live-failure-readonly-proof.json、resume-stopped-checkpoint.json。前轮preflight.json SHA256仍为`ff627767fe6c4b2fcd96b497125c191b31661bf5da1f8d51ec910f8a1c1ce4e0`，仅代表前轮引擎不可达，不代表本次失败。
 
 ## 已实现的专用工具边界
 
@@ -37,7 +56,7 @@ PG minor、镜像、迁移、实时资源、执行域退出与成功清理尚未
 
 ## 验证与覆盖限制
 
-本机当前定向闭包217 passed，覆盖测量故障、旧终态SQL合同、PG目标守卫、W04A历史/当前治理和终态预算。
+e303f91开发阶段本机定向闭包217 passed，覆盖测量故障、旧终态SQL合同、PG目标守卫、W04A历史/当前治理和终态预算；本次CPD-FIX-01结果见上节。
 曾发生lint及新增unit/integration同名收集失败，均正常补正；unit改名为test_factor02_measurement_offline.py，
 原用例/断言全部保留，不改pytest导入模式或安全插件。最终CI只取同SHA实际结果，不继承部分成功。
 实际Docker配置VHDX、整波起始文件/卷身份与后续采样绑定；备用目录在物理卷身份准入前不宣称独立。
@@ -64,9 +83,9 @@ DB大小及宿主/VHDX/文件系统，再核对新鲜度和硬预算，失败保
 
 ## 恢复与剩余准入
 
-先核对原进程/容器/数据库/独占回执及波次时钟。现无波次，不应自动启动Docker或复活旧容器。
-恢复现有可用引擎后，另核验已有镜像、隔离loopback网络、PG17 marker/system_identifier、
-实际App/PG身份和资源配置；App只读工作树不得含.env，运行命令受专用监督精确校验。
+先核对保留的本轮PG、已退出App、控制库、独占回执及既有wave/blocked时钟。现有波次已经封闭，不应重启App、补跑或清除blocked记录。
+Docker、镜像、隔离loopback网络、PG17物理身份及容器边界已在本轮核验；后续先独立审阅上述最小整改建议，
+本次限定整改取得必要工程CI并交独立审阅后，再明确恢复与预算许可。App只读工作树不得含.env，运行命令仍须由专用监督精确校验。
 只读host preflight通过仍只是HOST_READY_CONTAINER_ADMISSION_PENDING；不自动授予负载准入。
 
 每波9臂/9App/1PG/最多2同时容器，串行1UUID数据库与1根任务，失败即停止且不补跑。
@@ -79,4 +98,4 @@ DB上限512MiB/1GiB/2GiB；VHDX逻辑和实际分配单臂1/2/4GiB、整波8GiB�
 缓存标seed-warmed / OS cache uncontrolled；不清缓存、不提前改业务算法或开优化比较。
 
 S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、R1 V4 execution_authorized=false。
-下一步仍FACTOR-02 CP-D至CP-H；完成或阻塞交ChatGPT独立审阅，不自动启动FACTOR-03。
+下一步仍FACTOR-02 CP-D，完成CPD-FIX-01工程验证后停止并独立审阅；后续CP-E至CP-H须重新明确恢复/新波次/预算许可，不自动启动FACTOR-03。

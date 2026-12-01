@@ -501,3 +501,25 @@ G01/G02/G03/G04/G05 是治理与跨设备同步标签，不重命名既有 BIZ-P
 - 采用显式FACTOR-02模式及专用小范围观测/监督helper；旧biz03、first-token、冻结源码和V4 manifest保持。执行进程不DROP，独立监督在联合身份、执行域退出、连接/事务及发布确认后才允许精确UUID清理；失败、未知状态一律保留并停止，不补跑。
 - 实际预检Docker desktop-linux引擎不可达，F02_DOCKER_UNAVAILABLE，RESOURCE_DEFERRED；0资源/0根/0臂，无wave.json，8小时预算未启动。不自行启动Docker以免复活既有资源；强制指标未知时不降低门禁试跑。M1–M5代码及169项本机定向回归完成，完整Linux/PG17/Ruff须查新提交同SHA CI；旧基准成功不能归属新版本。
 - 简洁[基线摘要](docs/acceptance/BIZ_PERF_FACTOR_02_BASELINE.md)保留当前事实和恢复条件；原始预检LOCAL_ONLY，不能冒称跨电脑恢复或实测热点。下一步仍CP-D资源接线至CP-H九臂/分析，不自动启动FACTOR-03，不预选优化；性能PERFORMANCE_OPEN及全部原安全门禁不变。
+
+
+<a id="dec-20261201-biz-perf-factor-02-resume-001"></a>
+
+## DEC-20261201-BIZ-PERF-FACTOR-02-RESUME-001：资源恢复、首臂准入中止与整改待审
+
+- 负责人已独立审阅e303f913主要源码/工程结果并授权恢复FACTOR-02 CP-D至CP-H；不是M1–M5重新开发。代码e303f913与业务4f78d020保持，四条同SHA CI成功，8499 passed/1既有skip、90.04%；首次Worker断言失败仍UNCONFIRMED。
+- 重新核验Docker Linux/WSL2、内存/CPU及VHDX/主证据/独立备用卷，宿主预检通过；随后正常创建本轮独占PG17.12、数据卷和首臂App，核实物理marker/system_identifier、2CPU/3GiB和2CPU/4GiB、无额外swap及网络/挂载边界。原容器和卷未启动、删除或重置。
+- 波次3d368d02-ee6a-40cc-92e5-e3d9d3b62e09已开始；首臂0791f91c-59e5-47c3-8ab5-1d24b9dcd324实时初始准入为UNCONFIRMED/F02_INITIAL_ADMISSION_FAILED，整波随即封闭。消费1次准入尝试，业务根任务0、业务库0、有效样本0；App已退出1/PID0，PG/控制库/卷及原8小时预算文件保留。禁止补跑、继续后八臂或重置时钟；无性能基线/中位数/TOP5。
+- 原始精确拒绝点因通用异常处理而UNKNOWN。只读排查另观察到旧磁盘sample的VHDX身份变化错误；size/mtime随活动文件变化而被整体比较，后续单次带stat采样未复现，不能将该诊断冒充最初拒绝的确定首因。另记录begin-wave输出wave_started未更新的缺陷，以实际wave.json记录预算。
+- 依负责人RESUME第7节，先保留证据并交ChatGPT审阅最小整改：FACTOR-02专用宿主采样适配、初始拒绝安全错误证据、波次状态字段及对应回归。未改源码、旧R6、manifest、业务或断言，不关闭监督，不运行完整CI。当前仅四份治理文件更新待审；后续整改和任何恢复/预算安排另依审阅授权。
+- 当前PARTIAL/CP-D/STOPPED_FOR_REVIEW；S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、V4 execution_authorized=false及PERFORMANCE_OPEN保持，不进入FACTOR-03。
+
+<a id="dec-20261201-biz-perf-factor-02-cpd-fix-01"></a>
+
+## DEC-20261201-BIZ-PERF-FACTOR-02-CPD-FIX-01：限定采样整改与失败关闭证据接续
+
+- 负责人明确批准CP-D三项工程整改；唯一任务仍BIZ-PERF-FACTOR-02，业务基准4f78d020、整改起点e303f913。仅指定三份测量/监督/离线测试及四份治理文件，保留RESUME既有差异；正常提交推送master并核对最终SHA四条CI，完成即交ChatGPT独立审阅，不重新开发M1–M5或进入FACTOR-03。
+- 取舍：仅FACTOR-02区分活动VHDX稳定身份与动态指标；只读持有文件、独立核对路径/文件/物理卷并夹持实际分配读取。有限窗口内增长取最大、余量取最小，缩减或未知失败关闭，原新鲜度和全部预算不变；旧R6/冻结pin/manifest不修改。离线已确认旧整体mtime/size比较的设计缺陷，不将后续只读诊断或回归复现归为原首次准入的已证实首因，原始精确原因仍UNCONFIRMED。
+- 失败关闭：固定阶段/安全错误码及类别，不输出异常消息或秘密；claim、观察器构造、首份采样和lease写入均纳入初始保护。撤销lease、封闭波次及回执保存分别尝试，存储失败不跳过其他保护，无法确认的保护明确UNCONFIRMED；保留资源并拒绝后续臂。波次持久化事实与回执分开，已有/封闭/不确定写入路径不覆盖，不重建时钟。
+- 验证：固定e303f91参考函数RED 28 failed/2 passed，当前FACTOR-02 150 passed；旧R6/历史/治理扩大闭包748 passed/1既有Windows CRLF/LF精确字节失败，原件/断言未改，20项LF合同独立核对通过。最终Linux完整回归、PG17及Ruff须按本次实际提交CI验收，不将旧SHA绿灯归属新版本，不安装宿主新依赖或创建验证容器，不靠重复重跑消除Worker偶发风险。
+- 现场与授权：旧波次3d368d02-ee6a-40cc-92e5-e3d9d3b62e09保持封闭，已消费1次准入尝试、0业务执行、0有效样本；原wave/blocked/claim/lease及失败回执、App/PG/独占卷保留，预算不重置。本次新增Docker资源0、业务根任务0；新波次尚未授权，原始证据仍LOCAL_ONLY，性能基线NOT_MEASURED。S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、R1 V4 execution_authorized=false及PERFORMANCE_OPEN保持。

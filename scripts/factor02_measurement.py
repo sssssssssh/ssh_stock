@@ -11,6 +11,7 @@ import json
 import math
 import os
 import re
+import shutil
 import threading
 from collections import Counter
 from contextlib import contextmanager
@@ -726,11 +727,50 @@ class ResourceGuard:
 
 
 def measure_host(vhdx):
-    """Read-only host facts; daemon/allocated-size failure prevents any load."""
-    from scripts.diagnostics.factor_recovery_r6_host_disk_guard import sample
+    """Bounded active-disk observation; dynamic capacity is not file identity.
 
-    host = sample(vhdx)
-    return {"identity": {"volume": host["vhdx_volume"]["identity"],
-                         **{k: host["vhdx_file_identity"][k] for k in ("device", "inode")}},
-            "host_free": host["host_volume_free_bytes"],
-            "logical": host["vhdx_file_size_bytes"], "allocated": allocated_bytes(vhdx)}
+    The read handle stays open across both pathname allocation reads. On Windows
+    Python's CRT open shares reads/writes, but not deletion: replacement cannot
+    occur between the identity checks (including an otherwise invisible ABA).
+    No retries. Increasing capacities use maxima, free space the minimum; a
+    shrinking or contradictory observation is unconfirmed, never clamped to zero.
+    The immutable R6 sampler and FACTOR-02 growth limits remain unchanged.
+    """
+    from scripts.diagnostics import factor_recovery_r6_host_disk_guard as disk
+
+    began, epoch = monotonic(), time()
+    path = disk.checked_host_path(vhdx)
+    require(path == disk.discover_vhdx(), "F02_CONFIGURED_VHDX_MISMATCH")
+    records, volumes, metrics, allocations = [], [], [], []
+    with path.open("rb") as held:
+        for index in range(3):
+            require(disk.checked_host_path(vhdx) == path == disk.discover_vhdx(),
+                    "F02_CONFIGURED_VHDX_MISMATCH")
+            record = disk.file_metadata(path)
+            volume = disk.fixed_volume(path, disk.volume_root, disk.volume_type,
+                                       disk.volume_identity)
+            stable = {k: record[k] for k in ("device", "inode")}
+            handle = os.fstat(held.fileno())
+            require(stable == dict(device=handle.st_dev, inode=handle.st_ino)
+                    and (not records or stable == {k: records[0][k] for k in stable})
+                    and (not volumes or volume == volumes[0]), "F02_VHDX_IDENTITY")
+            records.append(record)
+            volumes.append(volume)
+            metrics.append(disk.disk_metrics(volume["root"], shutil.disk_usage))
+            if index < 2:
+                allocation = allocated_bytes(path)
+                require(type(allocation) is int and allocation > 0, "F02_ALLOCATED_SIZE_FAILED")
+                allocations.append(allocation)
+        require(all(records[i]["size"] <= records[i+1]["size"]
+                    and records[i]["modified_ns"] <= records[i+1]["modified_ns"]
+                    for i in range(2)) and allocations[0] <= allocations[1]
+                and len({v["total_bytes"] for v in metrics}) == 1
+                and max(allocations) <= metrics[0]["total_bytes"],
+                "F02_VHDX_CAPACITY_INCONSISTENT")
+        # Both independent clocks must retain the original five-second freshness.
+        elapsed, wall = monotonic()-began, time()-epoch
+        require(all(math.isfinite(v) and 0 <= v <= 5 for v in (elapsed, wall))
+                and abs(elapsed-wall) <= 1, "F02_SAMPLE_STALE")
+    return {"identity": dict(volume=volumes[0]["identity"], **stable),
+            "host_free": min(v["free_bytes"] for v in metrics),
+            "logical": max(v["size"] for v in records), "allocated": max(allocations)}

@@ -2,15 +2,19 @@
 <a id="gp-g03-closeout-final-handoff"></a>
 <a id="biz-perf-factor-01-handoff"></a>
 
-# 当前接续：FACTOR-02测量器整改与基线准备（2026-12-01）
+# 当前接续：FACTOR-02 CP-D限定整改（2026-12-01）
 
-唯一任务：**BIZ-PERF-FACTOR-02**。状态 **RESOURCE_DEFERRED / CP-D**；FACTOR-01为REVIEW_PASS。业务实现固定4f78d020；M1–M5整改及217项本机定向回归完成，lint及新增测试模块同名收集问题已补正，测量器提交/同SHA完整CI以实际Git、Actions和交付回执核验。仅授权10×23/50×23/150×64各3臂baseline，8小时/9臂上限；任何失败保留资源并停止，不补跑、不启动FACTOR-03。
+唯一任务：**BIZ-PERF-FACTOR-02**。当前子任务 **CPD-FIX-01**，状态 **PARTIAL / CP-D / FIXED_PENDING_REVIEW**；FACTOR-01为REVIEW_PASS。整改起点e303f913、业务实现4f78d020；e303f913四条CI通过，8499 passed/0 failed/1原有skip、90.04%，首次Worker断言失败仍UNCONFIRMED。本次只改指定测量/监督代码、离线回归及四份治理文件，保留先前治理差异；正常提交推送master后以新SHA四条CI实际结果交付，不借用旧结果。
 
-开始时原工作区CLEAN且本地/远端均4f78d020；实际预检F02_DOCKER_UNAVAILABLE，未创建资源，Smoke/Small/Medium各0/3，实验总时钟尚未启动。Linux专有旧测试、Ruff及完整PG17验证使用既有CI；离线监督通过不能代替真实资源接线。当前检查点、阻塞与恢复规则见[项目状态](../../PROJECT_STATUS.md#biz-perf-factor-01-current)及[基线摘要](../acceptance/BIZ_PERF_FACTOR_02_BASELINE.md)。不更改v14_test_database、overhead、V4 manifest、business_sql_snapshot、biz03-once或R6旧身份/授权。
+RESUME已确认Docker Linux/WSL2恢复，宿主资源和独立证据卷预检通过；创建1个专用PG17.12、1卷及第一臂App。波次3d368d02-ee6a-40cc-92e5-e3d9d3b62e09已启动并因第一臂初始实时准入失败而封闭；消费1次准入尝试、0业务根任务、0业务库、0有效样本，三规模均0/3。App已退出，PG/控制库/卷和全部失败证据保留。不补跑、不重置预算、不启动第二臂。
+
+活动VHDX快照曾抛出身份变化错误，后续单次只读采样未复现；首次准入的具体原因仍UNCONFIRMED。本次实施已获准三项最小整改：活动VHDX稳定身份/容量分离、初始拒绝安全阶段/错误码及完整失败保护、波次持久化状态一致性。不改业务、v14_test_database、overhead、V4 manifest、business_sql_snapshot、旧R6、原断言或工作流。本机FACTOR-02 150 passed；固定旧参考函数RED 28 failed/2 passed；扩大合同748 passed/1既有Windows精确CRLF/LF失败，未改断言，最终Linux/PG17/Ruff以新提交CI为准。见[项目状态](../../PROJECT_STATUS.md#biz-perf-factor-01-current)、[基线摘要](../acceptance/BIZ_PERF_FACTOR_02_BASELINE.md)、[原中止决定](../../DECISION_LOG.md#dec-20261201-biz-perf-factor-02-resume-001)及[限定整改决定](../../DECISION_LOG.md#dec-20261201-biz-perf-factor-02-cpd-fix-01)。
+
+原失败App/PG/独占卷及wave、blocked、claim、lease、失败回执均保留；原始证据仍LOCAL_ONLY。此次新增Docker资源0、业务执行0、有效样本0，PERFORMANCE_BASELINE=NOT_MEASURED。原8小时预算未重置；未恢复封闭波次，未授权或创建新波次。
 
 ## 正式版本与当前事实
 
-上一正式基准master `22bd37eb41f07a7f1e3b35969fcf3d5de5db48e6`；同SHA [Main CI 46216695108](https://github.com/sssssssssh/ssh_stock/actions/runs/46216695108)、[Publication 46216695105](https://github.com/sssssssssh/ssh_stock/actions/runs/46216695105)、[A4-1 46216695102](https://github.com/sssssssssh/ssh_stock/actions/runs/46216695102)、[A4-2 46216695116](https://github.com/sssssssssh/ssh_stock/actions/runs/46216695116)均SUCCESS，**8400 passed、0 failed、1原有skipped，覆盖率90.04%**。两项业务优化、W04A历史分离及R1 V4已验证发布；这些数字不归属于本轮尚待CI的新提交。
+上一正式基准master `22bd37eb41f07a7f1e3b35969fcf3d5de5db48e6`；同SHA [Main CI 46216695108](https://github.com/sssssssssh/ssh_stock/actions/runs/46216695108)、[Publication 46216695105](https://github.com/sssssssssh/ssh_stock/actions/runs/46216695105)、[A4-1 46216695102](https://github.com/sssssssssh/ssh_stock/actions/runs/46216695102)、[A4-2 46216695116](https://github.com/sssssssssh/ssh_stock/actions/runs/46216695116)均SUCCESS，**8400 passed、0 failed、1原有skipped，覆盖率90.04%**。两项业务优化、W04A历史分离及R1 V4已验证发布；这些数字仅属于22bd37e，当前e303f913工程结果和本次实际准入结果见上方，不归属于本轮未提交治理修改。
 
 原188项由负责人手动清理并逐项核验完成，15项原件未变；12源码/测试Git内容已由正式版本完整覆盖，3治理旧稿已接续，无独有业务成果。限定路径stash保护15项后，原电脑从84d8374f正常快进22bd37e；本次文档登记前实测HEAD/origin/master/云端一致且CLEAN，暂存空、无冲突。原恢复副本、旧stash及backup ref保留，本轮新增保护stash也保留。最终提交推送后再验原电脑同步，不能用其他克隆代替。
 
@@ -24,7 +28,7 @@
 
 此前GP-G03-CLOSEOUT-FINAL的治理提交已发布为4f78d020；本轮测量工具新提交须通过现有完整工程CI并核验原电脑同步。工程CI不代表资源准入或实际性能通过；最终SHA/CI以交付回执和Actions为准。本轮随后交ChatGPT独立审阅。
 
-下一步完成FACTOR-02的CP-D资源准入及CP-E至CP-H九臂基线/分析；在Docker、镜像、隔离、物理磁盘/实际分配及全部资源门禁明确通过前不启动负载。不启动FACTOR-03，不运行其他优化臂。性能验收后再独立授权部署/现场验证；产品功能按实际需求单独推进。
+下一步完成本次工程验证、提交推送及新SHA必要CI后停止，由ChatGPT独立审阅CPD-FIX-01，再另行决定恢复/新波次/预算授权。原波次已封闭，不能直接继续其余八臂、补跑首臂或建立新波次重置预算。当前仍为CP-D，CP-E至CP-H未完成；不关闭监督、不启动FACTOR-03或优化比较。
 
 最新事实见[项目状态](../../PROJECT_STATUS.md#biz-perf-factor-01-current)，批准和接续见[本轮决策](../../DECISION_LOG.md#dec-20261129-gp-g03-closeout-final-001)。任务编号仅取两份文档当前区域唯一“唯一任务”行，历史编号不参与判定。
 

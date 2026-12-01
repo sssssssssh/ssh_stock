@@ -2,14 +2,26 @@
 <a id="gp-g03-closeout-final-current"></a>
 <a id="biz-perf-factor-01-current"></a>
 
-# 空间当前状态：FACTOR-02测量器整改与基线准备（2026-12-01）
+# 空间当前状态：FACTOR-02 CP-D测量工具限定整改（2026-12-01）
 
-唯一任务：**BIZ-PERF-FACTOR-02**。状态 **RESOURCE_DEFERRED / CP-D**。FACTOR-01已由ChatGPT独立审阅通过（REVIEW_PASS）；本轮按负责人任务书整改测量器，仅授权独立Docker PG17的9臂baseline，不运行其他优化臂、非空题材、后验评价或生产负载。
+唯一任务：**BIZ-PERF-FACTOR-02**。当前子任务 **CPD-FIX-01**，状态 **PARTIAL / CP-D / FIXED_PENDING_REVIEW**。负责人已批准三项测量工具限定整改、回归及正常提交推送master；未授权新波次，未重新开发M1–M5或修改业务源码。FACTOR-01保持REVIEW_PASS。
 
-业务基准固定`4f78d02035c55c33bba5f46cbf16a154c1b2ff87`；开始时HEAD/origin/master/实际GitHub master一致且CLEAN。该SHA四条CI成功，Main 46273960230为8400 passed/1原有skip/90.04%。这些结果不归属于本轮新测量器。
-CP-A已完成：无可见并发开发/本轮测量进程。CP-B：显式FACTOR-02测量、独立失败保留及有限资源监督已实现，M5接口准备但拒绝运行非baseline。CP-C：最终217项本机定向通过，旧biz03另9项依赖Linux接口，本机完整业务依赖不可用。首轮两项lint已补正；7422d29三条独立流/Ruff通过，但完整收集因新增模块同名冲突失败，仅改名并保留全部原用例；最终补充VHDX/整波身份绑定、私有cgroup、本地PG卷及初始失败前缀，退出后再交叉核对根时限/DB大小/资源峰值才允许清理。最终同SHA完整Linux/PG17 CI以Git/交付回执核验，不能继承旧版或部分成功。
+整改起点及上一已验证测量器为`e303f91397e9f852ef7c8a2e1460348862b3ad1b`，业务固定`4f78d02035c55c33bba5f46cbf16a154c1b2ff87`；整改开始HEAD/origin/master/实际GitHub master一致，保留RESUME既有四份治理差异。e303f913四条CI成功，Main第2次8499 passed、0 failed、1原有skip、90.04%；首次Worker调用序列断言失败仍UNCONFIRMED，不认定已修复。本次仅七份获准文件，新提交四条同SHA CI及最终工作区结果查实际Actions和执行回执，不能继承e303f913成功。
 
-CP-D实际预检：Docker desktop-linux引擎管道不可用（F02_DOCKER_UNAVAILABLE），RESOURCE_DEFERRED；未创建容器/数据库，实际0/9、8小时波次尚未开始。CP-E/F/G均0/3，CP-H尚无实测基线、中位数或TOP5。监督离线回归通过不等于真实接线准入通过。详情及恢复条件见[性能基线摘要](docs/acceptance/BIZ_PERF_FACTOR_02_BASELINE.md)。恢复先核对原进程、精确资源/回执/总预算；本轮没有wave.json，不能把未知运行当作可重跑。未满足强制资源门禁不得启动负载或自动恢复旧容器。
+CP-D重新核验：Docker Desktop Linux/WSL2已可达，Docker约15.45GiB/12CPU，宿主启动预检可用内存12.18GiB；VHDX及主证据/独立备用卷准入通过。新建本轮PG17.12、独占数据卷及第一臂App，原11个退出容器未启动、未清理。PG为2CPU/3GiB、App为2CPU/4GiB，无额外swap，loopback共享隔离网络；marker及物理system_identifier已核对。
+
+波次`3d368d02-ee6a-40cc-92e5-e3d9d3b62e09`的8小时原始时钟已启动并封闭；第一臂run_id为`0791f91c-59e5-47c3-8ab5-1d24b9dcd324`，实时初始准入返回UNCONFIRMED/F02_INITIAL_ADMISSION_FAILED。已消费1次准入尝试，实际业务根任务0、业务库0、有效样本0；Smoke/Small/Medium各0/3，CP-E/F/G未执行，CP-H无实测基线或TOP5。App已Exit 1/PID 0；PG、控制库、卷、回执与原预算文件保留，不补跑或启动下一臂。
+
+只读诊断曾在旧磁盘采样器观察到“VHDX identity changed during observation”；该实现将可变mtime/size纳入整体身份比较。随后带stat记录的单次采样未复现，物理ID稳定。首次初始准入异常被通用处理压缩，精确原始拒绝点仍UNCONFIRMED，不能将上述诊断直接认定为首因。另有--begin-wave创建wave.json后输出wave_started仍false的记录缺陷；实际预算以未改写的wave.json为准。RESUME阶段已按要求先提交最小整改建议，随后由本次CPD-FIX-01明确授权实施。原始证据仍LOCAL_ONLY，不声称已跨电脑完整归档。
+
+## CPD-FIX-01整改与验证
+
+- FACTOR-02专用活动VHDX采样：保持只读句柄，三次独立核对配置路径、文件device/inode及物理卷；正常mtime/逻辑增长与身份分开。两次真实分配读取由身份检查夹持，容量取最大、剩余空间取最小；缩减、矛盾、未知指标及五秒新鲜度异常失败关闭，不重试、不放宽原单臂/整波增长和资源阈值。旧R6采样器及测试原样保留。
+- 初始准入：区分波次验证/资源清单、容器隔离、PG物理配置、宿主/VHDX、容器资源、ResourceGuard及证据/lease阶段；只输出固定阶段/白名单错误码和安全异常类别。claim、观察器构造、首份采样与lease写入失败也分别尝试撤销lease、封闭波次和保存失败回执；存储失败明确UNCONFIRMED，保留资源、拒绝后续臂。
+- 波次状态：普通预检不启动波次；创建成功报告wave_started=true；写入不确定保留原文件并标UNCONFIRMED，后续回执失败仍报告已创建事实，已存在/封闭波次拒绝覆盖，不重置时钟。
+- 本机FACTOR-02完整定向 **150 passed**；固定e303f91参考函数的RED为28 failed/2 passed，原mtime/size误拒和失败保护缺口已复现。旧R6/历史/治理扩大闭包 **748 passed/1 failed**；唯一失败为既有Windows CRLF与Git LF精确字节比较，20项LF表示合同独立复核通过，未改原件或断言，Linux CI仍须独立通过。本机无既有Ruff/完整业务依赖，交既有同SHA CI验证，不安装宿主依赖、不创建验证容器。
+
+本次工程整改不等于实际准入通过：新增Docker资源0、业务根任务0、旧波次未恢复、新波次未启动，原1次准入尝试/0业务执行/0有效样本及原预算不变；PERFORMANCE_BASELINE=NOT_MEASURED。见[基线摘要](docs/acceptance/BIZ_PERF_FACTOR_02_BASELINE.md)、[原中止决定](DECISION_LOG.md#dec-20261201-biz-perf-factor-02-resume-001)和[限定整改决定](DECISION_LOG.md#dec-20261201-biz-perf-factor-02-cpd-fix-01)。
 
 ## 上一正式基准与已验证能力
 
@@ -36,7 +48,7 @@ CP-D实际预检：Docker desktop-linux引擎管道不可用（F02_DOCKER_UNAVAI
 
 ## 下一步与停止点
 
-本轮完成代码提交、推送、同SHA必要CI及原电脑同步核验后停止，交ChatGPT独立审阅。下一步仍为 **BIZ-PERF-FACTOR-02的CP-D至CP-H**：先恢复可用且隔离的现有Docker环境、核验镜像/物理VHDX分配/资源身份，再按原预算完成Smoke→Small→Medium各3臂及分析。资源未知时不试跑、不补跑；不自动启动FACTOR-03或预选优化。正式性能验收后才另行批准部署和现场验证。
+本轮完成CPD-FIX-01工程验证、提交推送及必要同SHA CI后停止，交ChatGPT独立审阅；当前文档未提前宣称新CI通过。下一步仍为 **BIZ-PERF-FACTOR-02的CP-D至CP-H**，任何后续恢复、新波次及预算安排另须明确授权。原波次已封闭且第一臂已消费，不自动补跑、不重置原预算、不关闭监督、不启动FACTOR-03。正式性能验收后才另行批准部署和现场验证。
 
 [任务入口](docs/tasks/README.md#biz-perf-factor-01-handoff)、[本轮决定](DECISION_LOG.md#dec-20261129-gp-g03-closeout-final-001)、[运行与开发](README.md#current-operation-entry)。下方旧状态仅为对应历史轮次事实。
 
