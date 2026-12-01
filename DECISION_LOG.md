@@ -523,3 +523,15 @@ G01/G02/G03/G04/G05 是治理与跨设备同步标签，不重命名既有 BIZ-P
 - 失败关闭：固定阶段/安全错误码及类别，不输出异常消息或秘密；claim、观察器构造、首份采样和lease写入均纳入初始保护。撤销lease、封闭波次及回执保存分别尝试，存储失败不跳过其他保护，无法确认的保护明确UNCONFIRMED；保留资源并拒绝后续臂。波次持久化事实与回执分开，已有/封闭/不确定写入路径不覆盖，不重建时钟。
 - 验证：固定e303f91参考函数RED 28 failed/2 passed，当前FACTOR-02 150 passed；旧R6/历史/治理扩大闭包748 passed/1既有Windows CRLF/LF精确字节失败，原件/断言未改，20项LF合同独立核对通过。最终Linux完整回归、PG17及Ruff须按本次实际提交CI验收，不将旧SHA绿灯归属新版本，不安装宿主新依赖或创建验证容器，不靠重复重跑消除Worker偶发风险。
 - 现场与授权：旧波次3d368d02-ee6a-40cc-92e5-e3d9d3b62e09保持封闭，已消费1次准入尝试、0业务执行、0有效样本；原wave/blocked/claim/lease及失败回执、App/PG/独占卷保留，预算不重置。本次新增Docker资源0、业务根任务0；新波次尚未授权，原始证据仍LOCAL_ONLY，性能基线NOT_MEASURED。S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、R1 V4 execution_authorized=false及PERFORMANCE_OPEN保持。
+
+
+<a id="dec-20261202-biz-perf-factor-02-ci-stability-01"></a>
+
+## DEC-20261202-BIZ-PERF-FACTOR-02-CI-STABILITY-01：离线监督器测试准备时钟分离与有限安全断言诊断
+
+- 负责人批准本轮限定测试整改；唯一主任务仍BIZ-PERF-FACTOR-02 / CP-D / CPD-FIX-01 / CI_HOLD，基准d75cad55、业务4f78d020。原测量器三项整改、历史监督器/R6/PG17/Worker实现、manifest、阈值及工作流不变。
+- 已验证历史：d75cad55三条辅助CI成功，Main 46644659354 attempt 1为8550 passed/1 failed/1原有skip；原PG17节点失败，随后5次定向调用通过且REVIEW_PASS。负责人仅授权一次完整attempt 2，结果8549 passed/2 failed/1原有skip、90.04%；PG17/Worker/FACTOR-02 150项通过，新增离线监督器native_exit/setup_hang失败，后续工程未执行、聚合FAIL。原Run不执行attempt 3，不将历史偶发问题宣称修复。
+- 因果边界：目录准备、prefix持久化、fsync注入消耗启动预算，原测试6/6在MOCK_CHILD_REAPED断言失败，监督器正确MOCK_START_TIMEOUT且未启动子进程。证明原测试将启动前保护与启动后回收合同混淆；并不证明原CI精确失败原因，PG17、Worker、两项原CI失败及首次测量准入原因均保持UNCONFIRMED。
+- 取舍：仅测试在准备阶段冻结时钟，before_start恢复真实单调时间，启动/执行阶段原250ms预算和清理有界等待保持；启动前拒绝与启动后故障分别验证，保留真实固定模拟子进程、14场景、原回收/首因/prefix/授权断言。相同注入6 GREEN；本机监督器111、合同/导入隔离/parity 197、安全插件/脱敏155、FACTOR-02 150项通过。治理/历史合同、全仓Ruff及diff检查通过；新SHA完整CI仍按实际结果验收。
+- 安全诊断复用既有机制，仅对固定审阅文件Blob、函数、14合法参数节点和七断言位置扩展标签；未知身份/位置/异常返回UNKNOWN，原observer白名单、JUnit脱敏、测试结果/选择/覆盖率不变，不输出异常消息或局部变量。
+- 资源及交付：负责人另批1个无网络App供15分钟总执行预算回归，无PG/新卷，不启动旧容器；旧波次3d368d02-ee6a-40cc-92e5-e3d9d3b62e09、原8小时预算、原失败资源、已停止诊断资源、证据/stash/backup ref保留，业务根0，新波次未授权，LOCAL_ONLY及NOT_MEASURED不变。有效整改通过必要回归后正常提交推送master，新SHA仅一次既有四条CI；任一失败保留证据并停止，交独立审阅，不自动开始性能负载或FACTOR-03。S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、V4 execution_authorized=false、PERFORMANCE_OPEN保持。

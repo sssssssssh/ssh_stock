@@ -78,26 +78,52 @@ _SAFE_OBSERVER_LINES = {
     131: "B_ROLE_ATTRIBUTES",
     135: "C_OBSERVER_STATUS",
 }
+_SAFE_MOCK_PATH = "tests/unit/test_perf03_lnx_offline_supervisor.py"
+_SAFE_MOCK_FUNCTION = "test_all_failure_scenarios_fail_closed_and_reap_owned_child"
+_SAFE_MOCK_BLOB = "0a1a99528011cb6380a52697409c79e44c62cb1f"
+_SAFE_MOCK_NODEIDS = frozenset(
+    f"{_SAFE_MOCK_PATH}::{_SAFE_MOCK_FUNCTION}[{scenario}]"
+    for scenario in (
+        "bad_json", "bad_order", "cleanup_failure", "cleanup_hang", "crash",
+        "early_complete", "native_exit", "no_progress", "no_report", "nonzero",
+        "oversize", "root_hang", "setup_hang", "wrong_sha",
+    )
+)
+_SAFE_MOCK_LINES = {
+    44: "MOCK_FAILURE_PHASE",
+    45: "MOCK_FIRST_FAILURE",
+    46: "MOCK_CHILD_REAPED",
+    47: "MOCK_CHILD_COUNT_OR_EXIT",
+    48: "MOCK_AUTHORIZATION",
+    50: "MOCK_PREFIX_PHASE",
+    51: "MOCK_PREFIX_REAPED",
+}
 
 
 def safe_assertion_site(item, call):
     """Only a reviewed test's verified source line can produce a fixed safe site."""
     try:
-        if item.nodeid != _SAFE_OBSERVER_NODEID:
+        if item.nodeid == _SAFE_OBSERVER_NODEID:
+            path = "tests/integration/test_a4233_observer_pg17.py"
+            blob, function, lines = (_SAFE_OBSERVER_BLOB, _SAFE_OBSERVER_FUNCTION,
+                                     _SAFE_OBSERVER_LINES)
+        elif item.nodeid in _SAFE_MOCK_NODEIDS:
+            path = _SAFE_MOCK_PATH
+            blob, function, lines = _SAFE_MOCK_BLOB, _SAFE_MOCK_FUNCTION, _SAFE_MOCK_LINES
+        else:
             return "UNKNOWN"
         info = call.excinfo
         if info is None or info.type is not AssertionError:
             return "UNKNOWN"
-        source = (Path(__file__).resolve().parents[1] /
-                  "tests/integration/test_a4233_observer_pg17.py").resolve()
+        source = (Path(__file__).resolve().parents[1] / path).resolve()
         raw = source.read_bytes().replace(b"\r\n", b"\n")
         header = ("blob " + str(len(raw)) + "\0").encode("ascii")
-        if hashlib.sha1(header + raw).hexdigest() != _SAFE_OBSERVER_BLOB:
+        if hashlib.sha1(header + raw).hexdigest() != blob:
             return "UNKNOWN"
         for entry in reversed(list(info.traceback)):
-            if (entry.frame.code.co_name == _SAFE_OBSERVER_FUNCTION
+            if (entry.frame.code.co_name == function
                     and Path(entry.path).resolve() == source):
-                return _SAFE_OBSERVER_LINES.get(entry.lineno + 1, "UNKNOWN")
+                return lines.get(entry.lineno + 1, "UNKNOWN")
     except (AttributeError, OSError, TypeError, ValueError):
         pass
     return "UNKNOWN"
@@ -148,5 +174,6 @@ def pytest_unconfigure(config):
 def pytest_terminal_summary(terminalreporter):
     # Only finite, reviewed labels are visible. No traceback or exception text.
     for entry in ERRORS:
-        if entry.get("assertion_site") in _SAFE_OBSERVER_LINES.values():
+        if (entry.get("assertion_site") in _SAFE_OBSERVER_LINES.values()
+                or entry.get("assertion_site") in _SAFE_MOCK_LINES.values()):
             terminalreporter.write_line("A42331_SAFE_ASSERTION_SITE=" + entry["assertion_site"])

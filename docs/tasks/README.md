@@ -2,11 +2,17 @@
 <a id="gp-g03-closeout-final-handoff"></a>
 <a id="biz-perf-factor-01-handoff"></a>
 
-# 当前接续：FACTOR-02 CP-D限定整改（2026-12-01）
+# 当前接续：FACTOR-02 CP-D / CI-STABILITY-01（2026-12-02）
 
-唯一任务：**BIZ-PERF-FACTOR-02**。当前子任务 **CPD-FIX-01**，状态 **PARTIAL / CP-D / FIXED_PENDING_REVIEW**；FACTOR-01为REVIEW_PASS。整改起点e303f913、业务实现4f78d020；e303f913四条CI通过，8499 passed/0 failed/1原有skip、90.04%，首次Worker断言失败仍UNCONFIRMED。本次只改指定测量/监督代码、离线回归及四份治理文件，保留先前治理差异；正常提交推送master后以新SHA四条CI实际结果交付，不借用旧结果。
+唯一任务：**BIZ-PERF-FACTOR-02**。当前子任务 **CPD-FIX-01 / CI-STABILITY-01**，状态 **PARTIAL / CP-D / CI_HOLD**；FACTOR-01为REVIEW_PASS。整改基准d75cad55、业务4f78d020；原三项测量器修复保留。本轮仅三份获准测试/安全插件文件和四份治理文档，取得确定性缺陷证据后正常提交推送master，新SHA只触发既有四条CI一次；任一失败停止，不重跑原Run attempt 3。
 
-RESUME已确认Docker Linux/WSL2恢复，宿主资源和独立证据卷预检通过；创建1个专用PG17.12、1卷及第一臂App。波次3d368d02-ee6a-40cc-92e5-e3d9d3b62e09已启动并因第一臂初始实时准入失败而封闭；消费1次准入尝试、0业务根任务、0业务库、0有效样本，三规模均0/3。App已退出，PG/控制库/卷和全部失败证据保留。不补跑、不重置预算、不启动第二臂。
+d75cad55三条辅助CI成功，Main 46644659354两次失败：attempt 1为8550 passed/1 failed/1原有skip（PG17）；定向PG17诊断5次调用通过、REVIEW_PASS，根因UNCONFIRMED。attempt 2为8549 passed/2 failed/1原有skip、90.04%；PG17、Worker重连和FACTOR-02 150项通过，新增离线监督器native_exit/setup_hang失败，后续构建/前端/浏览器未执行，聚合FAIL，工程验收未完成。
+
+本轮目录/prefix/fsync慢准备注入原测试6 RED，监督器正确拒绝启动；测试准备时钟解耦后同条件6 GREEN，启动后的真实250ms预算与真实固定子进程回收保持。监督器111、离线合同/导入隔离/parity 197、安全插件/脱敏155、FACTOR-02 150项本地通过；治理/历史合同、全仓Ruff及diff检查通过；新SHA完整CI待实际验收。人工注入证明测试设计缺陷，不回填原CI因果；PG17、Worker及原准入失败精确原因仍UNCONFIRMED。
+
+安全插件只新增固定文件/函数/14参数节点/Blob/七标签白名单，旧observer合同及脱敏/结果不变。获单独批准的1个无网络App仅供15分钟总执行预算内回归，无新数据库/卷，不启动旧容器。见[当前状态](../../PROJECT_STATUS.md#biz-perf-factor-01-current)、[基线](../acceptance/BIZ_PERF_FACTOR_02_BASELINE.md)及[本轮决定](../../DECISION_LOG.md#dec-20261202-biz-perf-factor-02-ci-stability-01)。
+
+原RESUME阶段已确认Docker Linux/WSL2恢复，宿主资源和独立证据卷预检通过；创建1个专用PG17.12、1卷及第一臂App。波次3d368d02-ee6a-40cc-92e5-e3d9d3b62e09已启动并因第一臂初始实时准入失败而封闭；消费1次准入尝试、0业务根任务、0业务库、0有效样本，三规模均0/3。App已退出，PG/控制库/卷和全部失败证据保留。不补跑、不重置预算、不启动第二臂。
 
 活动VHDX快照曾抛出身份变化错误，后续单次只读采样未复现；首次准入的具体原因仍UNCONFIRMED。本次实施已获准三项最小整改：活动VHDX稳定身份/容量分离、初始拒绝安全阶段/错误码及完整失败保护、波次持久化状态一致性。不改业务、v14_test_database、overhead、V4 manifest、business_sql_snapshot、旧R6、原断言或工作流。本机FACTOR-02 150 passed；固定旧参考函数RED 28 failed/2 passed；扩大合同748 passed/1既有Windows精确CRLF/LF失败，未改断言，最终Linux/PG17/Ruff以新提交CI为准。见[项目状态](../../PROJECT_STATUS.md#biz-perf-factor-01-current)、[基线摘要](../acceptance/BIZ_PERF_FACTOR_02_BASELINE.md)、[原中止决定](../../DECISION_LOG.md#dec-20261201-biz-perf-factor-02-resume-001)及[限定整改决定](../../DECISION_LOG.md#dec-20261201-biz-perf-factor-02-cpd-fix-01)。
 
@@ -28,7 +34,7 @@ RESUME已确认Docker Linux/WSL2恢复，宿主资源和独立证据卷预检通
 
 此前GP-G03-CLOSEOUT-FINAL的治理提交已发布为4f78d020；本轮测量工具新提交须通过现有完整工程CI并核验原电脑同步。工程CI不代表资源准入或实际性能通过；最终SHA/CI以交付回执和Actions为准。本轮随后交ChatGPT独立审阅。
 
-下一步完成本次工程验证、提交推送及新SHA必要CI后停止，由ChatGPT独立审阅CPD-FIX-01，再另行决定恢复/新波次/预算授权。原波次已封闭，不能直接继续其余八臂、补跑首臂或建立新波次重置预算。当前仍为CP-D，CP-E至CP-H未完成；不关闭监督、不启动FACTOR-03或优化比较。
+下一步完成CI-STABILITY-01有效整改、治理同步及新SHA一次必要CI后停止；任一CI失败保留证据、不再重跑，由ChatGPT独立审阅CPD-FIX-01，再另行决定恢复/新波次/预算授权。原波次已封闭，不能直接继续其余八臂、补跑首臂或建立新波次重置预算。当前仍为CP-D，CP-E至CP-H未完成；不关闭监督、不启动FACTOR-03或优化比较。
 
 最新事实见[项目状态](../../PROJECT_STATUS.md#biz-perf-factor-01-current)，批准和接续见[本轮决策](../../DECISION_LOG.md#dec-20261129-gp-g03-closeout-final-001)。任务编号仅取两份文档当前区域唯一“唯一任务”行，历史编号不参与判定。
 

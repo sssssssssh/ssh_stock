@@ -2,11 +2,21 @@
 <a id="gp-g03-closeout-final-current"></a>
 <a id="biz-perf-factor-01-current"></a>
 
-# 空间当前状态：FACTOR-02 CP-D测量工具限定整改（2026-12-01）
+# 空间当前状态：FACTOR-02 CP-D / CI-STABILITY-01（2026-12-02）
 
-唯一任务：**BIZ-PERF-FACTOR-02**。当前子任务 **CPD-FIX-01**，状态 **PARTIAL / CP-D / FIXED_PENDING_REVIEW**。负责人已批准三项测量工具限定整改、回归及正常提交推送master；未授权新波次，未重新开发M1–M5或修改业务源码。FACTOR-01保持REVIEW_PASS。
+唯一任务：**BIZ-PERF-FACTOR-02**。当前子任务 **CPD-FIX-01 / CI-STABILITY-01**，状态 **PARTIAL / CP-D / CI_HOLD**。本轮仅整改离线监督器测试的准备阶段时钟与指定安全断言诊断，并同步四份治理文档；原测量器三项整改保留，FACTOR-01保持REVIEW_PASS。新提交完整工程CI及独立审阅未完成，不授权新波次。
 
 整改起点及上一已验证测量器为`e303f91397e9f852ef7c8a2e1460348862b3ad1b`，业务固定`4f78d02035c55c33bba5f46cbf16a154c1b2ff87`；整改开始HEAD/origin/master/实际GitHub master一致，保留RESUME既有四份治理差异。e303f913四条CI成功，Main第2次8499 passed、0 failed、1原有skip、90.04%；首次Worker调用序列断言失败仍UNCONFIRMED，不认定已修复。本次仅七份获准文件，新提交四条同SHA CI及最终工作区结果查实际Actions和执行回执，不能继承e303f913成功。
+
+## CI-STABILITY-01当前工程结论
+
+- 固定整改基准`d75cad55de5cb20d345a1e682edd75b267ac40a6`，业务仍为`4f78d02035c55c33bba5f46cbf16a154c1b2ff87`。d75cad55的三条辅助CI成功；[Main CI 46644659354](https://github.com/sssssssssh/ssh_stock/actions/runs/46644659354) attempt 1为8550 passed/1 failed/1原有skip，原PG17统计稳定性节点失败。两轮真实PG17定向诊断共5次调用通过、74.67秒，已独立审阅REVIEW_PASS；历史精确原因仍UNCONFIRMED。
+- 负责人批准的完整Main attempt 2为8549 passed/2 failed/1原有skip、覆盖率90.04%；PG17、Worker重连及FACTOR-02全部150项通过，但离线监督器`native_exit`、`setup_hang`两个参数节点失败，后续构建/前端/浏览器验证未执行，聚合FAIL。原Run不执行attempt 3；PG17及Worker历史偶发原因均不认定已修复。
+- 本轮确定性注入目录准备、prefix持久化及fsync耗时，原测试6/6在MOCK_CHILD_REAPED断言失败：监督器正确返回MOCK_START_TIMEOUT且未启动子进程。相同注入整改后6/6通过；这确认测试设计矛盾，不证明两次原CI失败的精确原因。仅测试准备阶段时钟暂停，before_start后恢复真实单调时间，原250ms阶段预算及历史监督器实现不变；新增启动前慢准备保护，保留真实固定子进程与全部回收/发布断言。
+- 本地隔离Linux验证：监督器文件111 passed（含14失败场景、native_exit/setup_hang各固定10次）、离线合同/导入隔离与parity 197 passed、安全插件/脱敏155 passed、FACTOR-02 150 passed。安全诊断仅增加14个合法参数节点、当前审阅Blob及七个固定断言标签；未知身份/位置/异常继续UNKNOWN，原observer白名单保留。治理/历史合同、全仓Ruff及diff检查通过；新SHA完整CI待实际验收，不将d75cad55结果归属新提交。
+- 负责人另行批准1个无网络/无端口Linux App测试容器，复用既有镜像，无PG、无新卷，不启动旧容器；定向验证累计执行预算15分钟，不安装宿主依赖。原失败资源、两个已停止PG17诊断容器、证据/stash/backup ref保留。原始证据仍LOCAL_ONLY；本轮不恢复原波次、不重置原预算、不启动真实性能测量。
+
+以下CP-D资源及CPD-FIX-01实施记录描述2026-12-01原轮事实；当前工程状态以上节和本次实际CI为准。见[本轮决定](DECISION_LOG.md#dec-20261202-biz-perf-factor-02-ci-stability-01)。
 
 CP-D重新核验：Docker Desktop Linux/WSL2已可达，Docker约15.45GiB/12CPU，宿主启动预检可用内存12.18GiB；VHDX及主证据/独立备用卷准入通过。新建本轮PG17.12、独占数据卷及第一臂App，原11个退出容器未启动、未清理。PG为2CPU/3GiB、App为2CPU/4GiB，无额外swap，loopback共享隔离网络；marker及物理system_identifier已核对。
 
@@ -21,7 +31,7 @@ CP-D重新核验：Docker Desktop Linux/WSL2已可达，Docker约15.45GiB/12CPU�
 - 波次状态：普通预检不启动波次；创建成功报告wave_started=true；写入不确定保留原文件并标UNCONFIRMED，后续回执失败仍报告已创建事实，已存在/封闭波次拒绝覆盖，不重置时钟。
 - 本机FACTOR-02完整定向 **150 passed**；固定e303f91参考函数的RED为28 failed/2 passed，原mtime/size误拒和失败保护缺口已复现。旧R6/历史/治理扩大闭包 **748 passed/1 failed**；唯一失败为既有Windows CRLF与Git LF精确字节比较，20项LF表示合同独立复核通过，未改原件或断言，Linux CI仍须独立通过。本机无既有Ruff/完整业务依赖，交既有同SHA CI验证，不安装宿主依赖、不创建验证容器。
 
-本次工程整改不等于实际准入通过：新增Docker资源0、业务根任务0、旧波次未恢复、新波次未启动，原1次准入尝试/0业务执行/0有效样本及原预算不变；PERFORMANCE_BASELINE=NOT_MEASURED。见[基线摘要](docs/acceptance/BIZ_PERF_FACTOR_02_BASELINE.md)、[原中止决定](DECISION_LOG.md#dec-20261201-biz-perf-factor-02-resume-001)和[限定整改决定](DECISION_LOG.md#dec-20261201-biz-perf-factor-02-cpd-fix-01)。
+原CPD-FIX-01工程整改不等于实际准入通过：该轮新增Docker资源0、业务根任务0、旧波次未恢复、新波次未启动，原1次准入尝试/0业务执行/0有效样本及原预算不变；PERFORMANCE_BASELINE=NOT_MEASURED。见[基线摘要](docs/acceptance/BIZ_PERF_FACTOR_02_BASELINE.md)、[原中止决定](DECISION_LOG.md#dec-20261201-biz-perf-factor-02-resume-001)和[限定整改决定](DECISION_LOG.md#dec-20261201-biz-perf-factor-02-cpd-fix-01)。
 
 ## 上一正式基准与已验证能力
 
@@ -48,7 +58,7 @@ CP-D重新核验：Docker Desktop Linux/WSL2已可达，Docker约15.45GiB/12CPU�
 
 ## 下一步与停止点
 
-本轮完成CPD-FIX-01工程验证、提交推送及必要同SHA CI后停止，交ChatGPT独立审阅；当前文档未提前宣称新CI通过。下一步仍为 **BIZ-PERF-FACTOR-02的CP-D至CP-H**，任何后续恢复、新波次及预算安排另须明确授权。原波次已封闭且第一臂已消费，不自动补跑、不重置原预算、不关闭监督、不启动FACTOR-03。正式性能验收后才另行批准部署和现场验证。
+本轮完成CI-STABILITY-01有效整改、治理同步、提交推送及新SHA一次必要CI后停止；任一CI失败即保留证据，不重跑，交ChatGPT独立审阅；当前文档未提前宣称新CI通过。下一步仍为 **BIZ-PERF-FACTOR-02的CP-D至CP-H**，任何后续恢复、新波次及预算安排另须明确授权。原波次已封闭且第一臂已消费，不自动补跑、不重置原预算、不关闭监督、不启动FACTOR-03。正式性能验收后才另行批准部署和现场验证。
 
 [任务入口](docs/tasks/README.md#biz-perf-factor-01-handoff)、[本轮决定](DECISION_LOG.md#dec-20261129-gp-g03-closeout-final-001)、[运行与开发](README.md#current-operation-entry)。下方旧状态仅为对应历史轮次事实。
 

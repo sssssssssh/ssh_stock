@@ -31,6 +31,7 @@ def test_success_is_parent_verified_and_exclusively_archived(tmp_path):
 @pytest.mark.parametrize('scenario', sorted(s.SCENARIOS - {'success'}))
 def test_all_failure_scenarios_fail_closed_and_reap_owned_child(tmp_path, scenario):
     children = []
+    clock = PreparationClock()
 
     def spawn(*args, **kwargs):
         child = subprocess.Popen(*args, **kwargs)
@@ -38,7 +39,8 @@ def test_all_failure_scenarios_fail_closed_and_reap_owned_child(tmp_path, scenar
         return child
 
     result = s.supervise(tmp_path.resolve(), 'SYNTHETIC_F', scenario=scenario,
-                         limits=(.25, .25, .25), popen=spawn)
+                         limits=(.25, .25, .25), popen=spawn, clock=clock,
+                         before_start=clock.begin)
     assert result['phase'] != 'COMPLETE_MOCK'
     assert result['first_failure']
     assert result['supervision']['child_reaped']
@@ -47,6 +49,101 @@ def test_all_failure_scenarios_fail_closed_and_reap_owned_child(tmp_path, scenar
     prefix = c.unseal(c.load((tmp_path/'SYNTHETIC_F_OFF1/prefix.json').read_bytes()))
     assert prefix['phase'] == 'INCOMPLETE'
     assert not prefix['supervision']['child_reaped']
+
+
+class PreparationClock:
+    """Exclude preparation I/O only; real monotonic time bounds launch and phases."""
+
+    def __init__(self):
+        self.began = None
+
+    def begin(self):
+        assert self.began is None  # The test clock cannot restart after launch.
+        self.began = time.monotonic()
+
+    def __call__(self):
+        return 0.0 if self.began is None else time.monotonic() - self.began
+
+
+def test_preparation_clock_resumes_real_elapsed_time_without_reset(monkeypatch):
+    now = [100.0]
+    monkeypatch.setattr(time, 'monotonic', lambda: now[0])
+    clock = PreparationClock()
+    now[0] += 10
+    assert clock() == 0
+    clock.begin()
+    now[0] += .5
+    assert clock() == .5
+    with pytest.raises(AssertionError):
+        clock.begin()
+
+
+@pytest.mark.parametrize('stage', ['directory', 'prefix', 'fsync'])
+def test_slow_preparation_refuses_launch_and_preserves_evidence(tmp_path, monkeypatch, stage):
+    now = [0.0]
+    launched = []
+    initialize, write, fsync = s.OwnedDirectory.__init__, s.OwnedDirectory.write, s.os.fsync
+    if stage == 'directory':
+        def delayed(self, *args, **kwargs):
+            initialize(self, *args, **kwargs)
+            now[0] += 1
+        monkeypatch.setattr(s.OwnedDirectory, '__init__', delayed)
+    elif stage == 'prefix':
+        def delayed(self, name, value):
+            write(self, name, value)
+            if name == 'prefix.json':
+                now[0] += 1
+        monkeypatch.setattr(s.OwnedDirectory, 'write', delayed)
+    else:
+        first = [True]
+
+        def delayed(fd):
+            fsync(fd)
+            if first[0]:
+                first[0] = False
+                now[0] += 1
+        monkeypatch.setattr(s.os, 'fsync', delayed)
+
+    def forbidden(*args, **kwargs):
+        launched.append(True)
+        pytest.fail('prelaunch deadline must refuse the fixed child')
+
+    result = s.supervise(tmp_path.resolve(), 'SYNTHETIC_SLOW', limits=(.25, .25, .25),
+                         clock=lambda: now[0], popen=forbidden)
+    assert launched == []
+    assert result['phase'] == 'FAILED'
+    assert result['first_failure'] == 'MOCK_START_TIMEOUT'
+    assert not result['supervision']['child_reaped']
+    assert result['supervision']['process_cleanup'] == 'REAPED'
+    assert not any(result['authorization'].values())
+    c.validate_receipt(result, supervised=True)
+    prefix = c.unseal(c.load((tmp_path/'SYNTHETIC_SLOW_OFF1/prefix.json').read_bytes()))
+    final = c.unseal(c.load((tmp_path/'SYNTHETIC_SLOW_OFF1/final.json').read_bytes()))
+    assert prefix['phase'] == 'INCOMPLETE' and not prefix['supervision']['child_reaped']
+    assert final == result
+
+
+@pytest.mark.parametrize('scenario', ['native_exit', 'setup_hang'])
+@pytest.mark.parametrize('repeat', range(10))
+def test_native_exit_and_setup_hang_fixed_repetitions(tmp_path, monkeypatch, scenario, repeat):
+    observed = []
+    original = s.supervise
+
+    def supervise(*args, **kwargs):
+        result = original(*args, **kwargs)
+        observed.append(result)
+        return result
+
+    monkeypatch.setattr(s, 'supervise', supervise)
+    test_all_failure_scenarios_fail_closed_and_reap_owned_child(tmp_path, scenario)
+    assert len(observed) == 1
+    result = observed[0]
+    expected = 'MOCK_CHILD_EXIT' if scenario == 'native_exit' else 'MOCK_PHASE_TIMEOUT'
+    assert result['first_failure'] == expected == result['failure_reason'][0]
+    assert result['phase'] == ('CRASHED' if scenario == 'native_exit' else 'TIMED_OUT')
+    assert result['supervision']['process_cleanup'] == 'REAPED'
+    assert result['child_exit_code'] == 139 if scenario == 'native_exit' else (
+        result['child_exit_code'] < 0)
 
 
 def test_prelaunch_deadline_starts_no_child(tmp_path):

@@ -1,9 +1,21 @@
-# FACTOR-02 当前测量基线与接续（2026-12-01）
+# FACTOR-02 当前测量基线与接续（2026-12-02）
 
-**PARTIAL / CP-D / CPD-FIX-01 / FIXED_PENDING_REVIEW；PERFORMANCE_BASELINE=NOT_MEASURED。**
+**PARTIAL / CP-D / CPD-FIX-01 / CI-STABILITY-01 / CI_HOLD；PERFORMANCE_BASELINE=NOT_MEASURED。**
 FACTOR-01 REVIEW_PASS。业务固定 `4f78d02035c55c33bba5f46cbf16a154c1b2ff87`，
 本轮没有修改 backend、config、migrations、冻结源码、manifest 或工作流。
 测量器身份取本文件与工具所在的实际提交；同SHA工程结果查该提交的Actions，不能借用业务基准的CI。
+
+## 当前工程接续：CI-STABILITY-01
+
+整改基准d75cad55de5cb20d345a1e682edd75b267ac40a6的三条辅助CI成功；Main 46644659354 attempt 1为8550 passed/1 failed/1原有skip（PG17），attempt 2为8549 passed/2 failed/1原有skip、90.04%。第二次PG17、Worker重连及FACTOR-02 150项均通过，但离线监督器native_exit/setup_hang失败，后续构建/前端/浏览器未执行、聚合FAIL，工程仍CI_HOLD。两轮真实PG17定向诊断5次调用、74.67秒通过，已独立审阅REVIEW_PASS；不执行第三轮诊断或原Run attempt 3，PG17及Worker历史精确原因仍UNCONFIRMED。
+
+本轮仅修测试与安全诊断：目录、prefix、fsync三类准备耗时注入原测试6/6在child_reaped断言失败，实际MOCK_START_TIMEOUT且未启动；测试准备时钟暂停、before_start恢复真实单调时间后同条件6/6通过。另验证慢准备必须拒绝启动、真实固定子进程故障/超时和回收、首因与prefix保护；不改历史监督器实现和250ms预算。该注入确认测试设计缺陷，不证明原CI实际走了该分支。
+
+本机监督器111 passed（含14失败场景及两个指定场景各固定10次）、离线合同/导入隔离/parity 197、安全插件/脱敏155、FACTOR-02 150项通过。安全插件仅扩展固定文件/函数/合法参数/Blob和七标签；未知保持UNKNOWN，原observer身份、JUnit脱敏及结果/覆盖率口径保留。治理/历史合同、全仓Ruff及diff检查通过；新SHA完整CI待实际验收，不将旧结果归属新版本。
+
+负责人另行批准1个独立无网络Linux App回归容器，复用既有镜像，无PG/新卷/宿主端口，定向验证总执行预算15分钟；旧失败资源及两个PG17诊断容器不启动或清理。新SHA只允许正常四条CI一次，失败即停止。原波次封闭、已消费1次准入尝试/0业务执行/0有效样本、原预算与LOCAL_ONLY证据不变；新波次仍未授权，性能NOT_MEASURED。
+
+下方为原RESUME与CPD-FIX-01轮事实，当前工程状态以本节及实际CI为准。见[本轮决定](../../DECISION_LOG.md#dec-20261202-biz-perf-factor-02-ci-stability-01)。
 
 ## 当前实测事实
 
