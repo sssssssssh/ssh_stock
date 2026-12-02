@@ -567,3 +567,15 @@ G01/G02/G03/G04/G05 是治理与跨设备同步标签，不重命名既有 BIZ-P
 - 取舍：仅Docker封装增加固定操作/目标角色、阶段、返回码、时间、字节数和stderr哈希/白名单分类；拒绝原文及任意异常消息外泄，未知为null或OTHER。超时/OS错误用安全原生异常重新抛出，原失败语义/截止/失败关闭保持；诊断自身故障不开放准入，后续清理错误不覆盖首次诊断。
 - 回归RED 25 failed/1 passed，GREEN 179 passed（原150项保留、新增29项）。旧R6/治理冻结及最终同SHA工程验证独立登记，CI未执行前不标成功；不为测试新建容器或安装依赖。正常提交推送master，一次既有CI，失败即停止不重跑。
 - 原波次0de53cb4及更早3d368d02不恢复、预算不重置，1次准入/0业务执行/0有效样本事实不变。原资源和证据、stash/backup ref保留；新材料仅指定S盘仓库外LOCAL_ONLY，性能NOT_MEASURED。完成即独立审阅，新波次另需明确授权；S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、V4 execution_authorized=false、PERFORMANCE_OPEN保持。
+
+
+<a id="dec-20261202-biz-perf-factor-02-resume-03-diag-02"></a>
+
+## DEC-20261202-BIZ-PERF-FACTOR-02-RESUME-03-DIAG-02：保守Daemon分类与真实清理失败分支回归
+
+- DIAG-01工程接续：223f9c4394fd5ecd517d8b33dbb7ab9c0866395b四条首次CI成功（Main 46807580924、A4-1 46807580937、Publication 46807581023、A4-2 46807581068），8715 passed/0 failed/1原有skip、90.04%，FACTOR-02 179 passed。状态接续为DIAGNOSTICS_IMPLEMENTED_PENDING_INDEPENDENT_REVIEW，不将旧CI归属本轮新SHA，不宣称原Docker故障已修复。
+- 负责人独立代码审阅指出两处有限缺口，批准DIAG-02：泛化connection refused/error during connect不能区分容器内服务与Daemon；原二次失败测试未进入EXIT_REQUIRES_VERIFICATION清理分支。仅改现有监督器分类、离线测试及指定五份治理文件，不扩展业务/测量/阈值/旧R6/manifest/工作流。
+- 取舍：仅明确Docker daemon短语归DAEMON_UNAVAILABLE，PostgreSQL/内部服务/来源不明连接错误归OTHER；不新增推测规则。保留原错误码、返回内容及失败关闭。8项分类正反例RED 4 failed/4 passed；真实清理分支新增1项基准即通过，证明覆盖补全而非伪称生产缺陷；合并RED 4 failed/5 passed，GREEN 188 passed，原179项不删、不跳过、不弱化。
+- 新测试通过原ResourceGuard初始门禁，用Mock观察出口记录第一次Docker资源采样失败并注入退出验证，再由真实monitor_arm先撤销lease、调用cleanup并捕获第二次模拟Docker错误，持久化UNCONFIRMED/RETAINED及有序诊断到两份结果。该注入仅为分支覆盖，不改变生产观察循环失败粘滞，不代表失败可恢复成功；无真实Docker/数据库操作。
+- 本轮新SHA/CI及完整工程结果由实际执行回执核验，当前不预填新CI通过，最终独立审阅PENDING。正常提交推送master，首次必需CI失败则保留证据并停止；本机无Ruff时不安装依赖，以既有同SHA Actions Ruff记录实际结果。证据和临时材料仅指定S盘仓库外LOCAL_ONLY。
+- 原波次与预算保持封闭，原App/运行PG/独占卷、证据/stash/backup ref保留，不exec、不重试历史失败命令、不新增/启动/停止/删除资源。ROOT_CAUSE UNCONFIRMED、PERFORMANCE_BASELINE NOT_MEASURED、业务根0、有效样本0/9；S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、V4 execution_authorized=false及PERFORMANCE_OPEN保持。完成即停止，独立审阅后再制定恢复方案，新性能波次另需明确授权，不进入FACTOR-03。

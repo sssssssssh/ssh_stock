@@ -97,8 +97,7 @@ def docker_diagnostic(args, *, code, started, timeout, stdout, stderr, classific
         text = stderr[:16384].lower() if type(stderr) is bytes else b""
         patterns = (
             ("DAEMON_UNAVAILABLE", (b"cannot connect to the docker daemon",
-                                    b"is the docker daemon running", b"error during connect",
-                                    b"connection refused")),
+                                    b"is the docker daemon running")),
             ("CONTAINER_NOT_FOUND", (b"no such container", b"no such object")),
             ("CONTAINER_NOT_RUNNING", (b"is not running", b"container is paused")),
             ("PERMISSION_DENIED", (b"permission denied", b"access is denied",

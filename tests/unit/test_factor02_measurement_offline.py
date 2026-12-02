@@ -1269,3 +1269,130 @@ def test_failed_docker_records_effective_shared_deadline(monkeypatch):
         s.DOCKER_DEADLINE.reset(token)
     diagnostic = s.safe_failure(failure.value)["docker_failure"]
     assert diagnostic["timeout_ms"] == 1000 and diagnostic["elapsed_ms"] == 250
+
+
+@pytest.mark.parametrize("stderr,expected", [
+    (b"Cannot connect to the Docker daemon", "DAEMON_UNAVAILABLE"),
+    (b"Error: Is the Docker daemon running?", "DAEMON_UNAVAILABLE"),
+    (b"error during connect: Cannot connect to the Docker daemon at unix:///var/run/docker.sock",
+     "DAEMON_UNAVAILABLE"),
+    (b"psql: connection to server failed: Connection refused", "OTHER"),
+    (b"internal service: connection refused", "OTHER"),
+    (b"error during connect: connection refused", "OTHER"),
+    (b"psql: error during connect: connection refused", "OTHER"),
+    (b"unknown synthetic failure", "OTHER"),
+], ids=["docker-daemon", "docker-daemon-question", "explicit-daemon-transport",
+        "postgres-refused", "service-refused", "ambiguous-connect", "postgres-connect", "unknown"])
+def test_docker_daemon_classification_requires_daemon_context(monkeypatch, stderr, expected):
+    import hashlib
+
+    private = (b" password=diag02-password TOKEN=diag02-token "
+               b"postgresql://synthetic:secret@invalid/db")
+    payload = stderr + private
+    calls = []
+    def run(*args, **kwargs):
+        calls.append((args, kwargs))
+        return SimpleNamespace(returncode=125, stdout=private, stderr=payload)
+    monkeypatch.setattr(s.subprocess, "run", run)
+    token = s.DOCKER_TARGETS.set({"APP": "app", "PG": "pg"})
+    try:
+        with pytest.raises(ValueError, match="^F02_DOCKER_UNAVAILABLE$") as failure:
+            s.docker("exec", "pg", "psql", "--dbname", "synthetic-private-argument")
+    finally:
+        s.DOCKER_TARGETS.reset(token)
+    safe = s.safe_failure(failure.value)
+    value = safe["docker_failure"]
+    assert safe["error_class"] == "ValueError"
+    assert safe["error_code"] == "F02_DOCKER_UNAVAILABLE"
+    assert value["stderr_class"] == expected
+    assert value["docker_operation"] == "exec_psql" and value["target_role"] == "PG"
+    assert value["return_code"] == 125
+    assert value["stderr_bytes"] == len(payload)
+    assert value["stderr_sha256"] == hashlib.sha256(payload).hexdigest()
+    assert value["stdout_bytes"] == len(private)
+    assert len(calls) == 1
+    serialized = json.dumps(safe)
+    for secret in (stderr.decode(), private.decode(), "diag02-password", "diag02-token",
+                   "postgresql://", "synthetic-private-argument"):
+        assert secret not in serialized
+
+
+def test_exit_verification_cleanup_failure_preserves_both_docker_diagnostics(monkeypatch, tmp_path):
+    import hashlib
+
+    # Freeze this module's clock object, not the global clock used by pytest.
+    monkeypatch.setattr(s, "time", SimpleNamespace(
+        monotonic=lambda: 1000., time=lambda: 1700000000.))
+    initial = sample() | {"sampled": 1000.}
+    s.open_wave(tmp_path, initial)
+    config = dict(arm_index=1, scale="Smoke", run_id="run", app_id="app", pg_id="pg",
+                  harness_sha="a"*40, app_image="app-image", pg_image="pg-image")
+    private = (b" password=diag02-password TOKEN=diag02-token "
+               b"postgresql://synthetic:secret@invalid/db")
+    first_stderr, second_stderr = b"resource-stderr"+private, b"cleanup-stderr"+private
+    events, commands, captured = [], [], []
+    def run(command, **kwargs):
+        commands.append(command)
+        assert command[0] == "docker"
+        if command[1:3] == ["top", "app"]:
+            return SimpleNamespace(returncode=125, stdout=private, stderr=first_stderr)
+        assert command[1:4] == ["exec", "pg", "psql"]
+        return SimpleNamespace(returncode=126, stdout=private, stderr=second_stderr)
+    monkeypatch.setattr(s.subprocess, "run", run)
+    def collect():
+        if not events:
+            events.append("initial-sample")
+            return initial
+        events.append("resource-failure")
+        s.ADMISSION_STAGE.set("CONTAINER_RESOURCES")
+        return s.docker("top", "app", "-eo", "rss")
+    def observe(resource, collect_sample, emit, cancel, stop, **kwargs):
+        assert isinstance(resource, m.ResourceGuard)  # Original thresholds stay active.
+        assert json.loads((tmp_path/"lease.json").read_text())["state"] == "ADMITTED"
+        with pytest.raises(ValueError, match="^F02_DOCKER_UNAVAILABLE$") as first:
+            collect_sample()
+        captured.append(s.safe_failure(first.value)["docker_failure"])
+        assert s.DOCKER_FAILURES.get() == captured
+        events.append("exit-requires-verification")
+        # Branch injection only: production observe_loop remains failure-sticky.
+        return dict(status="EXIT_REQUIRES_VERIFICATION", cleanup="NOT_ATTEMPTED")
+    def cleanup(deadline, resource):
+        events.append("cleanup-entered")
+        assert deadline == 2800. and isinstance(resource, m.ResourceGuard)
+        revoked = json.loads((tmp_path/"lease.json").read_text())
+        assert revoked["state"] == "REVOKED" and revoked["run_id"] == config["run_id"]
+        s.ADMISSION_STAGE.set("EXECUTOR_EVIDENCE")
+        try:
+            s.docker("exec", "pg", "psql", "synthetic-private-argument")
+        except ValueError as second:
+            captured.append(s.safe_failure(second)["docker_failure"])
+            raise
+    observer = SimpleNamespace(collect=collect, cancel=lambda *a: None, stop=lambda *a: None,
+        finished=lambda: True, cleanup=cleanup, observer_sql_calls=0)
+    monkeypatch.setattr(s, "LiveObservation", lambda *a: observer)
+    monkeypatch.setattr(s, "verify_wave_inventory", lambda *a: None)
+    monkeypatch.setattr(s, "observe_loop", observe)
+    result = s.monitor(config, tmp_path, tmp_path, tmp_path/"supervisor-1.json")
+    assert events == ["initial-sample", "resource-failure", "exit-requires-verification",
+                      "cleanup-entered"]
+    assert len(commands) == 2 and len(captured) == 2
+    assert result["status"] == "UNCONFIRMED" and result["cleanup"] == "RETAINED"
+    assert result["error_class"] == "ValueError" and result["cleanup_seconds"] == 0.
+    assert result["docker_failures"] == captured
+    assert [(v["docker_operation"], v["target_role"], v["return_code"])
+            for v in captured] == [("top_rss", "APP", 125), ("exec_psql", "PG", 126)]
+    assert [v["stderr_sha256"] for v in captured] == [
+        hashlib.sha256(first_stderr).hexdigest(), hashlib.sha256(second_stderr).hexdigest()]
+    lease = json.loads((tmp_path/"lease.json").read_text())
+    assert lease["state"] == "REVOKED" and lease["run_id"] == config["run_id"]
+    for name in ("supervisor-1.json", "wave.blocked.json"):
+        actual = json.loads((tmp_path/name).read_text())
+        assert actual == result and actual["docker_failures"] == captured
+        for secret in ("diag02-password", "diag02-token", "postgresql://", "resource-stderr",
+                       "cleanup-stderr", "synthetic-private-argument"):
+            assert secret not in json.dumps(actual)
+    assert s.DOCKER_FAILURES.get() is None and s.DOCKER_TARGETS.get() is None
+    before = {p.name: p.read_bytes() for p in tmp_path.iterdir()}
+    with pytest.raises(ValueError, match="F02_WAVE_BLOCKED"):
+        s.monitor(config, tmp_path, tmp_path, tmp_path/"supervisor-1.json")
+    assert before == {p.name: p.read_bytes() for p in tmp_path.iterdir()}
