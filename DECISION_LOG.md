@@ -545,3 +545,14 @@ G01/G02/G03/G04/G05 是治理与跨设备同步标签，不重命名既有 BIZ-P
 - 实际只读宿主预检通过，Docker Linux/WSL2、内存/CPU、活动VHDX、主/独立备用证据卷满足启动阈值；普通preflight未创建wave.json。历史精确ID核对发现原失败App、两个PG17诊断容器和CI-STABILITY容器已不在当前daemon，原PG已Exit255，原因待负责人说明。原PG/两卷、镜像、六项关键原证据哈希、stash/backup ref仍保留，不把当前资源缺失误记为本轮删除。
 - 取舍：原现场保护证据不完整时停于CP-D，不启动新波次或消费新预算。新增资源0、根任务0、三规模各0/3，基线NOT_MEASURED；LOCAL_ONLY原始证据保存本次检查和差异。历史波次仍封闭，原预算不重置，未知原因不自动重建或补跑。治理仅登记真实结果，最新提交结果独立核验。
 - 安全：S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、R1 V4 execution_authorized=false、PERFORMANCE_OPEN；不访问生产/TuShare，不修改测量/业务/阈值或停止删除既有资源。下一步先核实现场差异及恢复条件，交ChatGPT独立审阅。
+
+
+<a id="dec-20261202-biz-perf-factor-02-resume-02-admission-stop"></a>
+
+## DEC-20261202-BIZ-PERF-FACTOR-02-RESUME-02-ADMISSION-STOP：负责人现场说明及新波次初始准入失败封闭
+
+- 负责人确认此前主动清理或停止过历史容器，批准按现有现场继续；不再等待原现场说明。现存原PG/两卷、六份原证据哈希、stash及backup ref保留；缺失旧容器不记作全部保留，本轮不重建或操作旧资源。
+- 重新只读宿主预检通过；测量工程固定1f75b680、业务4f78d020，独立只读干净副本无.env，无业务/测量器/阈值/工作流修改。003d5dbd治理基准四条同SHA首次CI成功，8686 passed/0 failed/1原有skip、90.04%；不将该结果冒充后续治理提交或业务性能验收。
+- 只创建唯一新波次0de53cb4-d078-4346-843d-221413e2d179，begin-wave真实返回true，独立8小时原始时钟持久化；新建1PG/1App/1卷。首臂632355e4-c2e3-4f9d-b833-69cdd066ee04初始采样在CONTAINER_RESOURCES失败，ValueError/F02_DOCKER_UNAVAILABLE，精确子命令及根因UNCONFIRMED，不归因到旧故障。
+- 撤销lease、封闭波次及失败证据持久化已确认，未签发ADMITTED lease，约35.359秒后封闭；App Exit1/PID0/未OOM，PG和卷保留，不DROP。没有业务数据库创建或根任务，三规模0/3、有效样本0，基线/中位数/TOP5 NOT_MEASURED，原始证据LOCAL_ONLY。
+- 取舍：按首次失败即停止合同，不补跑、不创建第二波、不重置新旧预算、不修改工具以继续。集中提交四份治理事实，必要合同及新SHA既有CI路由独立核验，交ChatGPT决定下一步有界诊断；不进入FACTOR-03。S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、R1 V4 execution_authorized=false及PERFORMANCE_OPEN保持。
