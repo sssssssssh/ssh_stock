@@ -579,3 +579,15 @@ G01/G02/G03/G04/G05 是治理与跨设备同步标签，不重命名既有 BIZ-P
 - 新测试通过原ResourceGuard初始门禁，用Mock观察出口记录第一次Docker资源采样失败并注入退出验证，再由真实monitor_arm先撤销lease、调用cleanup并捕获第二次模拟Docker错误，持久化UNCONFIRMED/RETAINED及有序诊断到两份结果。该注入仅为分支覆盖，不改变生产观察循环失败粘滞，不代表失败可恢复成功；无真实Docker/数据库操作。
 - 本轮新SHA/CI及完整工程结果由实际执行回执核验，当前不预填新CI通过，最终独立审阅PENDING。正常提交推送master，首次必需CI失败则保留证据并停止；本机无Ruff时不安装依赖，以既有同SHA Actions Ruff记录实际结果。证据和临时材料仅指定S盘仓库外LOCAL_ONLY。
 - 原波次与预算保持封闭，原App/运行PG/独占卷、证据/stash/backup ref保留，不exec、不重试历史失败命令、不新增/启动/停止/删除资源。ROOT_CAUSE UNCONFIRMED、PERFORMANCE_BASELINE NOT_MEASURED、业务根0、有效样本0/9；S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、V4 execution_authorized=false及PERFORMANCE_OPEN保持。完成即停止，独立审阅后再制定恢复方案，新性能波次另需明确授权，不进入FACTOR-03。
+
+
+<a id="dec-20261202-biz-perf-factor-02-live-preflight-03"></a>
+
+## DEC-20261202-BIZ-PERF-FACTOR-02-LIVE-PREFLIGHT-03：临时元数据简化与真实Docker命令失败停止
+
+- 负责人通过LIVE-PREFLIGHT-03明确：默认镜像User/WorkingDir等辅助元数据不得阻塞固定镜像身份，实际容器数字非root、资源、隔离及卷数量门禁不变；临时脚本与D0独立600秒、一次完整执行，最多两次仅限非安全解析修正。新1App/1PG/1卷仍须D0通过后另行明确批准，正式性能实验未授权。
+- 已审阅工程f4baf2ad：DIAG-01/02 REVIEW_PASS、诊断整改CLOSED，同SHA四条首次CI成功、8724 passed/0 failed/1既有skip、90.03%，FACTOR-02 188 passed及Actions Ruff通过。只记录原SHA事实，不归属本次治理提交，不重跑旧CI。
+- 仓库外V3保留原生JSON、固定ID/OS/架构、逐项持久化及摘要校验；辅助字段有限分类，声明卷风险不能忽略，实际非root仍待容器验证。原16项测试仅按新契约调整T05/T14，增加8项，标准库24 passed，无真实Docker或新依赖。原Go模板及V2 User拒绝保持原证据，不能归因正式采样器。
+- 唯一完整D0的首个Docker命令version真实返回1（2026-12-02 20:55:33 +08:00），ValueError/F02_DOCKER_UNAVAILABLE、172ms、stderr_class OTHER；安全字节数/哈希已保存，具体原因UNCONFIRMED。按真实命令失败停止规则不重试、不使用临时修正许可继续，无新资源、D1—D4或新预算；当前宿主及Docker身份/容量均未完整确认，不以旧成功观测拼接准入。
+- 取舍：集中同步四份治理文档，原始材料仅S盘LOCAL_ONLY；正式源码、业务、旧R6、manifest、阈值、工作流不改。0de53cb4索引11项及前两轮67份D0材料原字节/mtime/hash、stash/backup ref保留，旧波次不恢复、预算不重置。本轮无Docker资源变更，当前旧资源运行状态仍UNCONFIRMED。
+- 下一步交独立审阅真实失败安全证据及恢复D0的范围，不自行改宿主或正式源码，不为定位反复发起辅助工具工程。新资源、独立备用卷、正式collect/Lease时序及新性能波次须分别满足其准入/授权。BUSINESS_ROOT_RUNS=0、有效样本0/9、基线NOT_MEASURED；S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、V4 execution_authorized=false及PERFORMANCE_OPEN保持。
