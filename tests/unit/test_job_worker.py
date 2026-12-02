@@ -1,18 +1,22 @@
 import inspect
+import time
 from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 from uuid import uuid4
 
 import app.api.v1.jobs as jobs_api
+import app.core.db as db_module
+import app.services.calculation_policy as policy_module
 import app.services.job_guard as guard_module
 import app.services.job_worker as worker_module
+import app.services.service_heartbeat as heartbeat_module
 import pytest
 from app.repositories.job_run import touch_job_heartbeat, update_job
 from app.services.dirty import recover_stale_processing_ranges, reopen_dirty_ranges_after_cancel
 from app.services.job_worker import claim_next_job, execute_claimed_job
 from fastapi import HTTPException
 from sqlalchemy.dialects import postgresql
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import OperationalError, PendingRollbackError
 
 
 @pytest.fixture(autouse=True)
@@ -21,28 +25,130 @@ def cancellation_unit_lock_boundary(monkeypatch):
     monkeypatch.setattr(jobs_api, "_acquire_ingestion_advisory_lock", lambda db: None)
 
 
-def test_worker_reconnects_after_database_error_without_replaying_job(monkeypatch):
-    calls = []
-    stop = SimpleNamespace(set=lambda: calls.append("stopped"))
-    thread = SimpleNamespace(join=lambda timeout: None)
-    monkeypatch.setattr(worker_module, "start_service_heartbeat", lambda name: (stop, thread))
+def _worker_reconnect_scenario(monkeypatch, *, error=None, poll_seconds=2):
+    state = SimpleNamespace(calls=[], sleeps=[], settings=[], starts=[], joins=[], sources=[])
+    state.previous_source = policy_module.worker_source.get()
+    state.source = dict(source_sha256="a" * 64, commit_sha="0" * 40, worktree="CLEAN")
+    if error is None:
+        error = OperationalError("synthetic", {}, RuntimeError("database unavailable"))
+
+    def source():
+        assert policy_module.worker_source.get() is state.previous_source
+        state.sources.append("source")
+        return state.source
+
+    def heartbeat(name):
+        state.starts.append(name)
+        return (SimpleNamespace(set=lambda: state.calls.append("stopped")),
+                SimpleNamespace(join=lambda timeout: state.joins.append(timeout)))
 
     def loop():
-        calls.append("loop")
-        if calls.count("loop") == 1:
-            raise OperationalError("synthetic", {}, RuntimeError("database unavailable"))
+        assert policy_module.worker_source.get() is state.source
+        state.calls.append("loop")
+        if state.calls.count("loop") == 1:
+            raise error
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(worker_module, "_run_worker_loop", loop, raising=False)
-    # A unit regression must never open a configured application database.
-    def unavailable_session():
-        raise OperationalError("synthetic", {}, RuntimeError("database unavailable"))
+    def setting(key, default):
+        state.settings.append((key, default))
+        assert (key, default) == ("worker_poll_seconds", 2)
+        return poll_seconds
 
-    monkeypatch.setattr(worker_module, "SessionLocal", unavailable_session)
-    monkeypatch.setattr(worker_module.time, "sleep", lambda seconds: calls.append("backoff"))
+    def sleep(seconds):
+        state.sleeps.append(seconds)
+        state.calls.append("backoff")
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("UNIT_EXTERNAL_DEPENDENCY_FORBIDDEN")
+
+    monkeypatch.setattr(policy_module, "runtime_source", source)
+    monkeypatch.setattr(worker_module, "start_service_heartbeat", heartbeat)
+    monkeypatch.setattr(worker_module, "_run_worker_loop", loop, raising=False)
+    monkeypatch.setattr(worker_module, "scheduler_setting", setting)
+    # Replace only this module's reference, never the shared stdlib time.sleep.
+    monkeypatch.setattr(worker_module, "time", SimpleNamespace(sleep=sleep))
+    for module in (worker_module, db_module, heartbeat_module):
+        monkeypatch.setattr(module, "SessionLocal", forbidden)
+    monkeypatch.setattr(guard_module, "get_settings", forbidden)
+    return state
+
+
+def test_worker_reconnects_after_database_error_without_replaying_job(monkeypatch):
+    state = _worker_reconnect_scenario(monkeypatch)
     with pytest.raises(KeyboardInterrupt):
         worker_module.run_worker()
+    calls = state.calls
     assert calls == ["loop", "backoff", "loop", "stopped"]
+    assert state.sleeps == [2.0]
+    assert state.settings == [("worker_poll_seconds", 2)]
+    assert state.starts == ["worker"] and state.joins == [5]
+    assert state.sources == ["source"]
+    assert policy_module.worker_source.get() is state.previous_source
+
+
+def test_reconnect_isolated_from_other_module_sleep_and_cached_settings(monkeypatch):
+    original_sleep = time.sleep
+    # A logger/other module may wait during error handling. It is not a backoff.
+    monkeypatch.setattr(worker_module.logger, "error", lambda *a, **k: time.sleep(0))
+    test_worker_reconnects_after_database_error_without_replaying_job(monkeypatch)
+    assert time.sleep is original_sleep
+
+
+@pytest.mark.parametrize("error", [
+    OperationalError("synthetic", {}, RuntimeError("database unavailable")),
+    PendingRollbackError("synthetic"),
+])
+@pytest.mark.parametrize("poll_seconds, expected", [(0, 1.0), (-3, 1.0), (7.25, 7.25)])
+def test_reconnect_exception_types_and_minimum_backoff(monkeypatch, error, poll_seconds, expected):
+    state = _worker_reconnect_scenario(monkeypatch, error=error, poll_seconds=poll_seconds)
+    with pytest.raises(KeyboardInterrupt):
+        worker_module.run_worker()
+    assert state.calls == ["loop", "backoff", "loop", "stopped"]
+    assert state.sleeps == [expected]
+    assert state.settings == [("worker_poll_seconds", 2)]
+    assert state.starts == ["worker"] and state.joins == [5]
+    assert policy_module.worker_source.get() is state.previous_source
+
+
+def test_worker_non_database_error_propagates_without_reconnect(monkeypatch):
+    error = ValueError("synthetic")
+    state = _worker_reconnect_scenario(monkeypatch, error=error)
+    with pytest.raises(ValueError) as caught:
+        worker_module.run_worker()
+    assert caught.value is error
+    assert state.calls == ["loop", "stopped"]
+    assert state.sleeps == [] and state.settings == []
+    assert state.starts == ["worker"] and state.joins == [5]
+    assert policy_module.worker_source.get() is state.previous_source
+
+
+@pytest.mark.parametrize("interrupt", [False, True])
+def test_worker_source_context_and_test_dependencies_restore(monkeypatch, interrupt):
+    dependencies = [(worker_module, name) for name in (
+        "time", "SessionLocal", "scheduler_setting", "_run_worker_loop", "start_service_heartbeat",
+    )] + [(policy_module, "runtime_source"), (guard_module, "get_settings"),
+         (db_module, "SessionLocal"), (heartbeat_module, "SessionLocal")]
+    before = [getattr(module, name) for module, name in dependencies]
+    prior = dict(source_sha256="b" * 64, commit_sha=None, worktree="UNAVAILABLE")
+    token = policy_module.worker_source.set(prior)
+    try:
+        with monkeypatch.context() as local:
+            if interrupt:
+                test_worker_reconnects_after_database_error_without_replaying_job(local)
+            else:
+                state = _worker_reconnect_scenario(local)
+
+                def normal_return():
+                    assert policy_module.worker_source.get() is state.source
+
+                local.setattr(worker_module, "_run_worker_with_source", normal_return)
+                worker_module.run_worker()
+            assert policy_module.worker_source.get() is prior
+        assert all(getattr(module, name) is original
+                   for (module, name), original in zip(dependencies, before, strict=True))
+        assert time.sleep is worker_module.time.sleep
+    finally:
+        policy_module.worker_source.reset(token)
 
 
 @pytest.fixture

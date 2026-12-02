@@ -591,3 +591,14 @@ G01/G02/G03/G04/G05 是治理与跨设备同步标签，不重命名既有 BIZ-P
 - 唯一完整D0的首个Docker命令version真实返回1（2026-12-02 20:55:33 +08:00），ValueError/F02_DOCKER_UNAVAILABLE、172ms、stderr_class OTHER；安全字节数/哈希已保存，具体原因UNCONFIRMED。按真实命令失败停止规则不重试、不使用临时修正许可继续，无新资源、D1—D4或新预算；当前宿主及Docker身份/容量均未完整确认，不以旧成功观测拼接准入。
 - 取舍：集中同步四份治理文档，原始材料仅S盘LOCAL_ONLY；正式源码、业务、旧R6、manifest、阈值、工作流不改。0de53cb4索引11项及前两轮67份D0材料原字节/mtime/hash、stash/backup ref保留，旧波次不恢复、预算不重置。本轮无Docker资源变更，当前旧资源运行状态仍UNCONFIRMED。
 - 下一步交独立审阅真实失败安全证据及恢复D0的范围，不自行改宿主或正式源码，不为定位反复发起辅助工具工程。新资源、独立备用卷、正式collect/Lease时序及新性能波次须分别满足其准入/授权。BUSINESS_ROOT_RUNS=0、有效样本0/9、基线NOT_MEASURED；S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、V4 execution_authorized=false及PERFORMANCE_OPEN保持。
+
+
+<a id="dec-20261202-biz-perf-factor-02-ci-stability-02"></a>
+
+## DEC-20261202-BIZ-PERF-FACTOR-02-CI-STABILITY-02：隔离Worker测试共享等待与Docker恢复阻塞
+
+- 92ca2d2首次Main 46886799961失败，8723 passed/1 failed/1既有skip、90.04%；另三条辅助CI成功。Worker节点AssertionError缺少精确断言位置，历史失败保持原结论，不将新验证覆盖旧失败。
+- 确定性注入证明旧测试全局time.sleep替换可使Git POSIX等待或其他模块等待插入额外backoff；配置访问未隔离亦可独立失败。确认测试隔离缺陷，不确认历史CI唯一根因，不认定生产缺陷或真实数据库泄漏。scheduler_setting读取缓存配置，不直接查库。
+- 取舍：仅改原Worker测试模块，隔离Worker局部time引用、source/config/session依赖；保留精确顺序及真实重连路径，补足退避参数/次数、异常类型、心跳join及上下文恢复。标准库函数体诊断RED 3失败/GREEN 3通过，不冒充正式工程测试；本机依赖不足不安装，正式pytest/Ruff由新SHA既有Actions验证。四份文档和本轮任务书集中接续，新CI未执行前不预填通过，任一失败停止且不重跑。
+- Docker一次有界核验确认29.1.3客户端、desktop-linux及ENGINE_PIPE_NOT_FOUND，Server不可达；只读客户端context返回0，未做引擎资源采样或D0重试，不改宿主配置。D0阻塞，D1—D4未执行，新资源0且本轮资源创建尚未授权。当前端点事实不回溯归因历史性能准入失败。
+- DIAG-01/02独立审阅通过及V3离线24项结果保持；两次封闭波次、预算、原始材料、stash/backup ref不变。旧容器当前完整状态因引擎不可达未确认，不能宣称已逐项验收保留。证据LOCAL_ONLY；正式性能基线NOT_MEASURED、业务根0、有效样本0/9。S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、V4 execution_authorized=false、PERFORMANCE_OPEN保持；交独立审阅，不进入FACTOR-03。
