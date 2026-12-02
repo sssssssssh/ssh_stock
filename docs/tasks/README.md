@@ -1,3 +1,23 @@
+<a id="resume-05-current"></a>
+
+# 当前任务入口：FACTOR-02 CP-D / RESUME-05（2026-12-03）
+
+唯一任务：**BIZ-PERF-FACTOR-02**。当前子任务 **RESUME-05**，检查点 **CP-D / ENGINE_RECOVERY_HOLD / D0_BLOCKED / WAVE_CLOSED**。
+
+CI-STABILITY-02独立审阅REVIEW_PASS，Worker整改CLOSED；498a442四条同SHA首次CI成功，8734 passed/0 failed/1原有skip、90.04%，Worker40/FACTOR-02 188/治理97/历史PG17四项通过。这些是498a442工程结果，不归属本次治理提交，不重跑旧CI，不重开Worker任务。
+
+E0发现GUI存在但后端进程未观察到、WSL2 docker-desktop运行、Context及端点正确、无环境覆盖，Linux通信管道不存在。内部根因UNCONFIRMED，Stopped服务不能单独归因。负责人批准一次正常Desktop重启；CLI设120秒而外层设125秒，实际128.187秒退出，超过授权窗口，明确记录执行边界错误。仅一次E2仍ENGINE_PIPE_NOT_FOUND，未继续info/ps、D0或D1—D4，不再重复重启。
+
+原D0 V3及五个保护源码身份保持，接续副本只更新HEAD/路径且原24项离线测试通过；实际D0未执行、新claim未创建，600/1200秒诊断预算均未启动。新资源0且本轮资源创建尚未授权；既有容器重启后完整状态未确认。两个旧波次、原预算、旧claim/lease及LOCAL_ONLY证据不改；正式备用物理卷和完整collect仍未验证。
+
+下一步：负责人界面核验引擎状态/报错；新增恢复动作、连接尝试或限定宿主日志检查先取得对应明确授权。恢复后依实际E2成功再做一次有界D0；新资源需集中申请，不能以准备副本或普通CI替代现场准入。全局 **S3/S4 BLOCKED；W05 HOLD_REAL_EXECUTION；C2 NOT_ADMITTED；R1 V4 execution_authorized=false；PERFORMANCE_OPEN**；业务根0、样本0/9、基线NOT_MEASURED，不进入FACTOR-03。
+
+详见[当前状态](../../PROJECT_STATUS.md#resume-05-current)、[基线及资源条件](../acceptance/BIZ_PERF_FACTOR_02_BASELINE.md#resume-05-baseline)及[决策](../../DECISION_LOG.md#dec-20261203-biz-perf-factor-02-resume-05)。本次仅集中登记四份治理文档，新SHA自动CI以实际回执为准；任一失败停止且不重跑。
+
+---
+
+## 历史任务与接续原文（以下为原日期事实，不是当前执行指针）
+
 <a id="ci-stability-02-current"></a>
 
 # 当前任务入口：FACTOR-02 CP-D / CI-STABILITY-02（2026-12-02）

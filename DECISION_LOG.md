@@ -602,3 +602,14 @@ G01/G02/G03/G04/G05 是治理与跨设备同步标签，不重命名既有 BIZ-P
 - 取舍：仅改原Worker测试模块，隔离Worker局部time引用、source/config/session依赖；保留精确顺序及真实重连路径，补足退避参数/次数、异常类型、心跳join及上下文恢复。标准库函数体诊断RED 3失败/GREEN 3通过，不冒充正式工程测试；本机依赖不足不安装，正式pytest/Ruff由新SHA既有Actions验证。四份文档和本轮任务书集中接续，新CI未执行前不预填通过，任一失败停止且不重跑。
 - Docker一次有界核验确认29.1.3客户端、desktop-linux及ENGINE_PIPE_NOT_FOUND，Server不可达；只读客户端context返回0，未做引擎资源采样或D0重试，不改宿主配置。D0阻塞，D1—D4未执行，新资源0且本轮资源创建尚未授权。当前端点事实不回溯归因历史性能准入失败。
 - DIAG-01/02独立审阅通过及V3离线24项结果保持；两次封闭波次、预算、原始材料、stash/backup ref不变。旧容器当前完整状态因引擎不可达未确认，不能宣称已逐项验收保留。证据LOCAL_ONLY；正式性能基线NOT_MEASURED、业务根0、有效样本0/9。S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、V4 execution_authorized=false、PERFORMANCE_OPEN保持；交独立审阅，不进入FACTOR-03。
+
+
+<a id="dec-20261203-biz-perf-factor-02-resume-05"></a>
+
+## DEC-20261203-BIZ-PERF-FACTOR-02-RESUME-05：接受Worker验收与一次环境恢复失败停止
+
+- 负责人独立接受CI-STABILITY-02 REVIEW_PASS/Worker CLOSED：498a442四条首次CI成功，8734 passed/0 failed/1既有skip、90.04%，Worker40/FACTOR-02 188/治理97/历史PG17四项通过。只记该SHA结果，历史Worker唯一根因仍UNCONFIRMED，不重开已闭合整改或重跑旧CI。
+- E0确认前端存在而backend未观察到、WSL2 docker-desktop运行、Context/端点正确且无环境覆盖、Linux管道不存在。服务Stopped不单独归因，内部根因UNCONFIRMED；不读未经批准的宿主日志或更改配置。
+- 负责人明确批准一次正常Desktop重启并知晓历史PG/其他任务可能中断。执行器错误采用125秒外层上限，CLI设120秒但实际128.187秒退出，超批准窗口8.187秒；记录TIMEOUT/返回码null及RECOVERY_WINDOW_EXCEEDED，不伪称限时通过。只一次重启和一次E2，后者仍ENGINE_PIPE_NOT_FOUND；未继续info/ps或资源采样，后台是否仍启动及原容器当前状态未确认。
+- 取舍：按环境不可达分支停止Docker后续，不扩大重启、WSL/服务/配置权限，不继续编写诊断平台。原V3/claim及五个保护源码身份保持，必要HEAD/路径接续副本24项原离线测试通过；实际D0及600秒预算未启动，新资源0且创建尚未授权，D1—D4/1200秒预算未启动。集中登记四份治理事实，正常提交推送后的新SHA自动CI独立验收；失败即保存证据停止、不重跑。
+- 两个封闭波次、原8小时预算、原始失败证据、stash/backup ref不改；原Docker资源重启影响不可确认，不能宣称逐项保留验收。证据LOCAL_ONLY，正式备用卷/完整collect/现场准入仍未验证，业务根0、样本0/9、性能NOT_MEASURED。下一步负责人界面确认状态或另批限定日志/恢复诊断，恢复后再按新HEAD有界接续；新资源及新性能波次分别审批。不进入FACTOR-03，S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、V4 execution_authorized=false、PERFORMANCE_OPEN保持。

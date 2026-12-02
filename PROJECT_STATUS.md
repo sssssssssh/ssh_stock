@@ -1,3 +1,29 @@
+<a id="resume-05-current"></a>
+
+# 空间当前状态：FACTOR-02 CP-D / RESUME-05（2026-12-03）
+
+唯一任务：**BIZ-PERF-FACTOR-02**。当前子任务 **RESUME-05**，检查点 **CP-D / ENGINE_RECOVERY_HOLD / D0_BLOCKED / WAVE_CLOSED**。本轮为环境恢复和真实兼容性接续；一次获准正常重启后E2仍失败，已停止后续Docker操作，不继续开发测量器。
+
+CI-STABILITY-02已由ChatGPT独立审阅为 **REVIEW_PASS**，Worker整改 **CLOSED**。正式工程 `498a442266b274eda8eaff47fdeb9def416ebdb5` 四条同SHA首次SUCCESS：[Main 46912649673](https://github.com/sssssssssh/ssh_stock/actions/runs/46912649673)、[A4-1 46912649766](https://github.com/sssssssssh/ssh_stock/actions/runs/46912649766)、[A4-2 46912649524](https://github.com/sssssssssh/ssh_stock/actions/runs/46912649524)、[Publication 46912649871](https://github.com/sssssssssh/ssh_stock/actions/runs/46912649871)。完整pytest **8734 passed、0 failed、1原有skipped**，覆盖率 **90.04%**；Worker 40、FACTOR-02 188、治理97、历史PG17四项通过。新10项测试且原节点/skip均保留，生产Worker未改；历史失败唯一根因仍UNCONFIRMED。不重开Worker整改，不重跑这些CI；上述结果只属于498a442。
+
+2026-12-03本轮E0确认Client 29.1.3、desktop-linux及预期Linux端点，无相关环境覆盖；前端四个进程两次观测一致，未发现匹配的com.docker.backend进程；docker-desktop WSL2为RUNNING，WSL查询返回0。Linux引擎管道原生精确路径核验不存在。com.docker.service为Stopped，但不能由此单独判定故障，内部原因 **UNCONFIRMED**，不认定WSL/安装损坏。临时管道查询首次路径转义未得结论，保留原记录并一次定向核验纠正，没有重复Docker version来制造成功。
+
+负责人明确批准Codex正常重启Docker Desktop一次，并知晓可能中断历史PG/其他Docker任务。实际调用正常desktop restart，CLI timeout=120秒，外层执行器却设125秒，连同退出等待共 **128.187秒**，超过获准120秒窗口；记录 **RECOVERY_WINDOW_EXCEEDED**，这是执行边界设置错误，不能记为预算通过。返回码未取得（null），没有重启第二次、WSL重置、服务或配置修改。随后仅一次E2：version返回1/140ms，仍 **ENGINE_PIPE_NOT_FOUND**，stderr 224字节，SHA256 `e9133cf10b02b0b91c8b119848513db0ac541e7c3c19681266939e4b9952f7cc`；context返回0。Server不可达后未执行info/ps及资源采样。后台是否仍异步启动、原容器当前状态均 **UNCONFIRMED**。
+
+原V3 SHA256 `20b3d31e0a64d3ac75fe88435299af03b22024445d6c081da8b67d201f10493e` 核对通过，五个原保护源码身份不变，测量器内容与f4baf2ad一致。执行副本只适配工程HEAD/执行和历史证据路径，全部函数体不变，原24项离线测试通过；原脚本及旧claim未改。本轮实际D0 **NOT_MEASURED/BLOCKED**，未创建新D0 claim或启动600秒预算；D1—D4 **NOT_MEASURED**，新App/PG/卷/镜像/网络均0，1200秒资源预算未启动。本轮新资源创建没有授权，D0通过后仍需集中申请。
+
+当前 **DOCKER_CONNECTIVITY=FAIL，DOCKER_COMPATIBILITY=NOT_MEASURED，FULL_COLLECT_VERIFIED=NO，LIVE_ADMISSION=NOT_VERIFIED，FORMAL_FALLBACK_VOLUME=NOT_VERIFIED**。原两次性能波次及8小时预算不改，业务根0、有效样本0/9、PERFORMANCE_BASELINE=NOT_MEASURED；旧Docker资源完整存在性和重启实际影响未确认，不能宣称逐项保留验收通过。证据只在本轮指定S盘仓库外目录，LOCAL_ONLY；未读宿主日志、安装依赖或更改系统配置。
+
+下一步由负责人在Docker Desktop界面确认是否暂停、引擎状态或启动报错；如需代操作、宿主日志只读检查或新的连接尝试，明确限定范围后再执行。不自动重复重启、不自行加大超时或修改WSL。恢复后以实际E2成功为依据，重新核对当前HEAD、原V3与测量器身份再接续一次D0；准备副本不等于已获准正式性能运行。任何新诊断资源/新性能波次分别满足容量、监督及明确授权，不进入FACTOR-03。
+
+**S3/S4 BLOCKED；W05 HOLD_REAL_EXECUTION；C2 NOT_ADMITTED；R1 V4 execution_authorized=false；PERFORMANCE_OPEN。** 本次仅四份治理文档集中登记，正式源码、测试、旧R6、manifest、阈值及工作流不变。本次新治理SHA自动CI由实际回执核验，不将498a442的成功归属新提交，不追填自身SHA重复提交。
+
+见[当前任务](docs/tasks/README.md#resume-05-current)、[基线](docs/acceptance/BIZ_PERF_FACTOR_02_BASELINE.md#resume-05-baseline)及[决策](DECISION_LOG.md#dec-20261203-biz-perf-factor-02-resume-05)。
+
+---
+
+## 历史状态与接续记录（以下为原日期事实，不是当前执行指针）
+
 <a id="ci-stability-02-current"></a>
 
 # 空间当前状态：FACTOR-02 CP-D / CI-STABILITY-02（2026-12-02）

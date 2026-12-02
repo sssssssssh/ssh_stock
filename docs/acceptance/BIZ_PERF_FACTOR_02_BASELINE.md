@@ -1,3 +1,34 @@
+<a id="resume-05-baseline"></a>
+
+# FACTOR-02 RESUME-05 环境恢复检查点（2026-12-03）
+
+唯一主任务BIZ-PERF-FACTOR-02，当前CP-D / RESUME-05 / ENGINE_RECOVERY_HOLD / D0_BLOCKED。CI-STABILITY-02 REVIEW_PASS、Worker整改CLOSED；498a442四条首次CI成功，8734 passed/0 failed/1原有skip、90.04%，只为该SHA工程验收，不回溯修复历史唯一根因。
+
+| 项目 | 实际结果 |
+| --- | --- |
+| E0 | 29.1.3客户端；desktop-linux/预期Linux端点、无环境覆盖；GUI稳定存在，backend两次未观察到；docker-desktop RUNNING/WSL2；精确管道不存在；服务Stopped不单独归因 |
+| 已授权恢复 | 一次正常docker desktop restart，CLI timeout120秒；外层错误设置125秒，实际128.187秒退出，超授权窗口8.187秒，返回码null/TIMEOUT；无第二次重启 |
+| E2 | 一次version返回1/140ms，ENGINE_PIPE_NOT_FOUND；context返回0。info/ps未执行；当前容器及后台启动状态UNCONFIRMED |
+| 原V3 | SHA256 20b3d31e0a64d3ac75fe88435299af03b22024445d6c081da8b67d201f10493e，不改原脚本/claim |
+| 临时接续副本 | SHA256 8484ae456fbbfa57cf47f72bb2a3f58eac19d8152aa7fc0dbc13e719c53850b1；仅HEAD及BASE证据路径赋值变化，函数体原样，24项原离线测试通过；副本绑定498a442，未来HEAD变化须明确适配及验证 |
+| 测量/业务身份 | 测量源码内容与f4baf2ad一致、五个原保护源码SHA256一致；冻结业务4f78d02035c55c33bba5f46cbf16a154c1b2ff87，不回填旧历史证据 |
+| D0 | NOT_MEASURED/BLOCKED；未创建本轮one-use claim，未启动600秒实际预算 |
+| D1—D4 | NOT_MEASURED；新容器/卷/镜像/网络0；1200秒资源预算未启动，本轮创建尚未获授权 |
+| 正式准入 | FULL_COLLECT_VERIFIED=NO；FORMAL_HOST_PREFLIGHT=NOT_VERIFIED；FORMAL_FALLBACK_VOLUME=NOT_VERIFIED；LIVE_ADMISSION=NOT_VERIFIED |
+| 性能 | BUSINESS_ROOT_RUNS=0；VALID_PERFORMANCE_SAMPLES=0/9；PERFORMANCE_BASELINE=NOT_MEASURED；旧波次及8小时预算不重置、不恢复 |
+
+本轮首次临时管道查询因路径转义未得结论，保留初始UNCONFIRMED记录，一次原生精确路径查询纠正；没有借此重复Docker version。新证据目录首次ACL账号格式无效，后以正常SID格式成功设置本目录保护，非平台拒绝或扩大权限。E0固定字段及哈希保留，无raw stderr、完整inspect、argv、环境或任意异常文本。原材料只读保护、stash/backup ref保留；原Docker资源重启实际影响及当前完整存在性UNCONFIRMED，不将未操作误写为已逐项核验。
+
+恢复建议：负责人先在Desktop界面检查暂停/引擎状态及启动报错；必要时另行批准限定时窗和文件范围的宿主日志只读检查，不自动重启/重试或配置升级。内部根因及历史CONTAINER_RESOURCES原因均UNCONFIRMED。恢复后以实际E2为依据，一次D0须检查当前历史资源限制、固定App镜像449a25e2及PG镜像40865bc8、宿主可用内存≥10GiB、Docker≥9GiB/4CPU、VHDX余量≥20GiB、S证据余量≥8GiB，并扣除历史运行资源及安全预留；本轮未取得这些实际容量，不用旧观测拼接准入。
+
+D0通过后新资源仍须单独明确授权：最多1 App(2CPU/4GiB)、1 PG17(2CPU/3GiB)、1独占卷；0新镜像/网络、swap0，1200秒含创建/就绪/退出，VHDX逻辑及实际分配增长各≤1GiB、证据≤64MiB。复用固定镜像，PG network=none、无宿主端口；App非root/只读根/CapDrop ALL/no-new-privileges及独立PID/私有cgroup，正式单命令5秒、collect共享10秒及Lease等待10秒不改。D3最多3轮首次失败停，Lease只测缺失/REVOKED拒绝，不签ADMITTED，不启动正式业务入口；诊断App时序不能替代正式入口和完整collect。只允许停止本轮授权且身份匹配的新容器，保留容器/卷/证据，不碰旧PG/失败App。
+
+S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、R1 V4 execution_authorized=false、PERFORMANCE_OPEN保持。证据仅指定S盘仓库外LOCAL_ONLY；本次四份治理登记新SHA以自动CI实际结果独立验收，不冒用498a442成功，不为追填自身SHA反复提交。见[当前状态](../../PROJECT_STATUS.md#resume-05-current)、[任务入口](../tasks/README.md#resume-05-current)及[决策](../../DECISION_LOG.md#dec-20261203-biz-perf-factor-02-resume-05)。
+
+---
+
+## 历史基线与接续记录（以下保留原执行事实）
+
 <a id="ci-stability-02-baseline"></a>
 
 # FACTOR-02 CP-D / CI-STABILITY-02 工程接续（2026-12-02）
