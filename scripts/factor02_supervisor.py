@@ -7,6 +7,7 @@ resources. A rejected/unknown observation cannot mint a child admission.
 
 import argparse
 import ctypes
+import hashlib
 import json
 import os
 import re
@@ -29,6 +30,8 @@ from scripts.factor02_measurement import (
 )
 
 DOCKER_DEADLINE = ContextVar("factor02_docker_deadline", default=None)
+DOCKER_TARGETS = ContextVar("factor02_docker_targets", default=None)
+DOCKER_FAILURES = ContextVar("factor02_docker_failures", default=None)
 ADMISSION_STAGE = ContextVar("factor02_admission_stage", default="UNKNOWN")
 FAILURE_STAGES = frozenset({"UNKNOWN", "WAVE_INVENTORY", "OBSERVER_SETUP", "CLAIM",
     "CONTAINER_IDENTITY", "PG_IDENTITY", "HOST_VHDX", "CONTAINER_RESOURCES",
@@ -63,6 +66,104 @@ SAFE_ERROR_CODES = frozenset({
     "F02_WAVE_CLOCK_CHANGED", "F02_ARM_ORDER", "F02_PREVIOUS_ARM_INCOMPLETE",
     "F02_INSUFFICIENT_REMAINING_BUDGET"})
 
+DOCKER_OPERATIONS = frozenset({"stats", "exec_cgroup_cat", "top_rss", "exec_df",
+    "exec_psql", "inspect", "ps", "info", "other"})
+STDERR_CLASSES = frozenset({"DAEMON_UNAVAILABLE", "CONTAINER_NOT_FOUND",
+    "CONTAINER_NOT_RUNNING", "PERMISSION_DENIED", "RUNTIME_EXEC_ERROR",
+    "RESOURCE_EXHAUSTED", "INVALID_REQUEST", "OTHER", "TIMEOUT", "CLIENT_UNAVAILABLE"})
+
+
+def docker_diagnostic(args, *, code, started, timeout, stdout, stderr, classification=None):
+    """Project captured bytes to fixed metadata; never retain argv or error text."""
+    operation = args[0] if args and args[0] in {"stats", "inspect", "ps", "info"} else "other"
+    targets = DOCKER_TARGETS.get() or {}
+    roles = {role for role, identity in targets.items() if identity and identity in args}
+    role = next(iter(roles)) if len(roles) == 1 else "BOTH"
+    if args[:2] == ("volume", "inspect"):
+        operation, role = "inspect", "PG"
+    elif args[:1] == ("top",) and args[-2:] == ("-eo", "rss"):
+        operation = "top_rss"
+    elif args[:1] == ("exec",):
+        offset = 4 if args[1:2] == ("--user",) else 2
+        command = args[offset:]
+        if command[:1] == ("cat",) and len(command) > 1 and all(
+                path.startswith("/sys/fs/cgroup/") for path in command[1:]):
+            operation = "exec_cgroup_cat"
+        elif command[:1] == ("df",):
+            operation = "exec_df"
+        elif command[:1] == ("psql",):
+            operation = "exec_psql"
+    if classification is None:
+        text = stderr[:16384].lower() if type(stderr) is bytes else b""
+        patterns = (
+            ("DAEMON_UNAVAILABLE", (b"cannot connect to the docker daemon",
+                                    b"is the docker daemon running", b"error during connect",
+                                    b"connection refused")),
+            ("CONTAINER_NOT_FOUND", (b"no such container", b"no such object")),
+            ("CONTAINER_NOT_RUNNING", (b"is not running", b"container is paused")),
+            ("PERMISSION_DENIED", (b"permission denied", b"access is denied",
+                                   b"operation not permitted")),
+            ("RUNTIME_EXEC_ERROR", (b"oci runtime exec failed", b"executable file not found")),
+            ("RESOURCE_EXHAUSTED", (b"no space left on device", b"cannot allocate memory",
+                                    b"out of memory", b"resource temporarily unavailable")),
+            ("INVALID_REQUEST", (b"invalid argument", b"unknown flag",
+                                 b"invalid reference format")),
+        )
+        classification = next((name for name, needles in patterns
+                               if any(needle in text for needle in needles)), "OTHER")
+    elapsed = time.monotonic()-started
+    stage = ADMISSION_STAGE.get()
+    return dict(failure_stage=stage if stage in FAILURE_STAGES else "UNKNOWN",
+        docker_operation=operation, target_role=role, return_code=code,
+        elapsed_ms=round(elapsed*1000, 3) if 0 <= elapsed < float("inf") else None,
+        timeout_ms=round(timeout*1000, 3),
+        stdout_bytes=len(stdout) if type(stdout) is bytes else None,
+        stderr_bytes=len(stderr) if type(stderr) is bytes else None,
+        stderr_sha256=hashlib.sha256(stderr).hexdigest() if type(stderr) is bytes else None,
+        stderr_class=classification)
+
+
+def safe_docker_diagnostic(value):
+    """Reject arbitrary exception attachments instead of serializing their contents."""
+    if type(value) is not dict or set(value) != {"failure_stage", "docker_operation",
+            "target_role", "return_code", "elapsed_ms", "timeout_ms", "stdout_bytes",
+            "stderr_bytes", "stderr_sha256", "stderr_class"}:
+        return None
+    if (value["failure_stage"] not in FAILURE_STAGES
+            or value["docker_operation"] not in DOCKER_OPERATIONS
+            or value["target_role"] not in {"APP", "PG", "BOTH"}
+            or value["stderr_class"] not in STDERR_CLASSES):
+        return None
+    for key in ("return_code", "stdout_bytes", "stderr_bytes", "elapsed_ms", "timeout_ms"):
+        item = value[key]
+        types = {int, float} if key.endswith("_ms") else {int}
+        if item is not None and (type(item) not in types
+                or not -float("inf") < item < float("inf")
+                or (key != "return_code" and item < 0)):
+            return None
+    digest = value["stderr_sha256"]
+    if digest is not None and (type(digest) is not str
+                              or re.fullmatch(r"[0-9a-f]{64}", digest) is None):
+        return None
+    return dict(value)
+
+
+def record_docker_failure(exc, args, **facts):
+    # Diagnostics must not replace the primary failure or open admission.
+    try:
+        value = safe_docker_diagnostic(docker_diagnostic(args, **facts))
+    except Exception:
+        value = None
+    if value is None:
+        value = dict(failure_stage="UNKNOWN", docker_operation="other", target_role="BOTH",
+            return_code=None, elapsed_ms=None, timeout_ms=None, stdout_bytes=None,
+            stderr_bytes=None, stderr_sha256=None, stderr_class="OTHER")
+    exc.factor02_docker_diagnostic = value
+    records = DOCKER_FAILURES.get()
+    if records is not None:
+        records.append(value)
+    return exc
+
 
 def safe_failure(exc, stage="UNKNOWN"):
     name = type(exc).__name__ if type(exc) in {
@@ -70,19 +171,44 @@ def safe_failure(exc, stage="UNKNOWN"):
         TimeoutError, ConnectionError, RuntimeError, KeyError, TypeError,
         json.JSONDecodeError, subprocess.TimeoutExpired} else "Exception"
     code = exc.args[0] if type(exc) is ValueError and len(exc.args) == 1 else None
-    return dict(error_class=name, error_code=code if type(code) is str
+    result = dict(error_class=name, error_code=code if type(code) is str
                 and code in SAFE_ERROR_CODES else STAGE_ERROR_CODES.get(
                     stage, "F02_UNKNOWN_EXCEPTION"))
+    try:
+        diagnostic = safe_docker_diagnostic(getattr(exc, "factor02_docker_diagnostic", None))
+    except Exception:
+        diagnostic = None
+    if diagnostic is not None:
+        result["docker_failure"] = diagnostic
+    return result
 
 
 def docker(*args, timeout=5):
+    started = time.monotonic()
     deadline = DOCKER_DEADLINE.get()
     if deadline is not None:
         remaining = deadline-time.monotonic()
         require(remaining > 0, "F02_DEADLINE")
         timeout = min(timeout, remaining)
-    result = subprocess.run(["docker", *args], capture_output=True, timeout=timeout, check=False)
-    require(result.returncode == 0, "F02_DOCKER_UNAVAILABLE")
+    try:
+        result = subprocess.run(["docker", *args], capture_output=True,
+                                timeout=timeout, check=False)
+    except subprocess.TimeoutExpired as original:
+        # Do not propagate subprocess.cmd/output/stderr or arbitrary OS messages.
+        raise record_docker_failure(subprocess.TimeoutExpired("docker", timeout), args,
+            code=None, started=started, timeout=timeout, stdout=original.stdout,
+            stderr=original.stderr, classification="TIMEOUT") from None
+    except OSError as original:
+        kind = type(original) if type(original) in {FileNotFoundError, PermissionError} else OSError
+        classification = {FileNotFoundError: "CLIENT_UNAVAILABLE",
+                          PermissionError: "PERMISSION_DENIED"}.get(kind, "OTHER")
+        raise record_docker_failure(kind("F02_DOCKER_UNAVAILABLE"), args,
+            code=None, started=started, timeout=timeout, stdout=None, stderr=None,
+            classification=classification) from None
+    if result.returncode != 0:
+        raise record_docker_failure(ValueError("F02_DOCKER_UNAVAILABLE"), args,
+            code=result.returncode, started=started, timeout=timeout,
+            stdout=result.stdout, stderr=result.stderr) from None
     return result.stdout.decode("utf-8")
 
 
@@ -473,11 +599,15 @@ def monitor(config, evidence, fallback, output):
     token = DOCKER_DEADLINE.set(min(time.monotonic()+duration,
                                    wave["started_monotonic"]+8*3600))
     stage_token = ADMISSION_STAGE.set("UNKNOWN")
+    targets_token = DOCKER_TARGETS.set({"APP": config.get("app_id"), "PG": config.get("pg_id")})
+    failures_token = DOCKER_FAILURES.set([])
     try:
         return monitor_arm(config, evidence, fallback, output)
     finally:
         DOCKER_DEADLINE.reset(token)
         ADMISSION_STAGE.reset(stage_token)
+        DOCKER_TARGETS.reset(targets_token)
+        DOCKER_FAILURES.reset(failures_token)
 
 
 def monitor_arm(config, evidence, fallback, output):
@@ -537,6 +667,8 @@ def monitor_arm(config, evidence, fallback, output):
                       run_id=config["run_id"], **safe_failure(exc, stage),
                       failure_stage=stage if stage in FAILURE_STAGES else "UNKNOWN",
                       reason="F02_INITIAL_ADMISSION_FAILED")
+        if DOCKER_FAILURES.get():
+            result["docker_failures"] = list(DOCKER_FAILURES.get())
         # Attempt every protection independently; a failed write cannot skip
         # blocking/receipt persistence. Never claim a revocation was confirmed
         # when storage failed; the executor's existing stale-lease watchdog stays.
@@ -573,6 +705,8 @@ def monitor_arm(config, evidence, fallback, output):
         result["cleanup_seconds"] = time.monotonic()-cleanup_started
     result.update(elapsed_seconds=time.monotonic()-started,
                   observer_sql_calls=observer.observer_sql_calls)
+    if DOCKER_FAILURES.get():
+        result["docker_failures"] = list(DOCKER_FAILURES.get())
     result = persist_result(output, fallback, result)
     if result["status"] != "COMPLETE":
         persist_result(Path(evidence)/"wave.blocked.json", fallback, result)

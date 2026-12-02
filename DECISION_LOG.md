@@ -556,3 +556,14 @@ G01/G02/G03/G04/G05 是治理与跨设备同步标签，不重命名既有 BIZ-P
 - 只创建唯一新波次0de53cb4-d078-4346-843d-221413e2d179，begin-wave真实返回true，独立8小时原始时钟持久化；新建1PG/1App/1卷。首臂632355e4-c2e3-4f9d-b833-69cdd066ee04初始采样在CONTAINER_RESOURCES失败，ValueError/F02_DOCKER_UNAVAILABLE，精确子命令及根因UNCONFIRMED，不归因到旧故障。
 - 撤销lease、封闭波次及失败证据持久化已确认，未签发ADMITTED lease，约35.359秒后封闭；App Exit1/PID0/未OOM，PG和卷保留，不DROP。没有业务数据库创建或根任务，三规模0/3、有效样本0，基线/中位数/TOP5 NOT_MEASURED，原始证据LOCAL_ONLY。
 - 取舍：按首次失败即停止合同，不补跑、不创建第二波、不重置新旧预算、不修改工具以继续。集中提交四份治理事实，必要合同及新SHA既有CI路由独立核验，交ChatGPT决定下一步有界诊断；不进入FACTOR-03。S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、R1 V4 execution_authorized=false及PERFORMANCE_OPEN保持。
+
+
+<a id="dec-20261202-biz-perf-factor-02-resume-03-diag-01"></a>
+
+## DEC-20261202-BIZ-PERF-FACTOR-02-RESUME-03-DIAG-01：历史Docker故障未确认与安全诊断补强
+
+- 负责人限定只读诊断及最小监督器/离线测试整改，主任务仍FACTOR-02/CP-D。起点a12182a四条首次CI成功、8686 passed/0 failed/1既有skip、90.04%，仅为该SHA工程结果。本轮不改业务、测量逻辑、阈值、旧R6、manifest或工作流。
+- 2026-12-02 01:28:30–01:30:00 UTC历史事件可见App/PG cgroup命令Exit0，随后App Exit1；PG仍运行。没有原Docker stderr或完整事件证明，空daemon事件及当前状态不替代当时因果证据，具体失败命令/根因ROOT_CAUSE_UNCONFIRMED。不执行原命令采样、exec、宿主日志读取或资源变更。
+- 取舍：仅Docker封装增加固定操作/目标角色、阶段、返回码、时间、字节数和stderr哈希/白名单分类；拒绝原文及任意异常消息外泄，未知为null或OTHER。超时/OS错误用安全原生异常重新抛出，原失败语义/截止/失败关闭保持；诊断自身故障不开放准入，后续清理错误不覆盖首次诊断。
+- 回归RED 25 failed/1 passed，GREEN 179 passed（原150项保留、新增29项）。旧R6/治理冻结及最终同SHA工程验证独立登记，CI未执行前不标成功；不为测试新建容器或安装依赖。正常提交推送master，一次既有CI，失败即停止不重跑。
+- 原波次0de53cb4及更早3d368d02不恢复、预算不重置，1次准入/0业务执行/0有效样本事实不变。原资源和证据、stash/backup ref保留；新材料仅指定S盘仓库外LOCAL_ONLY，性能NOT_MEASURED。完成即独立审阅，新波次另需明确授权；S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、V4 execution_authorized=false、PERFORMANCE_OPEN保持。

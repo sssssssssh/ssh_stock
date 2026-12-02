@@ -1068,3 +1068,204 @@ def test_initial_wave_validation_also_revokes_and_closes(monkeypatch, tmp_path, 
     assert result["error_code"] == code
     assert (tmp_path/"wave.blocked.json").exists()
     assert json.loads((tmp_path/"lease.json").read_text())["state"] == "REVOKED"
+
+
+@pytest.mark.parametrize("stderr,classification", [
+    (b"Cannot connect to the Docker daemon", "DAEMON_UNAVAILABLE"),
+    (b"No such container: synthetic", "CONTAINER_NOT_FOUND"),
+    (b"Container synthetic is not running", "CONTAINER_NOT_RUNNING"),
+    (b"permission denied", "PERMISSION_DENIED"),
+    (b"OCI runtime exec failed", "RUNTIME_EXEC_ERROR"),
+    (b"no space left on device", "RESOURCE_EXHAUSTED"),
+    (b"unknown flag: synthetic", "INVALID_REQUEST"),
+    (b"unrecognized synthetic failure", "OTHER"),
+])
+def test_docker_failure_has_only_safe_structured_evidence(monkeypatch, stderr, classification):
+    import hashlib
+
+    secret = b" postgresql://synthetic:synthetic-secret@invalid/db TOKEN=synthetic-secret"
+    stderr += secret
+    calls = []
+    def run(*args, **kwargs):
+        calls.append((args, kwargs))
+        return SimpleNamespace(returncode=125, stdout=secret, stderr=stderr)
+    monkeypatch.setattr(s.subprocess, "run", run)
+    token = s.ADMISSION_STAGE.set("CONTAINER_RESOURCES")
+    try:
+        with pytest.raises(ValueError, match="^F02_DOCKER_UNAVAILABLE$") as failure:
+            s.docker("stats", "--no-stream", "synthetic-app", "synthetic-pg")
+    finally:
+        s.ADMISSION_STAGE.reset(token)
+    safe = s.safe_failure(failure.value, "CONTAINER_RESOURCES")
+    assert safe["error_code"] == "F02_DOCKER_UNAVAILABLE"
+    diagnostic = safe["docker_failure"]
+    assert set(diagnostic) == {"failure_stage", "docker_operation", "target_role",
+        "return_code", "elapsed_ms", "timeout_ms", "stdout_bytes", "stderr_bytes",
+        "stderr_sha256", "stderr_class"}
+    assert diagnostic == diagnostic | dict(failure_stage="CONTAINER_RESOURCES",
+        docker_operation="stats", target_role="BOTH", return_code=125,
+        timeout_ms=5000, stdout_bytes=len(secret), stderr_bytes=len(stderr),
+        stderr_sha256=hashlib.sha256(stderr).hexdigest(), stderr_class=classification)
+    assert diagnostic["elapsed_ms"] >= 0
+    assert "synthetic-secret" not in json.dumps(safe)
+    assert "postgresql" not in json.dumps(safe)
+    assert "synthetic-app" not in json.dumps(safe)
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("kind,classification", [
+    ("timeout", "TIMEOUT"), ("missing", "CLIENT_UNAVAILABLE"),
+    ("permission", "PERMISSION_DENIED"), ("os", "OTHER"),
+])
+def test_docker_launch_failures_are_safe_and_not_retried(monkeypatch, kind, classification):
+    import subprocess
+
+    failures = dict(timeout=subprocess.TimeoutExpired(
+        ["docker", "synthetic-secret"], 5, output=b"synthetic-secret",
+        stderr=b"password=synthetic-secret"), missing=FileNotFoundError("synthetic-secret"),
+        permission=PermissionError("synthetic-secret"), os=OSError("synthetic-secret"))
+    calls = []
+    def run(*args, **kwargs):
+        calls.append(1)
+        raise failures[kind]
+    monkeypatch.setattr(s.subprocess, "run", run)
+    with pytest.raises(type(failures[kind])) as failure:
+        s.docker("info")
+    safe = s.safe_failure(failure.value)
+    assert safe["docker_failure"]["stderr_class"] == classification
+    assert safe["docker_failure"]["return_code"] is None
+    assert "synthetic-secret" not in (json.dumps(safe)+str(failure.value)+repr(failure.value))
+    assert len(calls) == 1
+    if kind != "timeout":
+        assert safe["docker_failure"]["stderr_bytes"] is None
+        assert safe["docker_failure"]["stderr_sha256"] is None
+
+
+@pytest.mark.parametrize("args,operation,role", [
+    (("stats", "app", "pg"), "stats", "BOTH"),
+    (("exec", "app", "cat", "/sys/fs/cgroup/memory.current"), "exec_cgroup_cat", "APP"),
+    (("top", "app", "-eo", "rss"), "top_rss", "APP"),
+    (("exec", "pg", "df", "-B1", "--output=avail", "/data"), "exec_df", "PG"),
+    (("exec", "--user", "postgres", "pg", "psql", "-c", "private"), "exec_psql", "PG"),
+    (("inspect", "app"), "inspect", "APP"),
+    (("volume", "inspect", "private"), "inspect", "PG"),
+    (("ps", "--quiet"), "ps", "BOTH"),
+    (("info",), "info", "BOTH"),
+    (("exec", "app", "unexpected", "private"), "other", "APP"),
+])
+def test_docker_operation_and_role_are_fixed_not_command_arguments(
+        monkeypatch, args, operation, role):
+    monkeypatch.setattr(s.subprocess, "run", lambda *a, **k:
+        SimpleNamespace(returncode=1, stdout=b"", stderr=b"private"))
+    token = s.DOCKER_TARGETS.set({"APP": "app", "PG": "pg"})
+    try:
+        with pytest.raises(ValueError) as failure:
+            s.docker(*args)
+    finally:
+        s.DOCKER_TARGETS.reset(token)
+    value = s.safe_failure(failure.value)["docker_failure"]
+    assert value["docker_operation"] == operation and value["target_role"] == role
+    assert "private" not in json.dumps(value)
+
+
+def test_docker_success_preserves_bytes_decoding_without_failure_record(monkeypatch):
+    monkeypatch.setattr(s.subprocess, "run", lambda *a, **k:
+        SimpleNamespace(returncode=0, stdout='{"value":"中文"}\n'.encode()))
+    records = []
+    token = s.DOCKER_FAILURES.set(records)
+    try:
+        assert s.docker("info") == '{"value":"中文"}\n'
+    finally:
+        s.DOCKER_FAILURES.reset(token)
+    assert records == []
+
+
+@pytest.mark.parametrize("broken_diagnostic", [False, True])
+def test_docker_initial_failure_persists_diagnostic_revokes_and_blocks(
+        monkeypatch, tmp_path, broken_diagnostic):
+    s.open_wave(tmp_path, sample())
+    config = dict(arm_index=1, scale="Smoke", run_id="run", app_id="app", pg_id="pg")
+    monkeypatch.setattr(s.subprocess, "run", lambda *a, **k:
+        SimpleNamespace(returncode=1, stdout=b"", stderr=b"permission denied synthetic-secret"))
+    def collect():
+        s.ADMISSION_STAGE.set("CONTAINER_RESOURCES")
+        return s.docker("top", "app", "-eo", "rss")
+    monkeypatch.setattr(s, "LiveObservation", lambda *a: SimpleNamespace(collect=collect))
+    monkeypatch.setattr(s, "verify_wave_inventory", lambda *a: None)
+    if broken_diagnostic:
+        monkeypatch.setattr(s, "docker_diagnostic", lambda *a, **k:
+            (_ for _ in ()).throw(RuntimeError("synthetic-secret")))
+    result = s.monitor(config, tmp_path, tmp_path, tmp_path/"supervisor-1.json")
+    assert result["status"] == "UNCONFIRMED" and result["cleanup"] == "RETAINED"
+    assert result["docker_failures"] == [result["docker_failure"]]
+    assert result["docker_failure"]["docker_operation"] == (
+        "other" if broken_diagnostic else "top_rss")
+    assert result["docker_failure"]["target_role"] == ("BOTH" if broken_diagnostic else "APP")
+    for name in ("supervisor-1.json", "wave.blocked.json"):
+        value = json.loads((tmp_path/name).read_text())
+        assert value["docker_failures"] == result["docker_failures"]
+        assert "synthetic-secret" not in json.dumps(value)
+    assert json.loads((tmp_path/"lease.json").read_text())["state"] == "REVOKED"
+    before = {p.name: p.read_bytes() for p in tmp_path.iterdir()}
+    with pytest.raises(ValueError, match="F02_WAVE_BLOCKED"):
+        s.monitor(config, tmp_path, tmp_path, tmp_path/"supervisor-1.json")
+    assert before == {p.name: p.read_bytes() for p in tmp_path.iterdir()}
+    assert s.DOCKER_FAILURES.get() is None and s.DOCKER_TARGETS.get() is None
+
+
+def test_diagnostic_failure_cannot_turn_docker_error_into_success(monkeypatch):
+    monkeypatch.setattr(s.subprocess, "run", lambda *a, **k:
+        SimpleNamespace(returncode=1, stdout=b"", stderr=b"synthetic-secret"))
+    monkeypatch.setattr(s, "docker_diagnostic", lambda *a, **k:
+        (_ for _ in ()).throw(RuntimeError("synthetic-secret")))
+    with pytest.raises(ValueError, match="^F02_DOCKER_UNAVAILABLE$") as failure:
+        s.docker("info")
+    assert "synthetic-secret" not in json.dumps(s.safe_failure(failure.value))
+
+
+def test_untrusted_exception_diagnostic_cannot_export_secrets():
+    failure = ValueError("F02_DOCKER_UNAVAILABLE")
+    failure.factor02_docker_diagnostic = {"stderr_class": "synthetic-secret"}
+    assert "docker_failure" not in s.safe_failure(failure)
+
+
+def test_later_docker_failures_survive_secondary_cleanup_failure(monkeypatch, tmp_path):
+    s.open_wave(tmp_path, sample())
+    config = dict(arm_index=1, scale="Smoke", run_id="run", app_id="app", pg_id="pg",
+                  harness_sha="a"*40, app_image="app-image", pg_image="pg-image")
+    observer = SimpleNamespace(collect=sample, cancel=lambda *a: None, stop=lambda *a: None,
+                               finished=lambda: False, observer_sql_calls=0)
+    monkeypatch.setattr(s, "LiveObservation", lambda *a: observer)
+    monkeypatch.setattr(s, "ResourceGuard", lambda *a, **k:
+        SimpleNamespace(check=lambda *a, **k: None))
+    monkeypatch.setattr(s, "verify_wave_inventory", lambda *a: None)
+    monkeypatch.setattr(s.subprocess, "run", lambda *a, **k:
+        SimpleNamespace(returncode=1, stdout=b"", stderr=b"synthetic-secret"))
+    def observe(*a, **k):
+        s.ADMISSION_STAGE.set("CONTAINER_RESOURCES")
+        for args in (("top", "app", "-eo", "rss"), ("exec", "pg", "psql")):
+            with pytest.raises(ValueError):
+                s.docker(*args)
+        return dict(status="UNCONFIRMED", cleanup="RETAINED")
+    monkeypatch.setattr(s, "observe_loop", observe)
+    result = s.monitor(config, tmp_path, tmp_path, tmp_path/"supervisor-1.json")
+    assert [v["docker_operation"] for v in result["docker_failures"]] == ["top_rss", "exec_psql"]
+    assert result["status"] == "UNCONFIRMED" and result["cleanup"] == "RETAINED"
+    assert json.loads((tmp_path/"lease.json").read_text())["state"] == "REVOKED"
+    assert json.loads((tmp_path/"wave.blocked.json").read_text())["docker_failures"] == (
+        result["docker_failures"])
+
+
+def test_failed_docker_records_effective_shared_deadline(monkeypatch):
+    ticks = iter([9., 9., 9.25])
+    monkeypatch.setattr(s.time, "monotonic", lambda: next(ticks))
+    monkeypatch.setattr(s.subprocess, "run", lambda *a, **k:
+        SimpleNamespace(returncode=1, stdout=b"", stderr=b""))
+    token = s.DOCKER_DEADLINE.set(10.)
+    try:
+        with pytest.raises(ValueError) as failure:
+            s.docker("info", timeout=15)
+    finally:
+        s.DOCKER_DEADLINE.reset(token)
+    diagnostic = s.safe_failure(failure.value)["docker_failure"]
+    assert diagnostic["timeout_ms"] == 1000 and diagnostic["elapsed_ms"] == 250
