@@ -613,3 +613,15 @@ G01/G02/G03/G04/G05 是治理与跨设备同步标签，不重命名既有 BIZ-P
 - 负责人明确批准一次正常Desktop重启并知晓历史PG/其他任务可能中断。执行器错误采用125秒外层上限，CLI设120秒但实际128.187秒退出，超批准窗口8.187秒；记录TIMEOUT/返回码null及RECOVERY_WINDOW_EXCEEDED，不伪称限时通过。只一次重启和一次E2，后者仍ENGINE_PIPE_NOT_FOUND；未继续info/ps或资源采样，后台是否仍启动及原容器当前状态未确认。
 - 取舍：按环境不可达分支停止Docker后续，不扩大重启、WSL/服务/配置权限，不继续编写诊断平台。原V3/claim及五个保护源码身份保持，必要HEAD/路径接续副本24项原离线测试通过；实际D0及600秒预算未启动，新资源0且创建尚未授权，D1—D4/1200秒预算未启动。集中登记四份治理事实，正常提交推送后的新SHA自动CI独立验收；失败即保存证据停止、不重跑。
 - 两个封闭波次、原8小时预算、原始失败证据、stash/backup ref不改；原Docker资源重启影响不可确认，不能宣称逐项保留验收。证据LOCAL_ONLY，正式备用卷/完整collect/现场准入仍未验证，业务根0、样本0/9、性能NOT_MEASURED。下一步负责人界面确认状态或另批限定日志/恢复诊断，恢复后再按新HEAD有界接续；新资源及新性能波次分别审批。不进入FACTOR-03，S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、V4 execution_authorized=false、PERFORMANCE_OPEN保持。
+
+
+<a id="dec-20261203-biz-perf-factor-02-resume-06"></a>
+
+## DEC-20261203-BIZ-PERF-FACTOR-02-RESUME-06：D0通过、独立资源获准及正式top真实失败停止
+
+- 接受b5e20d5四条同SHA首次CI SUCCESS（Main46932825130、A4-146932825136、A4-246932825169、Publication46932825177），8734 passed/0 failed/1原有skip、90.04%；仅为该SHA结果。CI-STABILITY-02 REVIEW_PASS/Worker CLOSED不重开，测量内容f4baf2ad、业务4f78d020及五个保护源码身份保持。
+- RESUME-05授权120秒、实际128.187秒、超8.187秒的P1执行治理FAIL保持原历史；ChatGPT随后独立确认Docker恢复，不回填旧E2。此次不重启/修改宿主或正式源码，原V3函数体不变，HEAD接续副本24项原离线测试通过；唯一D0 PASS/6.562秒，Docker29.1.3/Linux/12CPU/15.45GiB、宿主可用16.01GiB、卷余量403.53GiB。旧三容器/两卷身份和退出状态复核通过。
+- 负责人另行明确批准本轮1App/1PG17/1独占卷、1200秒含安全退出、无额外swap/新镜像/新网络；诊断UUID cee69bd6-d973-4cf3-bc77-a535e9790cfc。D1真实非root及隔离通过，仅合成控制库；实际复用正式docker()/quantity()/parse_cgroup()，不签发ADMITTED或调用正式业务入口。
+- 当前正式top_rss调用返回1/156ms/F02_DOCKER_UNAVAILABLE/OTHER，stderr65字节及安全SHA256保留，未记录原文或秘密。失败来自并行资源监督；已在途stats返回成功后，主序列因失败标记停止。D2 PARTIAL、D3首轮未完成、D4 NOT_MEASURED；不重试、替换参数或修改源码以继续，不将子命令成功拼成完整collect。具体原因及历史首因仍UNCONFIRMED，不认定故障已修复。
+- 取舍：仅安全退出本轮新增且身份匹配App→PG，均Exit0/PID0/无OOM/RestartCount0；容器、卷及证据保留。正常工作截止1000秒、至少200秒退出预留；执行器含退出9.063秒、最终资源证据99.875秒内完成，VHDX两种增长均0字节，未超预算。RSS无法取得即停止，完整资源门禁仍未验收。1280份历史材料及原波次11项索引不变，原stash/backup ref和旧波次/预算保留。
+- 集中同步四份文档，原始材料仅指定S盘仓库外LOCAL_ONLY；新治理SHA按自动CI实际结果独立验收。下一步交独立审阅top兼容与安全细分类最小方案，正式源码变更/再次诊断/新性能波次各按对应范围授权；正式备用物理卷、完整collect/时序/Lease和业务证据准入未验证。业务根0、样本0/9、基线NOT_MEASURED、S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、V4 execution_authorized=false及PERFORMANCE_OPEN保持，不进入FACTOR-03。

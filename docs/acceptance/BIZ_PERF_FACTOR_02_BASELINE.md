@@ -1,3 +1,45 @@
+<a id="resume-06-baseline"></a>
+
+# FACTOR-02 RESUME-06 实际Docker兼容性检查点（2026-12-03）
+
+唯一主任务BIZ-PERF-FACTOR-02，当前CP-D / RESUME-06 / DOCKER_TOP_COMPATIBILITY_HOLD / WAVE_CLOSED。b5e20d524a4f96662c94c29a17e5bcf6ad51afda四条首次CI SUCCESS：Main46932825130、A4-146932825136、A4-246932825169、Publication46932825177；完整8734 passed/0 failed/1原有skip、90.04%，治理97；Worker40/FACTOR-02 188为上一已验收SHA。仅归属原SHA，不冒充本次提交结果，不重跑旧CI。
+
+RESUME-05独立审阅保留P1执行治理FAIL：120秒授权、128.187秒实际、超8.187秒；旧E2失败事实不变。ChatGPT于12月3日独立确认Docker恢复，本轮仅新鲜D0及获准诊断，不重启或进行E0排查。
+
+| 项目 | 实际结果 |
+| --- | --- |
+| 工程/源码身份 | 当前起点b5e20d5；测量内容f4baf2ad、冻结业务4f78d020；五个保护源码raw SHA256及Git Blob匹配、未改 |
+| V3接续 | 原脚本及RESUME-05副本不变；本次仅HEAD赋值变化，函数体原样；副本SHA256 4f8c70ca3827fcd8a8dc47b22e6125efc4c2cbb2725523dbc1b628dd6071e309；原24项标准库测试通过 |
+| D0 | 唯一完整执行PASS，含外层收口6.562秒；600秒独立时钟未重置，claim保留 |
+| Docker | Client/Server29.1.3、desktop-linux、Linux/amd64、cgroup v2、overlayfs；12CPU、16589733888字节内存（15.45GiB） |
+| 宿主/VHDX | 可用RAM17191010304字节；VHDX稳定物理卷/device/inode匹配，逻辑及实际分配各39113981952字节；卷空闲433285459968字节，S证据卷空闲433285455872字节 |
+| 镜像/卷风险 | 固定App 449a25e2及PG40865bc8完整SHA256匹配；App无声明卷，PG唯一data声明卷被新独占卷覆盖，无匿名附加卷 |
+| 负责人授权 | 明确批准本轮1App（2CPU/4GiB）/1PG（2CPU/3GiB）/1卷，无额外swap、新镜像或新网络，1200秒含退出；不是新性能波次授权 |
+| 诊断资源 | UUID cee69bd6-d973-4cf3-bc77-a535e9790cfc；App c24c97f633676f3190a2a37eb7df0faa1b5a9cc2ab11aa78aee6fd459b0c20a4；PG 0ddcd096ea97495adc07c642f48e769ea3b8f11564670b3f4a8c61bb22e795f0；独占卷space-f02-diag06-data-cee69bd6 |
+| D1 | PASS；App实际10001:10001/PID1/capability0/no-new-privileges1，rootfs只读、最小只读源码与独立证据挂载；PG network none、App共享PG网络、无hostport、private cgroup/独立PID；无正式业务入口 |
+| PG控制 | 17、独立system_identifier/诊断marker，shared_buffers536870912/work_mem4194304/max_connections20/autovacuum on；仅四个预期控制/模板数据库，无业务schema |
+| stats | 正式双容器命令成功，1156ms；完整ID、CPUPerc、MemUsage及quantity解析通过。失败发生时已在途，返回后未发起后续正常命令 |
+| App/PG cgroup | 监督子命令各203ms，原parse_cgroup成功；App current33206272/peak35053568，PG current144916480/peak156991488字节，usage_usec有效、均无OOM；不冒充完整有序序列 |
+| PG df | 监督子命令203ms、原两行整数解析成功，可用989007048704字节；App df NOT_MEASURED |
+| 首次正常失败 | 01:45 UTC，监督线程top_rss / APP；正式docker top参数-eo rss返回1，ValueError/F02_DOCKER_UNAVAILABLE，156ms、5000ms上限；stderr_class OTHER，stdout0/stderr65字节，SHA256 e6c2b6078fe8c0e47be00f553dd4f0ab861a8dd6571d7e1e58c5e8b08a7dcfff；无原文/凭据 |
+| D2/D3/D4 | D2 PARTIAL（top FAIL）；D3首轮因并行监督失败而中止、完整成功0/最多3轮；共享10秒deadline实际设定但未完成完整时序验收；首次/稳态总时长和RSS NOT_MEASURED；Lease两负例NOT_MEASURED |
+| 启动片段 | 以资源预算起点为零：PG start返回1.734s、只读查询4.203s、App start返回4.875s、App ready5.016s、首次宿主采样5.813s、stats完成7.000s；主机单调时间及UTC对应保留，不与容器单调时钟混算 |
+| 失败保护/退出 | 首次正常失败后不重试、不替换命令、不继续采样；App→PG均Exit0/PID0/无OOM/RestartCount0；停止及证据步骤1.297s，执行器含再次退出确认9.063s；最终资源存在性证据于总时钟99.875s完成，全部小于1200s |
+| 资源预算 | 正常工作绝对截止1000s、至少200s退出预留（不低于180s）；逻辑/实际分配增长各0字节，诊断阶段证据小于1MiB/64MiB；无阈值降低。RSS未知即停止，完整资源门禁不记PASS |
+| 历史现场 | 三个指定旧容器完整ID/镜像/波次匹配，仍为原Exited1/255/255，两旧卷仍在；新两容器和卷全部保留。三组1280份历史文件及原波次11项索引大小/mtime/hash不变；stash/backup ref保持 |
+| 正式准入 | FULL_COLLECT_VERIFIED=NO；FORMAL_HOST_PREFLIGHT=NOT_VERIFIED；FORMAL_FALLBACK_VOLUME=NOT_VERIFIED；LIVE_ADMISSION=NOT_VERIFIED。两个S盘目录不冒充独立物理卷，诊断App不冒充正式命令身份 |
+| 性能 | BUSINESS_ROOT_RUNS=0，VALID_PERFORMANCE_SAMPLES=0/9，PERFORMANCE_BASELINE=NOT_MEASURED；两旧波次和8小时预算不改，新性能波次未启动/未授权 |
+
+已确认范围是当前环境对正式top_rss调用真实返回非零，源码位置为scripts/factor02_supervisor.py的RSS采样语句；具体Docker/参数/环境原因没有安全原文或分类证据，仍UNCONFIRMED。更不能把本次现象认定为历史首臂CONTAINER_RESOURCES失败的唯一根因，或宣称原问题已修复。建议独立审阅后仅针对top命令兼容和有限安全错误细分类提出最小整改；本轮不改正式源码，不尝试替代参数或再次执行失败命令。
+
+下一步先审阅本次实际失败证据与有限整改范围；解除top阻塞后，仍需获准接续完整10秒序列/Lease拒绝验证、正式独立备用卷和业务数据库/执行证据身份检查及新性能波次授权。原证据LOCAL_ONLY，跨电脑仅能取得本正式检查点，不能声称完整原始证据已归档。
+
+**S3/S4 BLOCKED；W05 HOLD_REAL_EXECUTION；C2 NOT_ADMITTED；R1 V4 execution_authorized=false；PERFORMANCE_OPEN。** 本次只集中修改四份治理文档，本次新SHA的自动CI按实际回执登记，不预填成功或为追填自身SHA重复提交。见[当前状态](../../PROJECT_STATUS.md#resume-06-current)、[任务入口](../tasks/README.md#resume-06-current)及[决策](../../DECISION_LOG.md#dec-20261203-biz-perf-factor-02-resume-06)。
+
+---
+
+## 历史基线与接续记录（以下保留原执行事实）
+
 <a id="resume-05-baseline"></a>
 
 # FACTOR-02 RESUME-05 环境恢复检查点（2026-12-03）

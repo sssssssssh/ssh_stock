@@ -1,3 +1,31 @@
+<a id="resume-06-current"></a>
+
+# 空间当前状态：FACTOR-02 CP-D / RESUME-06（2026-12-03）
+
+唯一任务：**BIZ-PERF-FACTOR-02**。当前子任务 **RESUME-06**，检查点 **CP-D / DOCKER_TOP_COMPATIBILITY_HOLD / WAVE_CLOSED**。本轮D0通过，已获负责人明确授权并执行一次独立Docker诊断；正式top命令真实失败后停止，未修改正式源码或继续测量。
+
+正式起点 `b5e20d524a4f96662c94c29a17e5bcf6ad51afda` 四条同SHA首次CI均SUCCESS：[Main 46932825130](https://github.com/sssssssssh/ssh_stock/actions/runs/46932825130)、[A4-1 46932825136](https://github.com/sssssssssh/ssh_stock/actions/runs/46932825136)、[A4-2 46932825169](https://github.com/sssssssssh/ssh_stock/actions/runs/46932825169)、[Publication 46932825177](https://github.com/sssssssssh/ssh_stock/actions/runs/46932825177)。完整pytest **8734 passed、0 failed、1原有skipped，覆盖率90.04%**；Worker40/FACTOR-02 188为上一已验收SHA，治理97通过。CI-STABILITY-02 REVIEW_PASS、Worker CLOSED，不重跑旧CI，不将旧结果归属本次治理提交。测量源码内容仍与f4baf2ad一致，业务冻结4f78d020，五份保护源码身份不变。
+
+RESUME-05独立审阅：一次正常重启授权120秒、实际128.187秒，超8.187秒的 **P1执行治理FAIL** 保留；不因ChatGPT于12月3日独立确认Docker恢复而反向改写。此次不重启Docker/WSL、不做E0宿主排查。新鲜D0实际确认Client/Server29.1.3、desktop-linux/Linux/amd64，Docker12CPU/15.45GiB、宿主可用16.01GiB、VHDX及S卷空闲403.53GiB；固定镜像匹配、声明卷覆盖安全，三个历史容器均已停止、两历史卷仍在。V3接续仅HEAD赋值适配、函数体不变，原24项离线测试通过；唯一完整D0 **PASS/6.562秒**，未重置claim或600秒预算。
+
+负责人随后明确批准本轮1App/1PG17/1独占卷及1200秒总预算。诊断UUID `cee69bd6-d973-4cf3-bc77-a535e9790cfc`；D1边界通过：App实际UID/GID10001:10001、PID1、有效capability为0、no-new-privileges=1、只读根及最小挂载；PG网络none、App共享其网络、无宿主端口，各2CPU、App4GiB/PG3GiB、无额外swap。仅新合成控制库，无业务schema/数据或正式业务入口。正式docker()/quantity()/parse_cgroup()实际覆盖stats、两容器cgroup、PG df及PG17控制身份；未调用完整正式collect来绕过诊断App身份或备用卷门禁。
+
+**2026-12-03 01:45 UTC**首次正常失败为监督线程的 `docker top <APP_ID> -eo rss`：**CONTAINER_RESOURCES / top_rss / APP / ValueError / F02_DOCKER_UNAVAILABLE / return_code=1 / 156ms / timeout5000ms / stderr_class=OTHER**；stdout0字节、stderr65字节，SHA256 `e6c2b6078fe8c0e47be00f553dd4f0ab861a8dd6571d7e1e58c5e8b08a7dcfff`。无原文、凭据或任意异常文本留存；未重试或替换命令。失败发生时stats已在途，随后返回成功1156ms，并未再次启动采样。D2 **PARTIAL（top FAIL）**；D3首次序列未完成、完整成功0/最多3轮；App df、RSS及D4 Lease两种拒绝场景 **NOT_MEASURED**。PG df和两份cgroup来自实际资源监督，不能冒充已完成三轮有序采样。失败具体解释及历史首次故障因果关系仍 **UNCONFIRMED**，不宣称原Docker故障已修复。
+
+正常诊断立即停止，按App→PG退出均ExitCode0/PID0/无OOM/RestartCount0，资源执行器含退出核验 **9.063秒**；安全退出步骤1.297秒，配置正常工作截止1000秒、至少200秒退出预留，最终资源存在性证据于总时钟 **99.875秒** 内完成。VHDX逻辑/实际分配增长均实测0字节；容器/卷及证据保留，无新镜像/网络。原三容器/两卷最终核验仍在且状态不变；三组1280份历史文件及原波次11项索引内容/大小/mtime/hash不变，stash及backup ref保留。RSS不可取得时即失败关闭，不能宣称完整资源门禁已通过。
+
+当前 **DOCKER_CONNECTIVITY=PASS；D0=PASS；D1=PASS；DOCKER_COMPATIBILITY=PARTIAL；FULL_COLLECT_VERIFIED=NO；FORMAL_HOST_PREFLIGHT=NOT_VERIFIED；FORMAL_FALLBACK_VOLUME=NOT_VERIFIED；LIVE_ADMISSION=NOT_VERIFIED**。原两次波次仍封闭、预算未重置，新性能波次未授权/未启动；业务根0、有效样本0/9、PERFORMANCE_BASELINE=NOT_MEASURED。证据只在本轮指定S盘仓库外目录，LOCAL_ONLY，不声称已跨电脑完整归档。
+
+下一步交ChatGPT独立审阅本次top实际失败及必要的最小命令兼容/安全诊断补强方案，另行明确正式源码修改范围后再整改；本轮不测试替代top参数或扩大分类，不自动重启资源。正式性能恢复还需解除top阻塞、完整时序/Lease拒绝验证、独立备用物理卷及正式业务身份/证据准入和新波次明确授权。不进入FACTOR-03。
+
+**S3/S4 BLOCKED；W05 HOLD_REAL_EXECUTION；C2 NOT_ADMITTED；R1 V4 execution_authorized=false；PERFORMANCE_OPEN。** 本次仅四份治理文档集中同步，正式业务/测量器/Worker/测试/旧R6/manifest/阈值/工作流不变。本次新治理SHA自动CI由实际回执核验，不提前登记成功、不追填自身SHA重复提交。
+
+见[当前任务](docs/tasks/README.md#resume-06-current)、[实际基线](docs/acceptance/BIZ_PERF_FACTOR_02_BASELINE.md#resume-06-baseline)及[决策](DECISION_LOG.md#dec-20261203-biz-perf-factor-02-resume-06)。
+
+---
+
+## 历史状态与接续记录（以下为原日期事实，不是当前执行指针）
+
 <a id="resume-05-current"></a>
 
 # 空间当前状态：FACTOR-02 CP-D / RESUME-05（2026-12-03）

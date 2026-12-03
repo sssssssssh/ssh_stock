@@ -1,3 +1,23 @@
+<a id="resume-06-current"></a>
+
+# 当前任务入口：FACTOR-02 CP-D / RESUME-06（2026-12-03）
+
+唯一任务：**BIZ-PERF-FACTOR-02**。当前子任务 **RESUME-06**，检查点 **CP-D / DOCKER_TOP_COMPATIBILITY_HOLD / WAVE_CLOSED**。
+
+b5e20d5四条同SHA首次CI SUCCESS（Main46932825130、A4-146932825136、A4-246932825169、Publication46932825177），8734 passed/0 failed/1原有skip、90.04%；仅为该SHA结果，不归属本次治理提交，不重跑旧CI。CI-STABILITY-02 REVIEW_PASS、Worker CLOSED。测量源码内容f4baf2ad、业务冻结4f78d020及五份保护源码身份保持。
+
+RESUME-05授权120秒而实际重启128.187秒、超8.187秒的P1执行治理FAIL保留；ChatGPT随后独立确认Docker恢复不改写历史。此次无重启或E0排查；唯一完整D0通过6.562秒，原24项离线测试通过，Docker29.1.3/Linux/12CPU/15.45GiB、宿主可用16.01GiB、卷空闲403.53GiB。旧三容器均已停止，两旧卷保留。
+
+负责人另批本轮1App/1PG17/1独占卷、1200秒内含安全退出；D1隔离与实际非root通过。实际stats/quantity、两容器cgroup/parse_cgroup、PG df及PG17控制通过；监督中的正式top_rss命令返回1/156ms/OTHER（stderr65字节，安全哈希见基线），立即停止，不重试。D2 PARTIAL、D3首轮未完成（完整成功0轮）、App df及D4拒绝验证NOT_MEASURED；不把监督子命令的成功拼接成完整collect。新App/PG按顺序Exit0/PID0/无OOM并保留，执行器9.063秒，最终资源证据99.875秒内完成，配置至少200秒退出预留；VHDX两种增长均0字节。原三容器/两卷、1280份历史材料和原波次11项索引、stash/backup ref保持。
+
+下一步仅交独立审阅top兼容失败与最小整改建议，待明确源码授权再继续；本轮不尝试替代参数，不重新启动诊断或性能波次。历史首次Docker故障根因UNCONFIRMED，FULL_COLLECT_VERIFIED=NO、正式独立备用卷及完整宿主准入NOT_VERIFIED。当前 **S3/S4 BLOCKED；W05 HOLD_REAL_EXECUTION；C2 NOT_ADMITTED；R1 V4 execution_authorized=false；PERFORMANCE_OPEN**；业务根0、样本0/9、基线NOT_MEASURED，旧波次/预算不恢复，不进入FACTOR-03。
+
+详见[当前状态](../../PROJECT_STATUS.md#resume-06-current)、[实际基线](../acceptance/BIZ_PERF_FACTOR_02_BASELINE.md#resume-06-baseline)及[决策](../../DECISION_LOG.md#dec-20261203-biz-perf-factor-02-resume-06)。原始证据LOCAL_ONLY；本次四文档治理提交按新SHA自动CI实际结果独立验收，不预填通过。
+
+---
+
+## 历史任务与接续原文（以下为原日期事实，不是当前执行指针）
+
 <a id="resume-05-current"></a>
 
 # 当前任务入口：FACTOR-02 CP-D / RESUME-05（2026-12-03）
