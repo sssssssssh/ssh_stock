@@ -70,7 +70,8 @@ DOCKER_OPERATIONS = frozenset({"stats", "exec_cgroup_cat", "top_rss", "exec_df",
     "exec_psql", "inspect", "ps", "info", "other"})
 STDERR_CLASSES = frozenset({"DAEMON_UNAVAILABLE", "CONTAINER_NOT_FOUND",
     "CONTAINER_NOT_RUNNING", "PERMISSION_DENIED", "RUNTIME_EXEC_ERROR",
-    "RESOURCE_EXHAUSTED", "INVALID_REQUEST", "OTHER", "TIMEOUT", "CLIENT_UNAVAILABLE"})
+    "RESOURCE_EXHAUSTED", "INVALID_REQUEST", "OTHER", "TIMEOUT", "CLIENT_UNAVAILABLE",
+    "TOP_INVALID_FORMAT"})
 
 
 def docker_diagnostic(args, *, code, started, timeout, stdout, stderr, classification=None):
@@ -81,7 +82,7 @@ def docker_diagnostic(args, *, code, started, timeout, stdout, stderr, classific
     role = next(iter(roles)) if len(roles) == 1 else "BOTH"
     if args[:2] == ("volume", "inspect"):
         operation, role = "inspect", "PG"
-    elif args[:1] == ("top",) and args[-2:] == ("-eo", "rss"):
+    elif args[:1] == ("top",) and args[2:] in (("-eo", "rss"), ("-o", "pid,rss")):
         operation = "top_rss"
     elif args[:1] == ("exec",):
         offset = 4 if args[1:2] == ("--user",) else 2
@@ -110,6 +111,11 @@ def docker_diagnostic(args, *, code, started, timeout, stdout, stderr, classific
         )
         classification = next((name for name, needles in patterns
                                if any(needle in text for needle in needles)), "OTHER")
+        # Confirmed daemon rejection, specific to top's required PID column.
+        # Never classify a generic format/ps error or another operation this way.
+        if operation == "top_rss" and text.splitlines()[:1] == [
+                b"error response from daemon: couldn't find pid field in ps output"]:
+            classification = "TOP_INVALID_FORMAT"
     elapsed = time.monotonic()-started
     stage = ADMISSION_STAGE.get()
     return dict(failure_stage=stage if stage in FAILURE_STAGES else "UNKNOWN",
@@ -307,6 +313,35 @@ def quantity(value):
     return int(Decimal(match[1]) * 1024**("B", "KiB", "MiB", "GiB", "TiB").index(match[2]))
 
 
+def parse_app_rss(output):
+    """Strict ps PID/RSS table: current per-process RSS in KiB, summed as bytes.
+
+    Docker requires PID to filter the daemon's process list to this container.
+    No thread options, unit fallback, stale value or alternate memory source.
+    """
+    require(type(output) is str and len(output) <= 1024**2, "F02_APP_RSS")
+    rows = [line.split() for line in output.strip().splitlines()]
+    require(len(rows) > 1 and rows[0] == ["PID", "RSS"], "F02_APP_RSS")
+    pids, total = set(), 0
+    for row in rows[1:]:
+        require(len(row) == 2 and re.fullmatch(r"[1-9][0-9]*", row[0]) is not None
+                and re.fullmatch(r"[0-9]+", row[1]) is not None, "F02_APP_RSS")
+        try:
+            pid, rss = int(row[0]), int(row[1])
+        except ValueError:
+            raise ValueError("F02_APP_RSS") from None
+        require(pid not in pids, "F02_APP_RSS")
+        pids.add(pid)
+        total += rss*1024
+    require(total > 0, "F02_APP_RSS")
+    return total
+
+
+def sample_app_rss(identity):
+    # One verified command, using docker()'s unchanged 5s/shared-deadline guard.
+    return parse_app_rss(docker("top", identity, "-o", "pid,rss"))
+
+
 class LiveObservation:
     """Exact-ID read-only sampling and one owned Job cancellation/finite App stop."""
     def __init__(self, config, evidence, fallback):
@@ -408,8 +443,7 @@ class LiveObservation:
                           "/sys/fs/cgroup/memory.peak",
                           "/sys/fs/cgroup/cpu.stat", "/sys/fs/cgroup/memory.events").splitlines()
             cgroups.append(parse_cgroup(rows, with_current=True))
-        rss_rows = docker("top", self.config["app_id"], "-eo", "rss").splitlines()[1:]
-        require(bool(rss_rows) and all(v.strip().isdigit() for v in rss_rows), "F02_APP_RSS")
+        app_rss = sample_app_rss(self.config["app_id"])
         free = []
         for identity, path in ((self.config["pg_id"], "/var/lib/postgresql/data"),
                                (self.config["app_id"], "/evidence")):
@@ -457,7 +491,7 @@ class LiveObservation:
         return dict(host, **self.db_facts, sampled=began,
                     app_bytes=cgroups[0]["current"], pg_bytes=cgroups[1]["current"],
                     app_docker_cli_bytes=used[0], pg_docker_cli_bytes=used[1],
-                    app_rss=sum(int(v)*1024 for v in rss_rows),
+                    app_rss=app_rss,
                     app_oom=app["State"]["OOMKilled"] or cgroups[0]["oom"],
                     pg_oom=pg["State"]["OOMKilled"] or cgroups[1]["oom"],
                     app_memory_peak=cgroups[0]["peak"], pg_memory_peak=cgroups[1]["peak"],

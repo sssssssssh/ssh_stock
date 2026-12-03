@@ -1,3 +1,23 @@
+<a id="rss-compat-01-current"></a>
+
+# 当前任务入口：FACTOR-02 CP-D / RSS-COMPAT-01（2026-12-03）
+
+唯一任务：**BIZ-PERF-FACTOR-02**。当前子任务 **RSS-COMPAT-01**，检查点 **CP-D / RSS_CODE_FIXED_PENDING_CI / WAVE_CLOSED**。
+
+RESUME-06独立审阅PARTIAL_WITH_HOLD；D0/D1通过、D2部分、D3/D4未完成。旧top失败及宿主pytest/两个忽略缓存更新偏差保留并集中补记；未安装新依赖或修改生产源码。本轮宿主仅标准库/Git/Docker，正式pytest/Ruff交获准Docker/Actions，缓存大小/mtime/hash独立保护，不删除重构。
+
+c8593213四条首次CI成功（Main47014959956、A4-147014959663、A4-247014959788、Publication47014959732），8734 passed/0 failed/1原有skip、90.04%，只属于原SHA。A阶段已获批且PASS：独立App下旧命令失败确认缺少PID列，新top -o pid,rss覆盖3进程、RSS45973504 bytes，线程不重复。两次top、总5.703秒、VHDX两种增长0、App Exit0/PID0并保留，历史两次波次根因仍UNCONFIRMED。
+
+正式最小修复仅监督器及原离线测试，保持RSS当前全进程求和/bytes、2.75GiB及全部资源/时间/Lease门禁。原188项完整保留；标准库诊断RED 0/6通过、GREEN6/6，不冒充pytest。新SHA四条CI尚待实际执行；通过且新鲜资源准入满足后，按已批准条件式B接续新1App/1PG/1卷、1200秒内含至少180秒退出预留，最多3轮及两种Lease拒绝。当前B未执行，不复用A或旧容器/卷/预算，不签发业务ADMITTED Lease。
+
+FULL_COLLECT_VERIFIED=NO、FORMAL_FALLBACK_VOLUME=NOT_VERIFIED、LIVE_ADMISSION=NOT_VERIFIED；原波次封闭，业务根0、样本0/9、基线NOT_MEASURED，证据LOCAL_ONLY。**S3/S4 BLOCKED；W05 HOLD_REAL_EXECUTION；C2 NOT_ADMITTED；R1 V4 execution_authorized=false；PERFORMANCE_OPEN。** 完成后交ChatGPT审阅，不启动性能波次或FACTOR-03。
+
+详见[当前状态](../../PROJECT_STATUS.md#rss-compat-01-current)、[专项任务](BIZ-PERF-FACTOR-02-RSS-COMPAT-01.md)、[基线](../acceptance/BIZ_PERF_FACTOR_02_BASELINE.md#rss-compat-01-baseline)及[决策](../../DECISION_LOG.md#dec-20261203-biz-perf-factor-02-rss-compat-01)。
+
+---
+
+## 历史任务与接续原文（以下为原日期事实，不是当前执行指针）
+
 <a id="resume-06-current"></a>
 
 # 当前任务入口：FACTOR-02 CP-D / RESUME-06（2026-12-03）

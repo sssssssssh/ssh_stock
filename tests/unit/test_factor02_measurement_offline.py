@@ -30,6 +30,190 @@ def test_baseline_forces_every_optional_flag_off_and_legacy_file_is_untouched():
     assert "if measure:" in source and "F02_PLAN_FORBIDDEN" in source
 
 
+@pytest.mark.parametrize("output,expected", [
+    ("PID RSS\n1 12\n", 12*1024),
+    ("PID RSS\n1 12\n25 3\n", 15*1024),
+    (" \tPID\tRSS \r\n 1\t12 \r\n 25 0\r\n ", 12*1024),
+])
+def test_rss_pid_table_preserves_current_process_sum_in_bytes(output, expected):
+    assert s.parse_app_rss(output) == expected
+
+
+@pytest.mark.parametrize("output", [
+    "", " \n", "PID RSS\n", "RSS\n12", "PID VSZ\n1 12", "RSS PID\n12 1",
+    "PID RSS KiB\n1 12 KiB", "PID RSS\n1 unknown", "PID RSS\n1 -1",
+    "PID RSS\n1 1.5", "PID RSS\n1 12KiB", "PID RSS\n1", "PID RSS\n1 12 13",
+    "PID RSS\n0 12", "PID RSS\n-1 12", "PID RSS\n1.5 12", "PID RSS\none 12",
+    "PID RSS\n1 12\n1 15", "PID RSS\n01 12", "PID RSS\n1 0\n2 0",
+    "PID RSS\n1 12\n\n2 15", "PID RSS\n1 １２", "PID RSS\n１ 12",
+    "PID RSS\n1 +12", "PID RSS\n1 1e3", "PID RSS\n1 12\x00", None,
+])
+def test_rss_pid_table_rejects_missing_ambiguous_or_invalid_metrics(output):
+    with pytest.raises(ValueError, match="^F02_APP_RSS$"):
+        s.parse_app_rss(output)
+
+
+def test_rss_sampling_uses_one_verified_command_and_original_shared_deadline(monkeypatch):
+    calls = []
+    monkeypatch.setattr(s, "time", SimpleNamespace(monotonic=lambda: 9.))
+    def run(command, **kwargs):
+        calls.append((command, kwargs["timeout"]))
+        return SimpleNamespace(returncode=0, stdout=b"PID RSS\n10 4\n11 6\n")
+    monkeypatch.setattr(s.subprocess, "run", run)
+    token = s.DOCKER_DEADLINE.set(10.)
+    try:
+        assert s.sample_app_rss("synthetic-app") == 10*1024
+        assert calls == [(["docker", "top", "synthetic-app", "-o", "pid,rss"], 1.)]
+        monkeypatch.setattr(s, "time", SimpleNamespace(monotonic=lambda: 10.))
+        with pytest.raises(ValueError, match="^F02_DEADLINE$"):
+            s.sample_app_rss("synthetic-app")
+        assert len(calls) == 1
+    finally:
+        s.DOCKER_DEADLINE.reset(token)
+
+
+@pytest.mark.parametrize("failure", ["nonzero", "timeout", "malformed"])
+def test_rss_failure_is_not_retried_or_replaced_with_another_memory_metric(monkeypatch, failure):
+    import subprocess
+
+    calls = []
+    def run(command, **kwargs):
+        calls.append(command)
+        assert kwargs["timeout"] <= 5
+        if failure == "timeout":
+            raise subprocess.TimeoutExpired("private-argv", 5, stderr=b"synthetic-private")
+        return SimpleNamespace(returncode=1 if failure == "nonzero" else 0,
+                               stdout=b"RSS\n123", stderr=b"synthetic-private")
+    monkeypatch.setattr(s.subprocess, "run", run)
+    with pytest.raises((ValueError, subprocess.TimeoutExpired)) as caught:
+        s.sample_app_rss("synthetic-app")
+    assert len(calls) == 1
+    assert calls[0] == ["docker", "top", "synthetic-app", "-o", "pid,rss"]
+    assert "synthetic-private" not in json.dumps(s.safe_failure(caught.value))
+
+
+@pytest.mark.parametrize("operation,stderr,expected", [
+    (("top", "app", "-o", "pid,rss"),
+     b"Error response from daemon: Couldn't find PID field in ps output\n", "TOP_INVALID_FORMAT"),
+    (("top", "app", "-eo", "rss"),
+     b"Error response from daemon: Couldn't find PID field in ps output\n", "TOP_INVALID_FORMAT"),
+    (("top", "app", "-o", "pid,rss"), b"invalid format of unrelated service", "OTHER"),
+    (("top", "app", "-o", "pid,rss"), b"other: Couldn't find PID field in ps output", "OTHER"),
+    (("exec", "app", "psql"),
+     b"Error response from daemon: Couldn't find PID field in ps output\n", "OTHER"),
+])
+def test_rss_diagnostic_uses_only_confirmed_operation_specific_error(monkeypatch, operation,
+                                                                  stderr, expected):
+    private = b"synthetic-rss-private-credential"
+    payload = stderr+b"\n"+private
+    monkeypatch.setattr(s.subprocess, "run", lambda *a, **k:
+        SimpleNamespace(returncode=1, stdout=private, stderr=payload))
+    targets = s.DOCKER_TARGETS.set({"APP": "app"})
+    stage = s.ADMISSION_STAGE.set("CONTAINER_RESOURCES")
+    try:
+        with pytest.raises(ValueError, match="^F02_DOCKER_UNAVAILABLE$") as caught:
+            s.docker(*operation)
+        diagnostic = s.safe_failure(caught.value)["docker_failure"]
+        assert diagnostic["stderr_class"] == expected
+        expected_operation = "top_rss" if operation[0] == "top" else "exec_psql"
+        assert diagnostic["docker_operation"] == expected_operation
+        assert diagnostic["target_role"] == "APP"
+        assert diagnostic["failure_stage"] == "CONTAINER_RESOURCES"
+        assert diagnostic["stderr_bytes"] == len(payload)
+        assert diagnostic["stdout_bytes"] == len(private)
+        assert private.decode() not in json.dumps(diagnostic)
+        assert stderr.decode() not in json.dumps(diagnostic)
+        assert s.safe_docker_diagnostic(diagnostic) == diagnostic
+    finally:
+        s.DOCKER_TARGETS.reset(targets)
+        s.ADMISSION_STAGE.reset(stage)
+
+
+@pytest.mark.parametrize("value,expected", [
+    (None, "F02_RESOURCE_NOT_MEASURED"), (0, "F02_RESOURCE_NOT_MEASURED"),
+    (-1, "F02_RESOURCE_INVALID"), (float("nan"), "F02_RESOURCE_INVALID"),
+    (float("inf"), "F02_RESOURCE_INVALID"), ("123", "F02_RESOURCE_INVALID"),
+    (True, "F02_RESOURCE_INVALID"), (2.75*m.GIB, "F02_APP_MEMORY"),
+    (2.75*m.GIB+1, "F02_APP_MEMORY"),
+])
+def test_rss_resource_guard_still_requires_fresh_positive_bounded_numeric_metric(value, expected):
+    with pytest.raises(ValueError, match="^"+expected+"$"):
+        guard().check(sample() | {"app_rss": value}, now=0)
+
+
+def test_rss_guard_accepts_only_below_limit_and_never_uses_missing_or_stale_rss():
+    guard().check(sample() | {"app_rss": 2.75*m.GIB-1}, now=0)
+    missing = sample()
+    del missing["app_rss"]
+    with pytest.raises(ValueError, match="^F02_RESOURCE_NOT_MEASURED$"):
+        guard().check(missing, now=0)
+    with pytest.raises(ValueError, match="^F02_SAMPLE_STALE$"):
+        guard().check(sample(), now=10.001)
+
+
+@pytest.fixture
+def rss_live_observer(monkeypatch, tmp_path):
+    config = dict(run_id="00000000-0000-0000-0000-000000000001",
+        wave_id="00000000-0000-0000-0000-000000000002", harness_sha="a"*40,
+        output_name="arm-1.json", app_id="b"*64, pg_id="c"*64, vhdx="synthetic.vhdx")
+    observer = s.LiveObservation(config, tmp_path, tmp_path)
+    observer.pg_identity_checked = True
+    state = {"State": {"Running": True, "OOMKilled": False}}
+    monkeypatch.setattr(observer, "inspected", lambda: (state, state))
+    monkeypatch.setattr(s, "host_preflight", lambda *a, **k: sample())
+    calls = []
+    def run(command, **kwargs):
+        calls.append(command)
+        if command[1] == "stats":
+            output = "\n".join(json.dumps(dict(ID=config[key], MemUsage="1MiB / 4GiB",
+                                               CPUPerc="0.01%")) for key in ("app_id", "pg_id"))
+        elif command[1] == "top":
+            assert command == ["docker", "top", config["app_id"], "-o", "pid,rss"]
+            output = "PID RSS\n100 20\n101 30\n"
+        elif command[3] == "cat":
+            output = "1048576\n2097152\nusage_usec 123\noom 0\noom_kill 0"
+        else:
+            assert command[3] == "df"
+            output = "Avail\n"+str(20*m.GIB)
+        return SimpleNamespace(returncode=0, stdout=output.encode(), stderr=b"")
+    monkeypatch.setattr(s.subprocess, "run", run)
+    return observer, config, calls, run
+
+
+def test_real_collect_uses_rss_parser_instead_of_cgroup_or_docker_memory(rss_live_observer):
+    observer, config, calls, _ = rss_live_observer
+    value = observer.collect()
+    assert value["app_rss"] == 50*1024
+    assert value["app_rss"] != value["app_bytes"] == value["app_docker_cli_bytes"]
+    assert [c[1] for c in calls] == ["stats", "exec", "exec", "top", "exec", "exec"]
+    assert calls[3][2] == config["app_id"]
+
+
+def test_real_rss_initial_failure_revokes_lease_closes_wave_and_cannot_reuse_old_value(
+        rss_live_observer, monkeypatch, tmp_path):
+    observer, config, calls, original_run = rss_live_observer
+    s.open_wave(tmp_path, sample())
+    config.update(arm_index=1, scale="Smoke")
+    def run(command, **kwargs):
+        if command[1] == "top":
+            calls.append(command)
+            return SimpleNamespace(returncode=1, stdout=b"", stderr=b"synthetic-private")
+        return original_run(command, **kwargs)
+    monkeypatch.setattr(s.subprocess, "run", run)
+    monkeypatch.setattr(s, "LiveObservation", lambda *a: observer)
+    monkeypatch.setattr(s, "verify_wave_inventory", lambda *a: None)
+    result = s.monitor(config, tmp_path, tmp_path, tmp_path/"supervisor-1.json")
+    assert result["status"] == "UNCONFIRMED" and result["cleanup"] == "RETAINED"
+    assert result["failure_stage"] == "CONTAINER_RESOURCES"
+    assert result["docker_failure"]["docker_operation"] == "top_rss"
+    assert result["docker_failure"]["target_role"] == "APP"
+    assert sum(c[1] == "top" for c in calls) == 1
+    assert json.loads((tmp_path/"lease.json").read_text())["state"] == "REVOKED"
+    assert (tmp_path/"wave.blocked.json").is_file()
+    assert not list(tmp_path.glob("sample-*.json"))
+    assert "synthetic-private" not in json.dumps(result)
+
+
 @pytest.mark.parametrize("field", ["optimized", "biz03_once", "profile", "candidate_diagnostics",
                                    "phase_file"])
 def test_modes_are_mutually_exclusive(field):

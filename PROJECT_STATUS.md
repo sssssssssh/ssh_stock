@@ -1,3 +1,25 @@
+<a id="rss-compat-01-current"></a>
+
+# 空间当前状态：FACTOR-02 CP-D / RSS-COMPAT-01（2026-12-03）
+
+唯一任务：**BIZ-PERF-FACTOR-02**。当前子任务 **RSS-COMPAT-01**，检查点 **CP-D / RSS_CODE_FIXED_PENDING_CI / WAVE_CLOSED**。负责人已批准A及条件式B资源，A已完成；B必须等本次正式修复SHA四条CI成功及新鲜准入后执行，当前尚未开始。
+
+正式起点c859321399830c628c37f118dfa41427009aee55四条同SHA首次SUCCESS：[Main47014959956](https://github.com/sssssssssh/ssh_stock/actions/runs/47014959956)、[A4-147014959663](https://github.com/sssssssssh/ssh_stock/actions/runs/47014959663)、[A4-247014959788](https://github.com/sssssssssh/ssh_stock/actions/runs/47014959788)、[Publication47014959732](https://github.com/sssssssssh/ssh_stock/actions/runs/47014959732)。8734 passed、0 failed、1原有skip、90.04%；只归属c8593213，不归属本轮新提交，不重跑旧CI。FACTOR-01 REVIEW_PASS、CI-STABILITY-01/02 CLOSED、DIAG-01/02 REVIEW_PASS保持。
+
+RESUME-06独立审阅 **PARTIAL_WITH_HOLD**：D0/D1通过，D2 PARTIAL，D3未完成、D4未执行；正式top -eo rss返回1/156ms，stderr65字节，安全SHA256 e6c2b6078fe8c0e47be00f553dd4f0ab861a8dd6571d7e1e58c5e8b08a7dcfff。另有宿主执行预装pytest及更新仓库忽略缓存nodeids/stepwise的执行偏差，未安装新依赖、未修改生产源码；本轮集中补记，不回写旧失败。本轮宿主仅标准库/Git/Docker及必要只读资源检查；正式pytest/Ruff交获准容器或Actions，缓存大小/mtime/hash独立保护，不删除或重构。
+
+A阶段UUID c399f861-5fad-4cc7-a8d9-4f67f35a9f10；新1App、2CPU/4GiB、无网络/卷/端口/额外swap，非root及隔离通过。只执行2次top：旧命令返回1/172ms/相同stderr摘要，内存精确匹配Docker缺少PID列拒绝；候选 **top -o pid,rss** 返回0/156ms，1父2子共3进程、RSS **45973504 bytes**，父4线程未重复统计。/proc是容器PID、top是宿主PID，核验主PID、进程覆盖和单位；非原子时点不要求RSS字节全等。当前命令缺陷已确认，历史两波次首因仍UNCONFIRMED。
+
+A外层耗时5.703秒（上限300、至少90秒退出预留），VHDX逻辑/分配增长0，App Exit0/PID0/无OOM并保留。最小修改仅监督器和原离线测试：唯一兼容命令、严格PID/RSS解析、固定TOP_INVALID_FORMAT及top_rss识别；无运行时回退。原2.75GiB、90%规则、5秒单命令/10秒共享采样及Lease等待、ResourceGuard/退出rss_peak、业务/旧R6/manifest/工作流均不改。原188项测试完整保留；标准库确定性诊断RED 0/6通过、GREEN6/6，正式pytest/Ruff/完整工程以本次新SHA CI实际结果为准，不预填PASS。
+
+当前D2—D4 **B阶段待CI**，FULL_COLLECT_VERIFIED=NO、FORMAL_FALLBACK_VOLUME=NOT_VERIFIED、LIVE_ADMISSION=NOT_VERIFIED；原波次封闭/预算不变，新性能波次未授权，业务根0、样本0/9、PERFORMANCE_BASELINE=NOT_MEASURED。证据只在本轮指定S盘仓库外目录，LOCAL_ONLY。
+
+**S3/S4 BLOCKED；W05 HOLD_REAL_EXECUTION；C2 NOT_ADMITTED；R1 V4 execution_authorized=false；PERFORMANCE_OPEN。** 见[当前任务](docs/tasks/README.md#rss-compat-01-current)、[专项任务](docs/tasks/BIZ-PERF-FACTOR-02-RSS-COMPAT-01.md)、[基线](docs/acceptance/BIZ_PERF_FACTOR_02_BASELINE.md#rss-compat-01-baseline)。完成本次CI及获准B验证后停止，交独立审阅，不进入FACTOR-03。
+
+---
+
+## 历史状态与接续记录（以下为原日期事实，不是当前执行指针）
+
 <a id="resume-06-current"></a>
 
 # 空间当前状态：FACTOR-02 CP-D / RESUME-06（2026-12-03）

@@ -625,3 +625,15 @@ G01/G02/G03/G04/G05 是治理与跨设备同步标签，不重命名既有 BIZ-P
 - 当前正式top_rss调用返回1/156ms/F02_DOCKER_UNAVAILABLE/OTHER，stderr65字节及安全SHA256保留，未记录原文或秘密。失败来自并行资源监督；已在途stats返回成功后，主序列因失败标记停止。D2 PARTIAL、D3首轮未完成、D4 NOT_MEASURED；不重试、替换参数或修改源码以继续，不将子命令成功拼成完整collect。具体原因及历史首因仍UNCONFIRMED，不认定故障已修复。
 - 取舍：仅安全退出本轮新增且身份匹配App→PG，均Exit0/PID0/无OOM/RestartCount0；容器、卷及证据保留。正常工作截止1000秒、至少200秒退出预留；执行器含退出9.063秒、最终资源证据99.875秒内完成，VHDX两种增长均0字节，未超预算。RSS无法取得即停止，完整资源门禁仍未验收。1280份历史材料及原波次11项索引不变，原stash/backup ref和旧波次/预算保留。
 - 集中同步四份文档，原始材料仅指定S盘仓库外LOCAL_ONLY；新治理SHA按自动CI实际结果独立验收。下一步交独立审阅top兼容与安全细分类最小方案，正式源码变更/再次诊断/新性能波次各按对应范围授权；正式备用物理卷、完整collect/时序/Lease和业务证据准入未验证。业务根0、样本0/9、基线NOT_MEASURED、S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、V4 execution_authorized=false及PERFORMANCE_OPEN保持，不进入FACTOR-03。
+
+
+<a id="dec-20261203-biz-perf-factor-02-rss-compat-01"></a>
+
+## DEC-20261203-BIZ-PERF-FACTOR-02-RSS-COMPAT-01：PID列缺失实证与最小RSS兼容修复
+
+- 负责人RSS-COMPAT-01接续RESUME-06 PARTIAL_WITH_HOLD，主任务仍FACTOR-02/CP-D。c8593213四条首次CI成功、8734 passed/1原有skip/90.04%仅属原SHA；旧失败/旧审阅语境保留，不把当前故障归为历史两波次首因。
+- 正式补记RESUME-06宿主预装pytest及nodeids/stepwise忽略缓存更新偏差，未安装新依赖、未修改生产源码。本轮宿主仅Git/Docker/标准库和必要只读资源，正式pytest/Ruff交获准Docker或Actions；缓存大小/mtime/hash保护，不删除或重构，不因Git CLEAN掩盖忽略文件写入。
+- 负责人明确批准A及条件式B：A新1App无卷/网络、2CPU/4GiB、300秒至少90秒退出；B仅A通过+新修复SHA四条CI成功+新鲜准入后新1App/1PG/1卷、1200秒至少180秒退出，各自UUID/预算；均保留资源，不复用旧资源/时钟，不授权业务或8小时性能波次。
+- A实证UUID c399f861-5fad-4cc7-a8d9-4f67f35a9f10，旧top -eo rss返回1/172ms/65字节及同RESUME-06摘要；仅内存精确白名单提取Docker缺少PID列拒绝。候选top -o pid,rss成功156ms，3进程RSS45973504 bytes，父4线程不重复，/proc辅助覆盖及KiB转bytes通过。只2次top、5.703秒、VHDX两种增长0、App Exit0/PID0/无OOM，容器保留。
+- 取舍：唯一实测命令、严格PID/RSS表头/列数/整数/唯一PID/正总量；诊断保持top_rss和固定TOP_INVALID_FORMAT，其他未知OTHER，无兼容自动重试/旧值/替代内存来源。只改监督器和原离线测试，原188项保留；标准库RED 0/6通过、GREEN6/6，不冒充正式pytest。ResourceGuard、2.75GiB、90%规则、5秒单命令/10秒共享及Lease等待、旧R6/manifest/业务/工作流均不改。
+- 新提交正式工程CI待实际验收，B当前未执行，不提前写PASS。后续条件满足才进行最多3轮D2/D3和两种D4拒绝验证，任一正常失败即退出保留、不补轮。当前FULL_COLLECT_VERIFIED=NO、独立备用物理卷NOT_VERIFIED、LIVE_ADMISSION未验证，原波次/预算/证据/stash/backup保持，LOCAL_ONLY、业务根0、样本0/9、基线NOT_MEASURED。S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、V4 execution_authorized=false及PERFORMANCE_OPEN保持，完成即交独立审阅，不进入FACTOR-03。

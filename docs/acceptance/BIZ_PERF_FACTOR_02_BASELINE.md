@@ -1,3 +1,23 @@
+<a id="rss-compat-01-baseline"></a>
+
+# FACTOR-02 CP-D / RSS-COMPAT-01（2026-12-03）
+
+当前状态 **RSS_CODE_FIXED_PENDING_CI / WAVE_CLOSED**，唯一主任务BIZ-PERF-FACTOR-02。起点c859321399830c628c37f118dfa41427009aee55，四条首次CI SUCCESS、8734 passed/0 failed/1原有skip、90.04%。这些不是本次新SHA结果；测量监督器本轮已改变，不再宣称与f4baf2ad完全一致，业务冻结4f78d020不变。
+
+RESUME-06独立审阅PARTIAL_WITH_HOLD：D0/D1通过，D2部分，D3/D4未完成。宿主预装pytest执行和nodeids/stepwise忽略缓存写入偏差正式补记，未安装依赖/修改生产源码。旧证据不改；本轮宿主仅标准库/Git/Docker，正式测试交隔离环境或Actions，缓存前后大小/mtime/hash独立验证。
+
+A已批准且实际PASS。新诊断UUID c399f861-5fad-4cc7-a8d9-4f67f35a9f10：旧top -eo rss返回1/172ms，stderr65字节及SHA256 e6c2b6078fe8c0e47be00f553dd4f0ab861a8dd6571d7e1e58c5e8b08a7dcfff与RESUME-06一致。内存白名单匹配确认Docker缺少PID列拒绝；不保存原文/argv。top -o pid,rss返回0/156ms，3进程RSS45973504 bytes；/proc父子/线程辅助核验通过，RSS单位KiB乘1024，不用cgroup/stats/历史峰值替代。历史两个波次首次故障仍UNCONFIRMED。
+
+A仅1App无卷/网络/端口，2CPU/4GiB/无额外swap；只2次top，外层5.703秒内含安全退出，至少90秒预留、VHDX两种增长0，Exit0/PID0/无OOM并保留。正式最小修复仅监督器/原离线测试；严格PID/RSS/唯一PID/正总量，新命令故障仍top_rss/APP/CONTAINER_RESOURCES，确认固定错误为TOP_INVALID_FORMAT，未知仍OTHER。原188项保留，标准库RED 0/6通过、GREEN6/6；正式pytest/Ruff/工程CI待本次SHA，未预填成功。
+
+B条件式授权已批准，但当前尚未执行；必须新SHA四条CI成功和新鲜准入后创建新1App/1PG/1卷、1200秒含至少180秒退出，最多3轮共享10秒，补齐App df及两种Lease拒绝。原5秒/10秒/2.75GiB/90%规则不变。D2—D4本轮B结果NOT_MEASURED，FULL_COLLECT_VERIFIED=NO、FORMAL_FALLBACK_VOLUME=NOT_VERIFIED、LIVE_ADMISSION=NOT_VERIFIED。
+
+原两波次封闭，原8小时预算不重置，无新性能波次/业务根任务/有效样本。PERFORMANCE_BASELINE=NOT_MEASURED、0/9；S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、R1 V4 execution_authorized=false、PERFORMANCE_OPEN。证据仅指定S盘仓库外RSS_COMPAT_01目录LOCAL_ONLY。见[专项任务](../tasks/BIZ-PERF-FACTOR-02-RSS-COMPAT-01.md)。
+
+---
+
+## 历史基线（以下为原日期事实，不是当前执行指针）
+
 <a id="resume-06-baseline"></a>
 
 # FACTOR-02 RESUME-06 实际Docker兼容性检查点（2026-12-03）
