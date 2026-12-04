@@ -8,6 +8,7 @@ Trust covers configuration mistakes, not a malicious host administrator.
 import hashlib
 import json
 import math
+import ntpath
 import os
 import re
 import stat
@@ -19,7 +20,7 @@ from uuid import UUID
 BUSINESS_SHA = "4f78d02035c55c33bba5f46cbf16a154c1b2ff87"
 IDENTITY_PATH = "/run/factor02-identity/identity.json"
 CANDIDATE_POLICY = {
-    "schema": "factor02.image-policy.v2",
+    "schema": "factor02.image-policy.v3",
     "APP": "sha256:449a25e242f2714e6bd71dba96449018f401d31642223f4e4b158c351b50f696",
     "PG": "sha256:40865bc877a289da75963d97d72b59633f639fc5af7a4e856bfa3714cae5b536",
     "platform": "linux/amd64", "app_user": "10001:10001",
@@ -35,13 +36,18 @@ CANDIDATE_POLICY = {
                   "network": "none", "ports": [], "volume": "new-exclusive-owned",
                   "shared_buffers": 512*1024**2, "work_mem": 4*1024**2,
                   "max_connections": 20, "autovacuum": "on"},
+    "credentials": "new-synthetic-only-password-file-RO-never-in-argv-or-evidence",
+    "pg_readiness": "bounded-local-psql-physical-id-marker-settings-database-allowlist",
+    "app_environment": "fixed-PYTHONPATH-no-env-file-six-flags-false",
+    "lease_lifecycle": "unique-immutable-arm-path-never-reuse-revoked-file",
 }
 # Only a reviewed source change can approve a policy. No CLI/env/config override.
 APPROVED_POLICY_SHA256 = None
 CONFIG_FIELDS = ("wave_id", "run_id", "harness_sha", "app_id", "pg_id",
                  "app_image", "pg_image", "scale", "output_name", "marker",
                  "system_identifier", "identity_host_dir", "source_host_dir",
-                 "evidence_host_dir", "pg_volume", "hard_deadline_epoch")
+                 "evidence_host_dir", "pg_volume", "hard_deadline_epoch",
+                 "secret_host_dir", "lease_name", "physical_disks", "vhdx")
 BINDINGS = ("wave_id", "run_id", "business_sha", "harness_sha", "app_id", "pg_id",
             "app_image", "pg_image", "policy_sha256", "execution_config_sha256",
             "marker", "system_identifier", "hard_deadline_epoch")
@@ -74,10 +80,12 @@ def command(config):
     stocks, months = {"Smoke": (10, 1), "Small": (50, 1), "Medium": (150, 3)}[config["scale"]]
     output = config["output_name"]
     require(re.fullmatch(r"[A-Za-z0-9_-]+\.json", output), "F02_OUTPUT_PATH")
+    lease = config["lease_name"]
+    require(re.fullmatch(r"lease-[1-9]\.json", lease), "F02_LEASE_PATH")
     return ["python", "-m", "scripts.business_recalc_measure", "--factor-02", "--arm",
             "baseline", "--stocks", str(stocks), "--months", str(months),
             "--implementation-sha", BUSINESS_SHA, "--run-id", config["run_id"],
-            "--supervisor-lease", "/evidence/lease.json", "--execution-identity", IDENTITY_PATH,
+            "--supervisor-lease", "/evidence/" + lease, "--execution-identity", IDENTITY_PATH,
             "--output", "/evidence/" + output]
 
 
@@ -116,6 +124,10 @@ def validate_identity(value):
 
 def identity_from_config(config):
     """Host-side adapter after exact IDs exist. Does not write or start anything."""
+    disks = config["physical_disks"]
+    require(type(disks) is list and len(disks) == 3
+            and all(type(d) is str and re.fullmatch(r"[0-9a-f]{64}", d) for d in disks)
+            and disks[2] not in disks[:2], "F02_PHYSICAL_DISK_IDENTITY")
     value = {key: config[key] for key in BINDINGS if key in config}
     value.update(business_sha=BUSINESS_SHA, policy_sha256=require_policy(),
                  execution_config_sha256=configuration_identity(config))
@@ -175,7 +187,8 @@ def verify_checkout(expected, root):
     value = expected.values()
     def git(*args):
         try:
-            result = subprocess.run(["git", *args], cwd=root, capture_output=True,
+            result = subprocess.run(["git", "-c", "safe.directory="+str(root), *args],
+                                    cwd=root, capture_output=True,
                                     timeout=5, check=False)
         except (OSError, subprocess.SubprocessError):
             raise ValueError("F02_CHECKOUT_IDENTITY") from None
@@ -198,12 +211,104 @@ def executor_identity(path, run_id, root):
     require(os.environ.get("V14_TEST_INSTANCE") == value["marker"]
             and os.environ.get("V14_TEST_SYSTEM_IDENTIFIER") == value["system_identifier"],
             "F02_CONTROL_INSTANCE_IDENTITY")
+    prepare_app_environment(run_id)
     return expected
+
+
+def app_environment(config):
+    from scripts.factor02_measurement import FLAGS
+
+    return dict(PYTHONPATH="/workspace/backend:/workspace", PYTHONDONTWRITEBYTECODE="1",
+        GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="safe.directory", GIT_CONFIG_VALUE_0="/workspace",
+        V14_TEST_INSTANCE=config["marker"], V14_TEST_SYSTEM_IDENTIFIER=config["system_identifier"],
+        FACTOR02_CREDENTIAL_FILE="/run/secrets/pg-password", LLM_ENABLED="false",
+        **{key.upper(): "false" for key in FLAGS})
+
+
+def prepare_app_environment(run_id):
+    """Credential only enters this isolated process's memory, before DB imports."""
+    from urllib.parse import quote
+
+    path = Path("/run/secrets/pg-password")
+    require(os.environ.get("FACTOR02_CREDENTIAL_FILE") == str(path), "F02_CREDENTIAL_FILE")
+    raw = path.read_text(encoding="utf-8")
+    require(re.fullmatch(r"[0-9a-f]{64}", raw), "F02_CREDENTIAL_FILE")
+    require(os.access("/evidence", os.W_OK), "F02_EVIDENCE_PERMISSIONS")
+    require(os.geteuid() == os.getegid() == 10001, "F02_APP_USER")
+    require(str(UUID(run_id)) == run_id, "F02_RUN_ID")
+    from scripts.factor02_measurement import write_new
+
+    proof = dict(run_id=run_id, uid=10001, gid=10001, writable=True)
+    output = Path("/evidence")/("uid-"+run_id+".json")
+    write_new(output, proof)
+    require(json.loads(output.read_text(encoding="utf-8")) == proof, "F02_EVIDENCE_PERMISSIONS")
+    os.environ["TEST_DATABASE_URL"] = ("postgresql+psycopg://factor02_owner:" + quote(raw)
+        + "@127.0.0.1/factor02_control_test")
+
+
+def mount_source(value):
+    """Only documented Docker Desktop drive aliases, never arbitrary translations."""
+    require(type(value) is str and not any(c in value for c in ("\x00", "\n", "\r", ",")),
+            "F02_MOUNT_SOURCE")
+    value = value.replace("\\", "/")
+    require(not value.startswith("//") and ".." not in value.split("/"), "F02_MOUNT_SOURCE")
+    for prefix in ("/run/desktop/mnt/host/", "/host_mnt/"):
+        if value.startswith(prefix):
+            tail = value[len(prefix):]
+            require(re.match(r"^[a-zA-Z]/", tail), "F02_MOUNT_SOURCE")
+            value = tail[0] + ":/" + tail[2:]
+    if re.match(r"^[a-zA-Z]:/", value):
+        return ntpath.normpath(value).replace("\\", "/").casefold().rstrip("/")
+    require(value.startswith("/"), "F02_MOUNT_SOURCE")
+    return str(Path(value)).rstrip("/")
+
+
+def pg_command(config):
+    require(str(UUID(config["marker"])) == config["marker"])
+    return ["postgres", "-c", "shared_buffers=512MB", "-c", "work_mem=4MB", "-c",
+            "max_connections=20", "-c", "autovacuum=on", "-c", "listen_addresses=127.0.0.1",
+            "-c", "v14.test_instance="+config["marker"]]
+
+
+def pg_environment():
+    return dict(POSTGRES_USER="factor02_owner", POSTGRES_DB="factor02_control_test",
+                POSTGRES_PASSWORD_FILE="/run/secrets/pg-password")
+
+
+def verify_environment(actual, required):
+    pairs = [value.split("=", 1) for value in actual or []]
+    require(all(len(p) == 2 for p in pairs) and len({p[0] for p in pairs}) == len(pairs),
+            "F02_ENVIRONMENT")
+    values = dict(pairs)
+    allowed = set(required) | {"PATH", "LANG", "GPG_KEY", "PYTHON_VERSION", "PYTHON_SHA256",
+                               "PYTHON_PIP_VERSION", "PYTHON_SETUPTOOLS_VERSION", "PG_MAJOR",
+                               "PG_VERSION", "PG_SHA256", "PGDATA", "GOSU_VERSION"}
+    require(set(values) <= allowed and all(values.get(k) == v for k, v in required.items()),
+            "F02_ENVIRONMENT")
+    require("PGDATA" not in values or values["PGDATA"] == "/var/lib/postgresql/data",
+            "F02_ENVIRONMENT")
+
+
+def verify_pg_runtime(config, pg):
+    require(pg["Id"] == config["pg_id"] and pg["Image"] == CANDIDATE_POLICY["PG"]
+            and pg.get("Platform") == "linux", "F02_IMAGE_IDENTITY")
+    require(pg["Config"].get("Entrypoint") == ["docker-entrypoint.sh"]
+            and pg["Config"].get("Cmd") == pg_command(config)
+            and pg["Config"].get("User") in (None, "", "postgres"), "F02_PG_COMMAND")
+    verify_environment(pg["Config"].get("Env"), pg_environment())
+    mounts = pg.get("Mounts", [])
+    require(len(mounts) == 2 and any(m.get("Name") == config["pg_volume"]
+        and m.get("Type") == "volume" and m.get("Destination") == "/var/lib/postgresql/data"
+        for m in mounts) and any(m.get("Destination") == "/run/secrets"
+        and m.get("Type") == "bind" and m.get("RW") is False
+        and mount_source(m.get("Source")) == mount_source(config["secret_host_dir"])
+        for m in mounts), "F02_PG_MOUNT")
 
 
 def verify_runtime(config, app, pg, expected):
     """Supervisor's independent actual-container check before full collect/lease."""
     require(identity_from_config(config) == expected, "F02_EXECUTION_CONFIG")
+    verify_pg_runtime(config, pg)
     for role, value in (("APP", app), ("PG", pg)):
         key = role.lower()
         require(value["Id"] == config[key+"_id"]
@@ -214,23 +319,40 @@ def verify_runtime(config, app, pg, expected):
     require(app["Config"].get("WorkingDir") == "/workspace"
             and app["Config"].get("Entrypoint") in (None, []), "F02_APP_ENTRYPOINT")
     require(pg["Config"].get("Entrypoint") == ["docker-entrypoint.sh"], "F02_PG_ENTRYPOINT")
+    require(pg["Config"].get("Cmd") == pg_command(config), "F02_PG_COMMAND")
+    verify_environment(app["Config"].get("Env"), app_environment(config))
+    tmpfs = app["HostConfig"].get("Tmpfs", {})
+    require(set(tmpfs) == {"/tmp"}, "F02_APP_TMPFS")
+    options = set(tmpfs["/tmp"].split(","))
+    require({"noexec", "nosuid", "uid=10001", "gid=10001", "mode=700"} <= options
+            and bool(options & {"size=64m", "size=67108864"}), "F02_APP_TMPFS")
+    verify_environment(pg["Config"].get("Env"), pg_environment())
     mounts = app.get("Mounts", [])
     required = {"/workspace": (config["source_host_dir"], False),
                 "/run/factor02-identity": (config["identity_host_dir"], False),
-                "/evidence": (config["evidence_host_dir"], True)}
+                "/evidence": (config["evidence_host_dir"], True),
+                "/run/secrets": (config["secret_host_dir"], False)}
     for destination, (source, writable) in required.items():
         matches = [m for m in mounts if m.get("Destination") == destination]
         require(len(matches) == 1 and matches[0].get("Type") == "bind"
-                and matches[0].get("Source") == source and matches[0].get("RW") is writable,
+                and mount_source(matches[0].get("Source")) == mount_source(source)
+                and matches[0].get("RW") is writable,
                 "F02_IDENTITY_MOUNT")
-    identity_root = Path(config["identity_host_dir"]).resolve()
+    identity_root = mount_source(config["identity_host_dir"])
     for mount in mounts:
         if mount.get("RW"):
-            source = Path(mount["Source"]).resolve()
-            require(source != identity_root and source not in identity_root.parents
-                    and identity_root not in source.parents, "F02_IDENTITY_WRITABLE_ALIAS")
-    require(len(pg.get("Mounts", [])) == 1
-            and pg["Mounts"][0].get("Name") == config["pg_volume"], "F02_PG_MOUNT")
+            source = mount_source(mount["Source"])
+            for protected in (identity_root, mount_source(config["secret_host_dir"]),
+                              mount_source(config["source_host_dir"])):
+                require(source != protected and not source.startswith(protected+"/")
+                        and not protected.startswith(source+"/"), "F02_IDENTITY_WRITABLE_ALIAS")
+    pg_mounts = pg.get("Mounts", [])
+    require(len(pg_mounts) == 2 and any(m.get("Name") == config["pg_volume"]
+        and m.get("Type") == "volume" and m.get("Destination") == "/var/lib/postgresql/data"
+        for m in pg_mounts) and any(m.get("Destination") == "/run/secrets"
+        and m.get("Type") == "bind" and m.get("RW") is False
+        and mount_source(m.get("Source")) == mount_source(config["secret_host_dir"])
+        for m in pg_mounts), "F02_PG_MOUNT")
 
 
 def app_create_arguments(config):
@@ -244,12 +366,13 @@ def app_create_arguments(config):
     require_policy()
     require(config["app_image"] == CANDIDATE_POLICY["APP"]
             and config["pg_image"] == CANDIDATE_POLICY["PG"], "F02_IMAGE_IDENTITY")
-    for key in ("source_host_dir", "identity_host_dir", "evidence_host_dir"):
+    for key in ("source_host_dir", "identity_host_dir", "evidence_host_dir", "secret_host_dir"):
         require(type(config[key]) is str and Path(config[key]).is_absolute()
                 and not any(c in config[key] for c in (",", "\n", "\r", "\x00")),
                 "F02_IDENTITY_PATH")
     verify_checkout(TrustedIdentity((("harness_sha", config["harness_sha"]),)),
                     config["source_host_dir"])
+    env = [v for k, value in app_environment(config).items() for v in ("--env", k+"="+value)]
     return ["create", "--platform", "linux/amd64", "--user", "10001:10001",
             "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
             "--cgroupns", "private", "--cpus", "2",
@@ -261,8 +384,9 @@ def app_create_arguments(config):
             "--mount", "type=bind,src=" + config["identity_host_dir"]
             + ",dst=/run/factor02-identity,readonly",
             "--mount", "type=bind,src=" + config["evidence_host_dir"] + ",dst=/evidence",
+            "--mount", "type=bind,src=" + config["secret_host_dir"] + ",dst=/run/secrets,readonly",
             "--tmpfs", "/tmp:rw,noexec,nosuid,size=64m,uid=10001,gid=10001,mode=700",
-            "--entrypoint", "", config["app_image"], *command(config)]
+            *env, "--entrypoint", "", config["app_image"], *command(config)]
 
 
 def finalize_created_identity(config, created_app):

@@ -1429,12 +1429,31 @@ def test_untrusted_exception_diagnostic_cannot_export_secrets():
     assert "docker_failure" not in s.safe_failure(failure)
 
 
+def monitor_identity(monkeypatch, config, deadline):
+    """Real current immutable identity, bound to this test's finite clock."""
+    from scripts import factor02_runtime_contract as contract
+
+    monkeypatch.setattr(contract, "APPROVED_POLICY_SHA256", contract.policy_identity())
+    config.update(wave_id="00000000-0000-4000-8000-000000000002",
+        run_id="00000000-0000-4000-8000-000000000001", app_id="2"*64, pg_id="3"*64,
+        app_image=contract.CANDIDATE_POLICY["APP"], pg_image=contract.CANDIDATE_POLICY["PG"],
+        marker="00000000-0000-4000-8000-000000000002", system_identifier="123456789",
+        output_name="arm-1.json", source_host_dir=str(Path.cwd()),
+        identity_host_dir=str(Path.cwd()/"offline-identity"),
+        secret_host_dir=str(Path.cwd()/"offline-secrets"), lease_name="lease.json",
+        physical_disks=["4"*64, "4"*64, "5"*64], vhdx=str(Path.cwd()/"offline.vhdx"),
+        evidence_host_dir=str(Path.cwd()/"offline-evidence"), pg_volume="offline-only",
+        hard_deadline_epoch=deadline)
+    return contract.identity_from_config(config)
+
+
 def test_later_docker_failures_survive_secondary_cleanup_failure(monkeypatch, tmp_path):
     s.open_wave(tmp_path, sample())
     config = dict(arm_index=1, scale="Smoke", run_id="run", app_id="app", pg_id="pg",
                   harness_sha="a"*40, app_image="app-image", pg_image="pg-image")
+    expected = monitor_identity(monkeypatch, config, s.time.time()+100)
     observer = SimpleNamespace(collect=sample, cancel=lambda *a: None, stop=lambda *a: None,
-                               finished=lambda: False, observer_sql_calls=0)
+        finished=lambda: False, observer_sql_calls=0, execution_expected=expected)
     monkeypatch.setattr(s, "LiveObservation", lambda *a: observer)
     monkeypatch.setattr(s, "ResourceGuard", lambda *a, **k:
         SimpleNamespace(check=lambda *a, **k: None))
@@ -1443,7 +1462,8 @@ def test_later_docker_failures_survive_secondary_cleanup_failure(monkeypatch, tm
         SimpleNamespace(returncode=1, stdout=b"", stderr=b"synthetic-secret"))
     def observe(*a, **k):
         s.ADMISSION_STAGE.set("CONTAINER_RESOURCES")
-        for args in (("top", "app", "-eo", "rss"), ("exec", "pg", "psql")):
+        for args in (("top", config["app_id"], "-eo", "rss"),
+                     ("exec", config["pg_id"], "psql")):
             with pytest.raises(ValueError):
                 s.docker(*args)
         return dict(status="UNCONFIRMED", cleanup="RETAINED")
@@ -1527,6 +1547,7 @@ def test_exit_verification_cleanup_failure_preserves_both_docker_diagnostics(mon
     s.open_wave(tmp_path, initial)
     config = dict(arm_index=1, scale="Smoke", run_id="run", app_id="app", pg_id="pg",
                   harness_sha="a"*40, app_image="app-image", pg_image="pg-image")
+    expected = monitor_identity(monkeypatch, config, 1700000100.)
     private = (b" password=diag02-password TOKEN=diag02-token "
                b"postgresql://synthetic:secret@invalid/db")
     first_stderr, second_stderr = b"resource-stderr"+private, b"cleanup-stderr"+private
@@ -1534,9 +1555,9 @@ def test_exit_verification_cleanup_failure_preserves_both_docker_diagnostics(mon
     def run(command, **kwargs):
         commands.append(command)
         assert command[0] == "docker"
-        if command[1:3] == ["top", "app"]:
+        if command[1:3] == ["top", config["app_id"]]:
             return SimpleNamespace(returncode=125, stdout=private, stderr=first_stderr)
-        assert command[1:4] == ["exec", "pg", "psql"]
+        assert command[1:4] == ["exec", config["pg_id"], "psql"]
         return SimpleNamespace(returncode=126, stdout=private, stderr=second_stderr)
     monkeypatch.setattr(s.subprocess, "run", run)
     def collect():
@@ -1545,7 +1566,7 @@ def test_exit_verification_cleanup_failure_preserves_both_docker_diagnostics(mon
             return initial
         events.append("resource-failure")
         s.ADMISSION_STAGE.set("CONTAINER_RESOURCES")
-        return s.docker("top", "app", "-eo", "rss")
+        return s.docker("top", config["app_id"], "-eo", "rss")
     def observe(resource, collect_sample, emit, cancel, stop, **kwargs):
         assert isinstance(resource, m.ResourceGuard)  # Original thresholds stay active.
         assert json.loads((tmp_path/"lease.json").read_text())["state"] == "ADMITTED"
@@ -1563,12 +1584,13 @@ def test_exit_verification_cleanup_failure_preserves_both_docker_diagnostics(mon
         assert revoked["state"] == "REVOKED" and revoked["run_id"] == config["run_id"]
         s.ADMISSION_STAGE.set("EXECUTOR_EVIDENCE")
         try:
-            s.docker("exec", "pg", "psql", "synthetic-private-argument")
+            s.docker("exec", config["pg_id"], "psql", "synthetic-private-argument")
         except ValueError as second:
             captured.append(s.safe_failure(second)["docker_failure"])
             raise
     observer = SimpleNamespace(collect=collect, cancel=lambda *a: None, stop=lambda *a: None,
-        finished=lambda: True, cleanup=cleanup, observer_sql_calls=0)
+        finished=lambda: True, cleanup=cleanup, observer_sql_calls=0,
+        execution_expected=expected)
     monkeypatch.setattr(s, "LiveObservation", lambda *a: observer)
     monkeypatch.setattr(s, "verify_wave_inventory", lambda *a: None)
     monkeypatch.setattr(s, "observe_loop", observe)

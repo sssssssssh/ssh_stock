@@ -793,3 +793,16 @@ FULL_COLLECT_VERIFIED=NO，独立备用物理卷NOT_VERIFIED；业务镜像白�
 当前来源采用明确v2固定合同；旧三源pin、历史Git blob、R1 manifest、R6与七份旧报告保留。54项标准库离线测试通过，当前新SHA工程CI仍PENDING_AT_COMMIT，最终实际结果归入执行回执。原174/54证据、stash/backup及10容器/11卷保留；D物理独立性只读复核，不新建目录、不运行collect、不签发真实ADMITTED、不消费或恢复任何旧波次。
 
 S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、R1 V4 execution_authorized=false及PERFORMANCE_OPEN保持；样本0/9、业务根0，首次历史失败仍UNCONFIRMED。下一步仅独立审阅与后续明确授权。
+
+
+## DEC-20261205-CPD-FINAL-ADMISSION-FIX-02：正式编排与运行批准分开
+
+6a31756d的Main47362915554 attempt1失败如实保留（8837/2/1、90.04%，其余三条SUCCESS）。两个旧夹具未提供新版真实可信身份，在初始准入提前失败；本轮标准库原函数体RED/GREEN复核，只修夹具而不为生产缺身份增加默认值。根会话、create/claim/dispatch同步检查同一args.execution_expected，已创建根失效沿原取消合同保留，不声称读取消除全部并发撤销窗口。
+
+负责人授权一次集中开发及正常master提交/CI，仍不授权真实资源或性能波次。新增专用最小宿主启动器，复用原监督器/ResourceGuard及九臂8小时预算，不增加监控/证据平台；每arm新Lease路径保留旧REVOKED证据，成功清理前核验同规模输入输出，失败封闭保留，不替换补轮。独立备用盘按实际Disk身份重验，不以不同盘符当作独立磁盘。Windows真实挂载/权限及10秒首次时序仍交下一轮CP-D真实验收。
+
+镜像策略候选补齐实际运行合同，策略及新Wave批准门禁仍None；本地ID/架构与B诊断记录可核验，完整构建/依赖/远端manifest缺口不能推测补齐，形成负责人限定合成baseline风险决策申请。后续激活仍需受控源码变更、新身份及工程验收，不消费旧授权。
+
+本轮73项标准库离线测试通过，当前最终SHA完整CI提交时PENDING，由回执绑定实际Run及结论，不追填自身SHA反复提交。v3当前身份与v1/v2历史分离；冻结业务、RSS、原阈值、旧波次/证据/容器/卷及Git备份保留。停止全量归档和Native开发的既有决定保持。
+
+S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、R1 V4 execution_authorized=false、PERFORMANCE_OPEN；业务根0、样本0/9、性能NOT_MEASURED。交独立审阅，不自动开始LIVE-BASELINE或FACTOR-03。

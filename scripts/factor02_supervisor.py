@@ -67,7 +67,9 @@ SAFE_ERROR_CODES = frozenset({
     "F02_INSUFFICIENT_REMAINING_BUDGET", "F02_IMAGE_POLICY_HOLD", "F02_IMAGE_IDENTITY",
     "F02_IMAGE_POLICY_IDENTITY", "F02_IDENTITY_MOUNT", "F02_IDENTITY_WRITABLE_ALIAS",
     "F02_IDENTITY_LINK", "F02_EXECUTION_IDENTITY_CHANGED", "F02_EXECUTION_CONFIG",
-    "F02_HARD_DEADLINE", "F02_APP_USER", "F02_PG_ENTRYPOINT"})
+    "F02_HARD_DEADLINE", "F02_APP_USER", "F02_PG_ENTRYPOINT", "F02_PG_COMMAND",
+    "F02_ENVIRONMENT", "F02_APP_TMPFS", "F02_LEASE_PATH", "F02_OUTPUT_EQUIVALENCE",
+    "F02_PHYSICAL_DISK_CHANGED", "F02_PHYSICAL_DISK_IDENTITY"})
 
 DOCKER_OPERATIONS = frozenset({"stats", "exec_cgroup_cat", "top_rss", "exec_df",
     "exec_psql", "inspect", "ps", "info", "other"})
@@ -289,6 +291,9 @@ def container(identity, *, wave_id, role, image):
     if role == "pg":
         require(host["NetworkMode"] == "none", "F02_NETWORK")
         for mount in value.get("Mounts", []):
+            if mount.get("Type") == "bind" and mount.get("Destination") == "/run/secrets":
+                require(mount.get("RW") is False, "F02_PG_MOUNT")
+                continue  # Exact source and full mount set checked by verify_runtime.
             require(mount.get("Type") == "volume"
                     and mount.get("Destination") == "/var/lib/postgresql/data",
                     "F02_PG_MOUNT")
@@ -438,6 +443,11 @@ class LiveObservation:
             self.pg_identity_checked = True
         ADMISSION_STAGE.set("HOST_VHDX")
         host = host_preflight(self.config["vhdx"], self.evidence, self.fallback, launch=False)
+        if "physical_disks" in self.config:
+            from scripts.factor02_wave_launcher import physical_disks
+
+            require(physical_disks(self.config["vhdx"], self.evidence, self.fallback)
+                    == self.config["physical_disks"], "F02_PHYSICAL_DISK_CHANGED")
         # Running floors are checked by ResourceGuard, not the launch floors.
         ADMISSION_STAGE.set("CONTAINER_RESOURCES")
         stats = [json.loads(line) for line in docker("stats", "--no-stream", "--no-trunc",
@@ -546,6 +556,10 @@ class LiveObservation:
         require(time.monotonic()+40 < deadline, "F02_EXIT_BUDGET")
         intent = json.loads(self.output.with_suffix(".db-created.json").read_text())
         result = json.loads(self.output.read_text())
+        if self.config.get("lease_name"):
+            from scripts.factor02_wave_launcher import verify_result_equivalence
+
+            verify_result_equivalence(self.config, self.evidence, result)
         terminal = json.loads(self.output.with_suffix(".executor-final.json").read_text())
         require(terminal["run_id"] == self.config["run_id"]
                 and terminal["harness_sha"] == self.config["harness_sha"],
@@ -572,6 +586,11 @@ class LiveObservation:
             "ON d.datdba=r.oid WHERE d.datname=current_database()", intent["database"]))
         terminal_sample_started = time.monotonic()
         host = host_preflight(self.config["vhdx"], self.evidence, self.fallback, launch=False)
+        if "physical_disks" in self.config:
+            from scripts.factor02_wave_launcher import physical_disks
+
+            require(physical_disks(self.config["vhdx"], self.evidence, self.fallback)
+                    == self.config["physical_disks"], "F02_PHYSICAL_DISK_CHANGED")
         pg_metrics = parse_cgroup(docker("exec", self.config["pg_id"], "cat",
             "/sys/fs/cgroup/memory.peak", "/sys/fs/cgroup/cpu.stat",
             "/sys/fs/cgroup/memory.events").splitlines())
@@ -666,6 +685,9 @@ def monitor_arm(config, evidence, fallback, output):
     canonical_output = Path(evidence)/f"supervisor-{index}.json"
     started = time.monotonic()
     samples = 0
+    lease_path = Path(evidence)/config.get("lease_name", "lease.json")
+    require(lease_path.parent == Path(evidence) and re.fullmatch(
+        r"lease(?:-[1-9])?\.json", lease_path.name), "F02_LEASE_PATH")
 
     def emit(value):
         nonlocal samples
@@ -674,7 +696,7 @@ def monitor_arm(config, evidence, fallback, output):
         samples += 1
         lease["observed_epoch"] = time.time()
         ADMISSION_STAGE.set("INITIAL_LEASE")
-        renew_lease(Path(evidence)/"lease.json", lease)
+        renew_lease(lease_path, lease)
 
     try:
         ADMISSION_STAGE.set("WAVE_VALIDATION")
@@ -716,7 +738,7 @@ def monitor_arm(config, evidence, fallback, output):
         # blocking/receipt persistence. Never claim a revocation was confirmed
         # when storage failed; the executor's existing stale-lease watchdog stays.
         try:
-            renew_lease(Path(evidence)/"lease.json", dict(state="REVOKED", run_id=config["run_id"]))
+            renew_lease(lease_path, dict(state="REVOKED", run_id=config["run_id"]))
             result["lease_revocation"] = "CONFIRMED"
         except Exception:
             result["lease_revocation"] = "UNCONFIRMED"
@@ -736,7 +758,7 @@ def monitor_arm(config, evidence, fallback, output):
                   elapsed_seconds=time.monotonic()-started,
                   observer_sql_calls=observer.observer_sql_calls)
     lease.update(state="REVOKED", observed_epoch=time.time())
-    renew_lease(Path(evidence)/"lease.json", lease)
+    renew_lease(lease_path, lease)
     if result["status"] == "EXIT_REQUIRES_VERIFICATION":
         cleanup_started = time.monotonic()
         try:

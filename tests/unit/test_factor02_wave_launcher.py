@@ -1,0 +1,487 @@
+"""Offline real launcher/control-boundary tests; never Docker, PG or a live lease."""
+
+import ast
+import copy
+import hashlib
+import json
+import subprocess
+import tempfile
+import time
+import types
+import unittest
+from contextlib import nullcontext
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+from uuid import UUID
+
+from scripts import business_recalc_measure as driver
+from scripts import factor02_measurement as measurement
+from scripts import factor02_runtime_contract as runtime
+from scripts import factor02_supervisor as supervisor
+from scripts import factor02_wave_launcher as launcher
+from tests.unit import test_factor02_runtime_contract as fixtures
+
+
+def sample():
+    return dict(sampled=time.monotonic(), host_free=50*measurement.GIB,
+        host_ram_free=12*measurement.GIB, docker_ram=10*measurement.GIB, docker_cpus=4,
+        logical=10*measurement.GIB, allocated=5*measurement.GIB,
+        identity=dict(volume="vhdx", device=1, inode=2, evidence_volume="primary",
+                      fallback_volume="independent"),
+        physical_disks=["4"*64, "4"*64, "5"*64], app_bytes=measurement.GIB,
+        app_rss=measurement.GIB, pg_bytes=measurement.GIB, app_oom=False, pg_oom=False,
+        pg_fs_free=20*measurement.GIB, evidence_free=20*measurement.GIB,
+        fallback_free=2*measurement.GIB, runner_alive=True, supervisor_alive=True,
+        db_bytes=100, evidence_bytes=100, output_writable=True,
+        app_memory_peak=measurement.GIB, pg_memory_peak=measurement.GIB,
+        app_cpu_usec=100, pg_cpu_usec=100)
+
+
+class OfflineHost(launcher.Host):
+    """Fault injection only at host operation boundaries. Real monitor and guard."""
+    def __init__(self, record, fail=None):
+        super().__init__(record)
+        self.fail, self.events, self.configs = fail, [], []
+
+    def event(self, name):
+        self.events.append(name)
+        if self.fail == name:
+            raise ValueError("OFFLINE_INJECTED_FAILURE")
+
+    def identity(self):
+        self.event("identity")
+
+    def prepare(self):
+        self.event("prepare")
+        for key in ("evidence", "fallback", "private"):
+            Path(self.record[key]).mkdir()
+        return str(Path(self.record["private"])/"secrets")
+
+    def preflight(self):
+        self.event("preflight")
+        value = sample()
+        if self.fail == "memory":
+            value["host_ram_free"] = measurement.GIB
+        if self.fail == "fallback":
+            value["identity"]["fallback_volume"] = "vhdx"
+        return value
+
+    def volume(self, config):
+        self.event("volume")
+
+    def create(self, config, role):
+        self.event("create-"+role)
+        identity = "3"*64 if role == "PG" else f'{config["arm_index"]+16:064x}'
+        if self.fail == "app-unknown" and role == "APP":
+            raise ValueError("F02_CREATE_UNCONFIRMED")
+        return identity
+
+    def start(self, config, role):
+        self.event("start-"+role)
+        if role == "APP":
+            assert (Path(config["identity_host_dir"])/"identity.json").is_file()
+            self.configs.append(copy.deepcopy(config))
+
+    def ready(self, config):
+        self.event("ready")
+        return "123456789"
+
+    def bind(self, config):
+        self.event("bind")
+        super().bind(config)
+
+    def inspect(self, config, role):
+        fixture = fixtures.RuntimeContractTests()
+        fixture.config = config
+        app, pg = fixture.actual()
+        app["State"] = dict(Status="created", Running=False)
+        if self.fail == "app-id":
+            app["Id"] = "0"*64
+        if self.fail == "mount":
+            app["Mounts"][0]["RW"] = True
+        if self.fail == "image":
+            app["Image"] = "sha256:"+"0"*64
+        return app if role == "APP" else pg
+
+    def monitor(self, config):
+        self.event("monitor")
+        expected = runtime.identity_from_config(config)
+        def collect():
+            self.event("collect")
+            return sample()
+        def cleanup(*args):
+            self.event("cleanup")
+            if self.fail in ("publication", "exit", "ownership"):
+                raise ValueError("OFFLINE_UNSAFE_CLEANUP")
+            value = json.loads((Path(self.record["evidence"])/config["lease_name"])
+                               .read_text(encoding="utf-8"))
+            assert value["state"] == "REVOKED"
+            return "CONFIRMED_OWNED_DATABASE_ABSENT"
+        observer = SimpleNamespace(collect=collect, execution_expected=expected,
+            finished=lambda: True, cleanup=cleanup, observer_sql_calls=0,
+            cancel=lambda *a: None, stop=lambda *a: None)
+        def observe(guard, collect, emit, *a, **k):
+            assert isinstance(guard, measurement.ResourceGuard)
+            self.event("admitted")
+            path = Path(self.record["evidence"])/config["lease_name"]
+            if self.fail in ("lease-missing", "lease-expired", "lease-identity"):
+                if self.fail == "lease-missing":
+                    path.unlink()
+                else:
+                    value = json.loads(path.read_text(encoding="utf-8"))
+                    value["observed_epoch" if self.fail == "lease-expired" else "run_id"] = (
+                        time.time()-11 if self.fail == "lease-expired" else fixtures.WAVE)
+                    path.write_text(json.dumps(value), encoding="utf-8")
+            measurement.verify_lease(path, config["run_id"], expected=expected)
+            self.event("app-db")
+            if self.fail == "business":
+                return dict(status="FAILED", cleanup="RETAINED")
+            return dict(status="EXIT_REQUIRES_VERIFICATION", cleanup="NOT_ATTEMPTED")
+        with patch.object(supervisor, "LiveObservation", return_value=observer), \
+             patch.object(supervisor, "verify_wave_inventory"), \
+             patch.object(supervisor, "observe_loop", side_effect=observe):
+            return super().monitor(config)
+
+    def result(self, config):
+        self.event("result")
+        if self.fail == "evidence":
+            raise OSError("OFFLINE_OUTPUT_FAILURE")
+        return dict(run_id=config["run_id"], factor02=dict(status="COMPLETE", commit="CONFIRMED"),
+            runs=[dict(job_status="SUCCESS", publication_state="PUBLISHED")],
+            dataset_sha256="d"*64, raw_snapshot={"scale":config["scale"]},
+            raw_daily_rows={"Smoke":6650, "Small":33250, "Medium":105900}[config["scale"]],
+            windows={"scale":config["scale"]}, tables={"factor":"a"*64},
+            root_row_counts={"factor":1})
+
+    def stop(self, config, roles):
+        self.event("stop")
+
+    def persist(self, name, value):
+        if self.fail == "evidence":
+            raise OSError("OFFLINE_OUTPUT_FAILURE")
+        return super().persist(name, value)
+
+
+class LauncherTests(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        p = Path(self.directory.name)
+        self.record = dict(schema="factor02.wave-authorization.v1", wave_id=fixtures.WAVE,
+            owner_approved=True, scope="FACTOR02_SYNTHETIC_BASELINE_9",
+            business_sha=runtime.BUSINESS_SHA, harness_sha="1"*40,
+            policy_sha256=runtime.policy_identity(), budget_seconds=28800,
+            resources=dict(pg=1, volumes=1, serial_apps=9, concurrent_containers=2,
+                           new_networks=0, new_images=0), expires_epoch=time.time()+100,
+            evidence=str(p/"primary"/fixtures.WAVE), fallback=str(p/"fallback"/fixtures.WAVE),
+            private=str(p/"private"), source=str(p/"source"), vhdx=str(p/"disk.vhdx"))
+        (p/"primary").mkdir()
+        (p/"fallback").mkdir()
+        self.approve = patch.object(runtime, "APPROVED_POLICY_SHA256", runtime.policy_identity())
+        self.approve.start()
+        self.addCleanup(self.approve.stop)
+        self.grant = patch.object(launcher, "APPROVED_WAVE_ID", fixtures.WAVE)
+        self.grant.start()
+        self.addCleanup(self.grant.stop)
+
+    def test_nine_real_launcher_arms_use_real_initial_monitor_guard_and_unique_leases(self):
+        host = OfflineHost(self.record)
+        result = launcher.Launcher(self.record, host).run()
+        self.assertEqual(result["status"], "COMPLETE")
+        self.assertEqual(host.events.count("volume"), 1)
+        self.assertEqual(host.events.count("create-PG"), 1)
+        self.assertEqual(host.events.count("create-APP"), 9)
+        self.assertEqual([c["scale"] for c in host.configs], list(launcher.SCALES))
+        self.assertEqual(len({c["run_id"] for c in host.configs}), 9)
+        self.assertEqual(len({c["app_id"] for c in host.configs}), 9)
+        for i, config in enumerate(host.configs, 1):
+            self.assertEqual(config["lease_name"], f"lease-{i}.json")
+            value = json.loads((Path(self.record["evidence"])/config["lease_name"])
+                              .read_text(encoding="utf-8"))
+            self.assertEqual(value["state"], "REVOKED")
+            self.assertEqual(value["run_id"], config["run_id"])
+        # Every arm's real first collect precedes admitted proof and simulated DB.
+        events = [v for v in host.events if v in ("create-APP", "bind", "start-APP", "collect",
+                                                  "admitted", "app-db", "cleanup", "result")]
+        self.assertEqual(events, ["create-APP", "bind", "start-APP", "collect", "admitted",
+                                  "app-db", "cleanup", "result"]*9)
+        wave = json.loads((Path(self.record["evidence"])/"wave.json").read_text(encoding="utf-8"))
+        self.assertGreater(wave["started_epoch"], time.time()-30)
+
+    def test_no_authority_or_policy_can_reach_any_mutation(self):
+        for key in ("wave", "policy"):
+            host = OfflineHost(self.record)
+            with self.subTest(key=key), patch.object(
+                launcher if key == "wave" else runtime,
+                "APPROVED_WAVE_ID" if key == "wave" else "APPROVED_POLICY_SHA256", None):
+                with self.assertRaises(ValueError):
+                    launcher.Launcher(self.record, host).run()
+                self.assertEqual(host.events, [])
+
+    def test_changed_authorization_scope_deadline_and_identity_are_rejected(self):
+        for key, value in (("harness_sha", "invalid"), ("policy_sha256", "0"*64),
+            ("business_sha", "0"*40), ("scope", "production"), ("budget_seconds", 28801),
+            ("expires_epoch", time.time()-1), ("owner_approved", False), ("wave_id", fixtures.RUN)):
+            host = OfflineHost(self.record)
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                launcher.Launcher(dict(self.record, **{key:value}), host).run()
+            self.assertEqual(host.events, [])
+
+    def test_every_host_failure_stops_without_a_replacement_arm(self):
+        cases = ("preflight", "fallback", "memory", "volume", "create-PG", "start-PG",
+            "ready", "app-unknown", "app-id", "mount", "image", "bind", "start-APP",
+            "monitor", "collect", "lease-missing", "lease-expired", "lease-identity",
+            "business", "publication", "exit", "ownership", "cleanup", "result")
+        for case in cases:
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as tmp:
+                p = Path(tmp)
+                r = dict(self.record, evidence=str(p/"p"/fixtures.WAVE),
+                         fallback=str(p/"f"/fixtures.WAVE), private=str(p/"private"))
+                (p/"p").mkdir()
+                (p/"f").mkdir()
+                host = OfflineHost(r, case)
+                result = launcher.Launcher(r, host).run()
+                self.assertEqual(result["status"], "UNCONFIRMED")
+                self.assertLessEqual(host.events.count("create-APP"), 1)
+                self.assertLessEqual(host.events.count("create-PG"), 1)
+                self.assertTrue((Path(r["evidence"])/"wave.blocked.json").exists())
+
+    def test_failed_or_completed_wave_cannot_restart(self):
+        host = OfflineHost(self.record, "ready")
+        self.assertEqual(launcher.Launcher(self.record, host).run()["status"], "UNCONFIRMED")
+        before = host.events.count("volume")
+        self.assertEqual(launcher.Launcher(self.record, host).run()["status"], "UNCONFIRMED")
+        self.assertEqual(host.events.count("volume"), before)
+
+    def test_remaining_wave_budget_is_not_reset(self):
+        host = OfflineHost(self.record)
+        result = launcher.Launcher(self.record, host, clock=lambda:time.monotonic()+28700).run()
+        self.assertEqual(result["status"], "UNCONFIRMED")
+        self.assertNotIn("create-APP", host.events)
+
+    def test_cancel_between_pg_ready_and_first_app_prevents_app_creation(self):
+        host = OfflineHost(self.record)
+        ready = host.ready
+        def cancel(config):
+            value = ready(config)
+            (Path(self.record["evidence"])/"cancel.request").write_text("cancel", encoding="utf-8")
+            return value
+        host.ready = cancel
+        self.assertEqual(launcher.Launcher(self.record, host).run()["status"], "UNCONFIRMED")
+        self.assertNotIn("create-APP", host.events)
+
+    def test_mount_aliases_are_exact_and_writable_aliases_cannot_hide(self):
+        self.assertEqual(runtime.mount_source("S:\\Work\\evidence"),
+                         runtime.mount_source("/run/desktop/mnt/host/s/Work/evidence"))
+        self.assertEqual(runtime.mount_source("s:/work/evidence"),
+                         runtime.mount_source("/host_mnt/s/work/evidence"))
+        for path in ("//server/share", "s:/safe/../identity", "relative"):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                runtime.mount_source(path)
+
+    def test_pg_command_and_secret_injection_never_include_credential_bytes(self):
+        config = fixtures.config()
+        args = launcher.pg_create_arguments(config)
+        self.assertIn("--network", args)
+        self.assertIn("POSTGRES_PASSWORD_FILE=/run/secrets/pg-password", args)
+        self.assertNotIn("POSTGRES_PASSWORD=", " ".join(args))
+        self.assertEqual(args[-len(runtime.pg_command(config)):], runtime.pg_command(config))
+
+    def test_exact_harness_change_fails_before_any_resource_creation(self):
+        facts = dict(head="2"*40, origin_master="1"*40, dirty_paths=[],
+                     pinned_sources_verified=True, business_sources_verified=True)
+        with patch("scripts.factor02_cpd_admission.repository_facts", return_value=facts), \
+             patch.object(supervisor, "docker") as docker, self.assertRaises(ValueError):
+            launcher.Host(self.record).identity()
+        docker.assert_not_called()
+
+    def test_actual_pg_readiness_rejects_bad_marker_identity_settings_and_allowlist(self):
+        config = fixtures.config()
+        good = dict(version=17, marker=fixtures.WAVE, system_identifier="123456789",
+            shared_buffers=measurement.GIB//2, work_mem=4*1024**2, max_connections=20,
+            autovacuum="on")
+        cases = [(None, None), ("marker", fixtures.RUN), ("system_identifier", "unknown"),
+                 ("version", 16), ("shared_buffers", 1), ("work_mem", 1),
+                 ("max_connections", 21), ("autovacuum", "off"), ("databases", "stock_db")]
+        for field, value in cases:
+            facts = good if field in (None, "databases") else dict(good, **{field:value})
+            databases = "template0\ntemplate1\npostgres\nfactor02_control_test"
+            if field == "databases":
+                databases += "\n"+value
+            with self.subTest(field=field), patch.object(supervisor, "docker",
+                side_effect=["", json.dumps(facts), databases]):
+                if field:
+                    with self.assertRaises(ValueError):
+                        launcher.Host(self.record).ready(config)
+                else:
+                    self.assertEqual(launcher.Host(self.record).ready(config), "123456789")
+
+    def test_physical_independence_is_not_inferred_from_drive_letters(self):
+        values = [dict(drive=d, identity=identity, number=n, offline=False, readonly=False)
+                  for d, identity, n in (("S","physical-one",1), ("S","physical-one",1),
+                                          ("D","physical-two",0))]
+        with patch.object(launcher.subprocess, "run", return_value=SimpleNamespace(
+            returncode=0, stdout=json.dumps(values).encode())):
+            self.assertEqual(len(launcher.physical_disks("S:/x.vhdx","S:/e","D:/f")), 3)
+        values[2].update(identity="physical-one", number=1)
+        with patch.object(launcher.subprocess, "run", return_value=SimpleNamespace(
+            returncode=0, stdout=json.dumps(values).encode())), self.assertRaises(ValueError):
+            launcher.physical_disks("S:/x.vhdx", "S:/e", "D:/f")
+
+    def test_previous_revoked_lease_is_preserved_and_rejected_by_next_run(self):
+        cfg = fixtures.config()
+        previous = runtime.identity_from_config(cfg)
+        path = Path(self.directory.name)/"old-lease.json"
+        value = dict(previous.values(), state="REVOKED", observed_epoch=time.time())
+        path.write_text(json.dumps(value), encoding="utf-8")
+        before = path.read_bytes()
+        current = runtime.identity_from_config(dict(cfg, run_id=fixtures.WAVE))
+        with self.assertRaises(ValueError):
+            measurement.verify_lease(path, fixtures.WAVE, expected=current)
+        self.assertEqual(path.read_bytes(), before)
+
+    def test_evidence_failure_keeps_unknown_state_and_no_next_app(self):
+        host = OfflineHost(self.record, "evidence")
+        result = launcher.Launcher(self.record, host).run()
+        self.assertEqual(result["status"], "UNCONFIRMED")
+        self.assertEqual(result["evidence"], "UNCONFIRMED")
+        self.assertEqual(host.events.count("create-APP"), 1)
+        self.assertTrue((Path(self.record["evidence"])/"wave.json").exists())
+
+    def test_runtime_environment_tmpfs_pg_command_and_mount_alias_violations(self):
+        cfg = fixtures.config()
+        helper = fixtures.RuntimeContractTests()
+        helper.config = cfg
+        expected = runtime.identity_from_config(cfg)
+        mutations = (
+            lambda a,p: a["Config"].update(Env=[]),
+            lambda a,p: a["HostConfig"].update(Tmpfs={}),
+            lambda a,p: p["Config"].update(Cmd=["postgres"]),
+            lambda a,p: p["Config"].update(Env=["POSTGRES_PASSWORD=forbidden-synthetic"]),
+            lambda a,p: p["Mounts"][1].update(RW=True),
+            lambda a,p: a["Mounts"].append(dict(Type="bind", Destination="/alias", RW=True,
+                                              Source=cfg["identity_host_dir"])),
+        )
+        for index, mutate in enumerate(mutations):
+            app, pg = helper.actual()
+            mutate(app, pg)
+            with self.subTest(index=index), self.assertRaises(ValueError):
+                runtime.verify_runtime(cfg, app, pg, expected)
+
+    def test_v1_v2_pins_keep_historical_blobs_and_v3_binds_current_sources(self):
+        from scripts import factor02_cpd_admission as admission
+
+        v2 = json.loads(Path("docs/acceptance/factor02_measurement_sources_v2.json")
+                        .read_text(encoding="utf-8"))
+        self.assertEqual(v2["sources"], admission.HISTORICAL_V2_PINNED_SOURCES)
+        for revision, pins in (
+            ("25e01c806f591f2e84bb5b96a39466128b6724ab", admission.HISTORICAL_PINNED_SOURCES),
+            ("6a31756d1509767272011e5bc2ae2580fdfda563", v2["sources"])):
+            for path, digest in pins.items():
+                raw = subprocess.check_output(["git", "show", revision+":"+path], timeout=5)
+                self.assertEqual(hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest(), digest)
+        v3 = json.loads(Path("docs/acceptance/factor02_measurement_sources_v3.json")
+                        .read_text(encoding="utf-8"))
+        self.assertEqual(v3["sources"], admission.PINNED_SOURCES)
+        self.assertIs(v3["execution_authorized"], False)
+        for path, digest in v3["sources"].items():
+            raw = Path(path).read_bytes().replace(b"\r\n", b"\n")
+            self.assertEqual(hashlib.sha256(raw).hexdigest(), digest)
+
+
+class RootBoundaryTests(unittest.TestCase):
+    def run_boundary(self, field=None, changed=None, when="before"):
+        # Execute the actual driver's root With subtree through the dispatch call.
+        tree = ast.parse(Path(driver.__file__).read_text(encoding="utf-8"))
+        node = next(n for n in ast.walk(tree) if isinstance(n, ast.With)
+                    and "measure.root_session" in ast.unparse(n.items[0].context_expr))
+        body = []
+        for statement in node.body:
+            body.append(statement)
+            if isinstance(statement, ast.With) and "worker.execute" in ast.unparse(statement):
+                break
+        executable = ast.Module(body=[ast.With(items=node.items, body=body)], type_ignores=[])
+        ast.fix_missing_locations(executable)
+        with tempfile.TemporaryDirectory() as directory:
+            cfg = fixtures.config()
+            with patch.object(runtime, "APPROVED_POLICY_SHA256", runtime.policy_identity()):
+                expected = runtime.identity_from_config(cfg)
+            path = Path(directory)/"lease.json"
+            value = dict(expected.values(), state="ADMITTED", observed_epoch=time.time())
+            path.write_text(json.dumps(value), encoding="utf-8")
+            def change():
+                if field == "missing":
+                    path.unlink()
+                elif field:
+                    path.write_text(json.dumps(dict(value, **{field:changed})), encoding="utf-8")
+            args = SimpleNamespace(supervisor_lease=path, run_id=fixtures.RUN,
+                execution_expected=expected, output=Path(directory)/"arm.json")
+            evidence = measurement.Evidence()
+            evidence.phase = lambda *a: nullcontext()
+            db = Mock()
+            db.__enter__ = Mock(side_effect=lambda: (change() if when == "session" else None) or db)
+            db.__exit__ = Mock(return_value=False)
+            factory = Mock(return_value=db)
+            job = SimpleNamespace(id=UUID(fixtures.WAVE), worker_id="offline",
+                                  execution_token="offline")
+            def create(*a, **k):
+                if when == "created":
+                    change()
+                return job
+            create_job = Mock(side_effect=create)
+            def claim(*a, **k):
+                if when == "claimed":
+                    change()
+                return job.id
+            claim_job, dispatch = Mock(side_effect=claim), Mock()
+            cancel = types.ModuleType("app.api.v1.jobs")
+            cancel.cancel_job = Mock()
+            namespace = dict(measure=evidence, args=args, factory=factory, channel=None,
+                nullcontext=nullcontext, create_recalculation_job=create_job,
+                claim_next_job=claim_job, execute_claimed_job=dispatch, report={},
+                write_new=measurement.write_new, start=None, end=None, datetime=driver.datetime,
+                UTC=driver.UTC, monotonic=time.monotonic)
+            if when == "before":
+                change()
+            error = None
+            with patch.dict("sys.modules", {"app.api.v1.jobs":cancel}):
+                try:
+                    exec(compile(executable, "actual-driver-root-boundary", "exec"), namespace)
+                except (ValueError, OSError) as exc:
+                    error = type(exc).__name__
+            if field:
+                self.assertIsNotNone(error)
+                self.assertEqual(dispatch.call_count, 0)
+                self.assertEqual(create_job.call_count, 1 if when in ("created", "claimed") else 0)
+                if when in ("created", "claimed"):
+                    self.assertEqual(cancel.cancel_job.call_count, 1)
+                    proof_path = args.output.with_suffix(".lease-loss.json")
+                    proof = json.loads(proof_path.read_text(encoding="utf-8"))
+                    self.assertEqual(proof["cleanup"], "RETAINED")
+                    self.assertEqual(proof["status"], "FAILED")
+            else:
+                self.assertIsNone(error)
+                self.assertEqual(dispatch.call_count, 1)
+
+    def test_real_driver_root_boundaries_reject_invalid_lease_before_create(self):
+        for when in ("before", "session"):
+            for key, value in (("state", "REVOKED"), ("observed_epoch", time.time()-11),
+                ("harness_sha", "9"*40), ("app_id", "9"*64), ("pg_id", "9"*64),
+                ("app_image", "sha256:"+"9"*64), ("pg_image", "sha256:"+"9"*64),
+                ("policy_sha256", "9"*64), ("hard_deadline_epoch", time.time()+4400),
+                ("missing", None)):
+                with self.subTest(when=when, field=key):
+                    self.run_boundary(key, value, when)
+
+    def test_created_and_claimed_roots_are_cancel_requested_without_dispatch(self):
+        for when in ("created", "claimed"):
+            with self.subTest(when=when):
+                self.run_boundary("state", "REVOKED", when)
+
+    def test_valid_real_driver_boundary_keeps_business_dispatch(self):
+        self.run_boundary()
+
+
+if __name__ == "__main__":
+    unittest.main()

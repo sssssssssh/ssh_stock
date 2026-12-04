@@ -28,9 +28,9 @@ HISTORICAL_PINNED_SOURCES = {
         "c3c0e620825c8cdd0e0ab822687f89b6be65044e97166adf05eb2d60b61319e2",
     "scripts/business_recalc_measure.py": HISTORICAL_EXECUTOR_SHA256,
 }
-SOURCE_CONTRACT_VERSION = "factor02.measurement-sources.v2"
-EXECUTOR_SHA256 = 'bad85aa8902db4a3bfb2d6058b2b099ad6ad0915c3e82f534bc233e72311b2a2'
-PINNED_SOURCES = {
+SOURCE_CONTRACT_VERSION = "factor02.measurement-sources.v3"
+EXECUTOR_SHA256 = '57df892f77eae2794b60aff2a973f50260701d87f1d86e61d7f0c67b896bca61'
+HISTORICAL_V2_PINNED_SOURCES = {
     "scripts/factor02_measurement.py":
         "a50de7e9254bf217e3bc85c197dd01e383caaacfebc0f586dad00b008c67d63b",
     "scripts/factor02_supervisor.py":
@@ -44,6 +44,23 @@ PINNED_SOURCES = {
     "scripts/v14_test_database.py":
         "5a7edc5707b5b21a97e711d043dbcff082739699376be88955f74c6c3625f1ca",
 }
+PINNED_SOURCES = {
+    'scripts/factor02_measurement.py':
+        'c8ae6bf59f73fed976e6fb512cec1c9706583f446d2bd670f67d54dbd220ae18',
+    'scripts/factor02_supervisor.py':
+        '1b4d23eacacba588c537cfce78b057521ff321eaa76772c38352aef4a652eb5a',
+    'scripts/business_recalc_measure.py':
+        '57df892f77eae2794b60aff2a973f50260701d87f1d86e61d7f0c67b896bca61',
+    'scripts/factor02_runtime_contract.py':
+        '6e44c05cbae310c73faa7c24a6d536ae553b440f4c7c8728ee9e436177e0a7a6',
+    'scripts/business_sql_snapshot.py':
+        '04c2807b8de90f862df15b6db740b9c13e4c0f6c6427c89778fe562528af2593',
+    'scripts/v14_test_database.py':
+        '5a7edc5707b5b21a97e711d043dbcff082739699376be88955f74c6c3625f1ca',
+    'scripts/factor02_wave_launcher.py':
+        '6243bea9b254e1c780802296235c6fbdcf4071ede7df7b738b5ce12a1c74a999',
+}
+
 # Task-specified candidate image IDs, not an invented operational approval.
 TASK_IMAGE_CANDIDATES = {
     "APP": "sha256:449a25e242f2714e6bd71dba96449018f401d31642223f4e4b158c351b50f696",

@@ -454,8 +454,10 @@ def main():
                 write_new(args.output.with_suffix(".root-start.json"),
                           dict(run_id=args.run_id, started_epoch=datetime.now(UTC).timestamp()))
                 measure.begin_root()
-            with factory() as db:
+            with (measure.root_session(args, factory) if measure else factory()) as db:
                 with (measure.phase("task_control", "enqueue") if measure else nullcontext()):
+                    if measure:
+                        measure.root_boundary(args, db)
                     job = create_recalculation_job(db, start=start, end=end,
                         evaluate_signals=False, mode="manual")
                 if measure:
@@ -467,6 +469,8 @@ def main():
                 if channel:
                     report["root_job_id"] = str(job.id)
                 with (measure.phase("task_control", "claim") if measure else nullcontext()):
+                    if measure:
+                        measure.root_boundary(args, db)
                     identity = claim_next_job(db, "biz-perf-isolated")
                 db.refresh(job)
                 if measure and identity != job.id:
@@ -476,6 +480,8 @@ def main():
                 execution_started = monotonic() if channel else None
                 with (measure.phase("business", "worker.execute")
                       if measure else nullcontext()):
+                    if measure:
+                        measure.root_boundary(args, db)
                     execute_claimed_job(db, identity, expected_worker=job.worker_id,
                                         expected_token=job.execution_token)
                 if measure:

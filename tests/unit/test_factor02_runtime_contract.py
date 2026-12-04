@@ -30,6 +30,8 @@ def config():
                 identity_host_dir=str(Path.cwd()/"offline-identity"),
                 source_host_dir=str(Path.cwd()/"offline-source"),
                 evidence_host_dir=str(Path.cwd()/"offline-evidence"), pg_volume="synthetic-only",
+                secret_host_dir=str(Path.cwd()/"offline-secrets"), lease_name="lease-1.json",
+                physical_disks=["4"*64, "4"*64, "5"*64], vhdx=str(Path.cwd()/"offline.vhdx"),
                 hard_deadline_epoch=time.time()+300)
 
 
@@ -90,6 +92,7 @@ class RuntimeContractTests(unittest.TestCase):
             patch.object(contract, "verify_identity_mount"),
             patch.object(contract, "read_identity", side_effect=loaded),
             patch.object(contract, "verify_checkout", side_effect=checkout_error),
+            patch.object(contract, "prepare_app_environment"),
             patch.object(measurement, "wait_for_supervisor", side_effect=wait),
             patch.object(measurement.Evidence, "watch_supervisor"),
         ):
@@ -211,15 +214,20 @@ class RuntimeContractTests(unittest.TestCase):
     def actual(self):
         app = dict(Id=self.config["app_id"], Image=self.config["app_image"], Platform="linux",
                    Config=dict(User="10001:10001", Cmd=contract.command(self.config),
-                               WorkingDir="/workspace", Entrypoint=None), Mounts=[
+                               WorkingDir="/workspace", Entrypoint=None,
+                               Env=[k+"="+v for k, v in contract.app_environment(self.config).items()]), Mounts=[
                        dict(Type="bind", Destination=dest, Source=self.config[key], RW=rw)
                        for dest, key, rw in (("/workspace", "source_host_dir", False),
                            ("/run/factor02-identity", "identity_host_dir", False),
-                           ("/evidence", "evidence_host_dir", True))])
+                           ("/evidence", "evidence_host_dir", True),
+                           ("/run/secrets", "secret_host_dir", False))])
         pg = dict(Id=self.config["pg_id"], Image=self.config["pg_image"], Platform="linux",
-                  Config=dict(Entrypoint=["docker-entrypoint.sh"]),
+                  Config=dict(Entrypoint=["docker-entrypoint.sh"], Cmd=contract.pg_command(self.config),
+                    Env=[k+"="+v for k, v in contract.pg_environment().items()]),
                   Mounts=[dict(Name=self.config["pg_volume"], Type="volume",
-                               Destination="/var/lib/postgresql/data")])
+                               Destination="/var/lib/postgresql/data"),
+                          dict(Type="bind", Destination="/run/secrets", RW=False,
+                               Source=self.config["secret_host_dir"])])
         for role, value in (("app", app), ("pg", pg)):
             value["Config"]["Labels"] = {"space.factor02.wave": WAVE,
                                          "space.factor02.run": RUN}
@@ -229,6 +237,9 @@ class RuntimeContractTests(unittest.TestCase):
                 CapAdd=[], Devices=[], PortBindings={}, ReadonlyRootfs=True,
                 CapDrop=["ALL"], SecurityOpt=["no-new-privileges"],
                 NetworkMode="container:"+self.config["pg_id"] if role == "app" else "none")
+            if role == "app":
+                value["HostConfig"]["Tmpfs"] = {
+                    "/tmp":"rw,noexec,nosuid,size=64m,uid=10001,gid=10001,mode=700"}
             value["NetworkSettings"] = {"Ports": {}}
         return app, pg
 

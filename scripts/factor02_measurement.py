@@ -245,6 +245,41 @@ class Evidence:
             self.calls.append(dict(domain=domain, stage=stage, start=began, end=ended,
                                    seconds=ended-began, failed=failed, inclusive=True))
 
+    def root_boundary(self, args, db=None):
+        """Synchronous check at the real enqueue/claim/dispatch boundaries.
+
+        A read cannot eliminate every concurrent revocation race. The immutable
+        binding and existing watchdog continue throughout execution. A committed
+        root is retained and cancellation requested through the original API.
+        """
+        try:
+            verify_lease(args.supervisor_lease, args.run_id, expected=args.execution_expected)
+        except Exception:
+            if self.root_id is not None and db is not None:
+                cancellation = "UNCONFIRMED"
+                try:
+                    from app.api.v1.jobs import cancel_job
+
+                    db.rollback()
+                    cancel_job(UUID(self.root_id), db=db)
+                    cancellation = "REQUEST_ACKNOWLEDGED"
+                except Exception:
+                    pass  # The original lease failure is still raised; retain DB.
+                try:
+                    write_new(args.output.with_suffix(".lease-loss.json"), dict(
+                        run_id=args.run_id, root_job_id=self.root_id, status="FAILED",
+                        cleanup="RETAINED", cancellation=cancellation,
+                        error_code="F02_PRE_DISPATCH_LEASE_LOST"))
+                except Exception:
+                    pass  # No retry or success when evidence storage also fails.
+            raise
+
+    @contextmanager
+    def root_session(self, args, factory):
+        self.root_boundary(args)  # Before opening the root's database session.
+        with factory() as db:
+            yield db
+
     @contextmanager
     def phase(self, domain, stage):
         began, failed = self.clock(), False

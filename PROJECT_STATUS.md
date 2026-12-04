@@ -1,3 +1,25 @@
+<a id="cpd-final-admission-fix-02-current"></a>
+
+# CP-D正式启动准备：FIX-02离线整改完成，工程CI待验证
+
+唯一任务：**BIZ-PERF-FACTOR-02**。当前子任务 **BIZ-PERF-FACTOR-02-CPD-FINAL-ADMISSION-FIX-02**；检查点 **CP-D / SOURCE_FIXED / CI_PENDING / INDEPENDENT_REVIEW_PENDING / WAVE_CLOSED**。
+
+基准6a31756d1509767272011e5bc2ae2580fdfda563：Main47362915554 attempt1 FAILURE，8837 passed/2 failed/1原有skipped、覆盖率90.04%；A4-147362915570、A4-247362915564、Publication47362915568 SUCCESS。两个旧监督器夹具缺execution_expected，提前退出而未进入目标Docker及清理失败分支；标准库原函数体RED复现KeyError/AssertionError，真实身份及有效截止夹具GREEN，原断言保持。首次历史Docker失败根因不因此改判。
+
+本轮在实际根任务会话/create/claim/dispatch前复核同一可信Lease；创建后失效走原取消API并保留FAILED证据。新增scripts/factor02_wave_launcher.py，完整九轮离线编排复用正式监督器与ResourceGuard，每轮独立Lease，输入输出漂移在DROP前拒绝。73项标准库离线测试通过；原239项pytest及全部工程检查由最终SHA正常CI执行，提交时PENDING，不预填成功或借用旧SHA结果。
+
+候选策略14931b7c4b0012b7387eb8c1b0cccb6801dfd388f5441c32c943af6ea6ca694c补齐App/PG命令、合成凭据RO注入、身份、挂载、网络及就绪合同；APPROVED_POLICY_SHA256=None、APPROVED_WAVE_ID=None，真实启动默认拒绝。镜像完整构建/依赖及远端manifest仍无法可信恢复，已准备仅限合成baseline的负责人风险决策申请。Windows实际挂载/权限与首次完整collect时序未实测。
+
+原FIX-01的39、B阶段174及上一CP-D54份证据全量哈希保持；原10个停止容器/11卷、stash及backup ref保留。源码以v3独立固定合同接续，v1/v2历史保持；backend/config/migrations、RSS及ResourceGuard未改。详情和下一波申请见[整改及启动说明](docs/acceptance/BIZ_PERF_FACTOR_02_CPD_FINAL_ADMISSION_FIX_02.md)，范围见[当前任务书](docs/tasks/BIZ-PERF-FACTOR-02-CPD-FINAL-ADMISSION-FIX-02.md)。
+
+LAUNCHER_RUNTIME_VERIFIED=NO；FULL_COLLECT_VERIFIED=NO；REAL_ADMITTED_LEASE_ISSUED=NO；PERFORMANCE_BASELINE=NOT_MEASURED；BUSINESS_ROOT_RUNS=0；VALID_PERFORMANCE_SAMPLES=0/9；NEW_DOCKER_RESOURCES=0；READY_FOR_OWNER_AUTH=NO（待同SHA完整CI及独立审阅）。原始证据仍LOCAL_ONLY。S3/S4 BLOCKED；W05 HOLD_REAL_EXECUTION；C2 NOT_ADMITTED；R1 V4 execution_authorized=false；PERFORMANCE_OPEN；FACTOR-03=NOT_STARTED。
+
+下一步仅同SHA四条CI及ChatGPT独立审阅；通过后申请BIZ-PERF-FACTOR-02-LIVE-BASELINE-WAVE-01。新Wave/策略/资源/备用卷须独立批准，原波次封闭及预算不重置，本轮不启动性能实验。
+
+---
+
+## 历史状态与接续记录（FIX-01原文保留）
+
 <a id="cpd-final-admission-fix-01-current"></a>
 
 # CP-D正式入口身份绑定整改：离线通过，正式运行继续HOLD
