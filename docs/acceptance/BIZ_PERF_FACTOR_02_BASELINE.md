@@ -1,3 +1,27 @@
+<a id="cpd-final-admission-fix-01-current"></a>
+
+# CP-D正式入口身份绑定整改：离线通过，正式运行继续HOLD
+
+唯一任务：**BIZ-PERF-FACTOR-02**。当前子任务 **BIZ-PERF-FACTOR-02-CPD-FINAL-ADMISSION-FIX-01**；检查点 **CP-D / SOURCE_FIXED / CI_PENDING / INDEPENDENT_REVIEW_PENDING / WAVE_CLOSED**。
+
+上一正式基准25e01c806f591f2e84bb5b96a39466128b6724ab的Main47314664311、A4-147314664305、A4-247314664304、Publication47314664234均attempt1 SUCCESS；8817 passed、0 failed、1原有skipped、覆盖率90.04%仅属于该旧SHA。本轮新提交CI=PENDING_AT_COMMIT，实际最终SHA、Run及步骤结果由执行回执记录，不追填自身SHA重复提交。
+
+正式main在首次verified_test_url之前读取独立只读执行身份，核验实际HEAD、干净源码、冻结业务及控制实例预期，再精确比较Wave/Run/Business/Harness/App/PG/镜像/策略/配置和原硬截止。全部续期、看门狗、建库前及业务根前复用同一不可变身份。旧三类错配的入口级RED确实到达首次连接替身；新入口负例连接/CREATE/业务dispatch均0。54项标准库离线测试通过（22项正式合同、原32项检查器）；离线夹具不是真实ADMITTED或正式运行证明。
+
+新增版本受控的候选镜像运行合同，启动参数生成器、监督器及App绑定同一策略；APPROVED_POLICY_SHA256=None，普通配置不能批准镜像。镜像本地ID与linux/amd64已只读核对；RepoDigests仅为本地元数据观察，未核验远端Registry manifest。镜像构建来源及全部依赖版本不能由旧R4记录充分绑定，仍NOT_VERIFIED；OWNER_POLICY_APPROVAL=PENDING_REVIEW。原正式外部创建脚本未在已知波次目录找到，已提供最小启动适配函数和接续清单，历史B诊断启动器不冒充正式启动器；完整宿主编排接续仍待确认。
+
+S/C仍同属NVMe Disk1，D为独立SATA Disk0；只读复核D剩余2112909459456 bytes。备用方案按新Wave分别配置主证据与独立D卷；本轮不创建D目录、不重新写入探针。原174份B证据和上一阶段54份证据全量哈希一致，当前10容器/11卷只读盘点；不启动、停止或删除任何资源。
+
+正式源码通过独立v2固定来源合同接续，原三份旧pin及25e01c8历史验证保留。backend/config/migrations与4f78d020一致；RSS函数及ResourceGuard阈值不变。七份旧CP-D报告保留原历史HOLD。本轮细节见[整改结论](BIZ_PERF_FACTOR_02_CPD_FINAL_ADMISSION_FIX_01.md)，范围见[正式任务书](../tasks/BIZ-PERF-FACTOR-02-CPD-FINAL-ADMISSION-FIX-01.md)，当前固定来源见[v2源码合同](factor02_measurement_sources_v2.json)。
+
+EARLY_LEASE_BINDING=PASS_OFFLINE；FORMAL_IMAGE_POLICY=HOLD_PENDING_REVIEW；FULL_COLLECT_VERIFIED=NO；REAL_ADMITTED_LEASE_ISSUED=NO；LIVE_EXECUTOR_VERIFIED=NOT_MEASURED；BUSINESS_ROOT_RUNS=0；VALID_PERFORMANCE_SAMPLES=0/9；NEW_DOCKER_RESOURCES=0；PERFORMANCE_BASELINE=NOT_MEASURED；READY_FOR_OWNER_AUTH=NO。S3/S4 BLOCKED；W05 HOLD_REAL_EXECUTION；C2 NOT_ADMITTED；R1 V4 execution_authorized=false；PERFORMANCE_OPEN；FACTOR-03=NOT_STARTED。
+
+下一步仅独立审阅新源码、镜像证据边界及启动器接续；完整CI成功也不授予运行资格。后续须负责人正式批准策略、新Wave、1PG/最多9个串行App、独立备用卷路径及原8小时预算后，才能进行新鲜资源准入及九臂baseline；本轮不执行。
+
+---
+
+## 此前基线原文（保留历史事实）（本轮之前记录原样保留）
+
 <a id="cpd-final-admission-result"></a>
 
 # CP-D最终静态准入整改：HOLD，等待独立审阅

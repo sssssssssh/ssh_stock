@@ -1,0 +1,16 @@
+{
+  "schema": "factor02.measurement-sources.v2",
+  "purpose": "OFFLINE_INTEGRITY_ONLY",
+  "execution_authorized": false,
+  "baseline_commit": "25e01c806f591f2e84bb5b96a39466128b6724ab",
+  "business_sha": "4f78d02035c55c33bba5f46cbf16a154c1b2ff87",
+  "sources": {
+    "scripts/factor02_measurement.py": "a50de7e9254bf217e3bc85c197dd01e383caaacfebc0f586dad00b008c67d63b",
+    "scripts/factor02_supervisor.py": "3128200d890c9e1d0fd1194d59ecdc904939ccb6cc64789b8b1ce050baee7143",
+    "scripts/business_recalc_measure.py": "bad85aa8902db4a3bfb2d6058b2b099ad6ad0915c3e82f534bc233e72311b2a2",
+    "scripts/factor02_runtime_contract.py": "fe2a1b6b75c55a95018d50d3af6b020eed6a63ea30a21fe2fa57cd0c6d86cc5d",
+    "scripts/business_sql_snapshot.py": "04c2807b8de90f862df15b6db740b9c13e4c0f6c6427c89778fe562528af2593",
+    "scripts/v14_test_database.py": "5a7edc5707b5b21a97e711d043dbcff082739699376be88955f74c6c3625f1ca"
+  },
+  "historical_contract_commit": "25e01c806f591f2e84bb5b96a39466128b6724ab"
+}

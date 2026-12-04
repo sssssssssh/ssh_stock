@@ -780,3 +780,16 @@ FULL_COLLECT_VERIFIED=NO，独立备用物理卷NOT_VERIFIED；业务镜像白�
 - 独立检查器新增离线精确绑定及证据完整性拒绝，复用原ResourceGuard，无issuer/业务回调/资源创建；32项标准库测试通过。STATIC_CONDITIONS_MATCH不是READY_FOR_OWNER_AUTH，不认证外部JSON真实性。
 - [七份审查报告](docs/acceptance/BIZ_PERF_FACTOR_02_CPD_FINAL_ADMISSION_01/CPD_FINAL_ADMISSION_REVIEW.md)记录缺口与最小后续建议；新代码CI在提交时PENDING，最终实际结果由回执绑定最终SHA，不将旧CI转归新版本。
 - 最终CP-D HOLD，性能NOT_MEASURED、样本0/9、业务根0、FACTOR-03 NOT_STARTED；S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、R1 V4 execution_authorized=false、PERFORMANCE_OPEN。停止交独立审阅，不开展正式测量。
+
+
+## DEC-20261204-CPD-FINAL-ADMISSION-FIX-01：正式Lease早期绑定与候选镜像策略接续
+
+负责人授权仅修复FACTOR-02正式安全准入实现，不授权业务算法修改或实际波次。已用旧main与数据库连接替身复核三个精确身份缺口，根因是早期读取仅校验格式，非历史Docker失败已确认根因；未观察到未经授权的真实执行。
+
+采用宿主在App create后、start前独占生成的只读身份文件：完整容器ID来自独立创建事实，不能来自Lease；源码、证据及身份挂载分开，拒绝链接和可写别名。正式App在首次DB连接前检查HEAD/源码/控制实例预期与全部Lease绑定，续期不可改变身份或延长原硬截止。该信任模型防配置错配，不宣称防任意恶意宿主管理员。
+
+镜像策略独立于调用方配置，当前固定候选运行合同接入正式监督器及App，默认没有正式批准，继续HOLD。原镜像默认User/Healthcheck缺省不等于容器可root运行或健康已验证；运行必须10001:10001及原隔离/资源边界，实际完整collect与物理PG核验不减少。原外部正式启动脚本待定位，最小适配合同及原8小时九臂清单先供审阅，不拿B诊断脚本或离线检查器替代真实编排。
+
+当前来源采用明确v2固定合同；旧三源pin、历史Git blob、R1 manifest、R6与七份旧报告保留。54项标准库离线测试通过，当前新SHA工程CI仍PENDING_AT_COMMIT，最终实际结果归入执行回执。原174/54证据、stash/backup及10容器/11卷保留；D物理独立性只读复核，不新建目录、不运行collect、不签发真实ADMITTED、不消费或恢复任何旧波次。
+
+S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、R1 V4 execution_authorized=false及PERFORMANCE_OPEN保持；样本0/9、业务根0，首次历史失败仍UNCONFIRMED。下一步仅独立审阅与后续明确授权。

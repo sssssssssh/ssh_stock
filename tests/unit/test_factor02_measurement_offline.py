@@ -423,14 +423,23 @@ def test_database_lifecycle_contains_no_child_drop_and_preserves_all_fixed_files
 
 
 def test_expired_or_mismatched_supervisor_cannot_authorize_even_a_connection(tmp_path):
+    from scripts.factor02_runtime_contract import TrustedIdentity
+
     lease = tmp_path / "lease.json"
     data = dict(run_id="run", state="ADMITTED", observed_epoch=100, business_sha=m.BASE,
                 harness_sha="a"*40, app_id="b"*64, pg_id="c"*64)
     m.write_new(lease, data)
-    assert m.verify_lease(lease, "run", now=lambda: 105) == data
+    # Explicit offline expectation; formal main obtains this from a verified RO mount.
+    data.update(wave_id="wave", app_image="app", pg_image="pg", policy_sha256="policy",
+                execution_config_sha256="config", marker="marker", system_identifier="123",
+                hard_deadline_epoch=200)
+    lease.write_text(json.dumps(data), encoding="utf-8")
+    expected = TrustedIdentity(tuple((k, v) for k, v in data.items()
+                                    if k not in {"state", "observed_epoch"}))
+    assert m.verify_lease(lease, "run", expected=expected, now=lambda: 105) == data
     for run_id, instant in (("other", 105), ("run", 111)):
         with pytest.raises(ValueError):
-            m.verify_lease(lease, run_id, now=lambda instant=instant: instant)
+            m.verify_lease(lease, run_id, expected=expected, now=lambda instant=instant: instant)
 
 
 def test_preflight_docker_failure_never_creates_resources(monkeypatch, tmp_path, capsys):
@@ -484,9 +493,16 @@ def test_lost_create_ack_retains_intent_and_never_drops(monkeypatch, tmp_path):
 
     args = options(supervisor_lease=tmp_path/"lease.json")
     args.output = tmp_path/"result.json"
-    m.write_new(args.supervisor_lease, dict(run_id=args.run_id, state="ADMITTED",
+    from scripts.factor02_runtime_contract import BINDINGS, TrustedIdentity
+
+    value = dict(run_id=args.run_id, state="ADMITTED",
         observed_epoch=m.time(), business_sha=m.BASE, harness_sha="a"*40,
-        app_id="b"*64, pg_id="c"*64))
+        app_id="b"*64, pg_id="c"*64, wave_id="offline-wave", app_image="offline-app",
+        pg_image="offline-pg", policy_sha256="offline-policy",
+        execution_config_sha256="offline-config", marker="synthetic-marker",
+        system_identifier="123", hard_deadline_epoch=m.time()+1000)
+    args.execution_expected = TrustedIdentity(tuple((k, value[k]) for k in BINDINGS))
+    m.write_new(args.supervisor_lease, value)
     monkeypatch.setenv("V14_TEST_INSTANCE", "synthetic-marker")
     monkeypatch.setenv("V14_TEST_SYSTEM_IDENTIFIER", "123")
     monkeypatch.setattr(v14_test_database, "verified_test_url", lambda:
@@ -777,7 +793,7 @@ def test_failed_exit_observation_cannot_escape_the_finite_stop_path():
 
 def test_lost_supervisor_forces_only_own_executor_within_ten_seconds(monkeypatch):
     clock, attempts, exits = [0], [], []
-    def lease(*args):
+    def lease(*args, **kwargs):
         attempts.append(1)
         if len(attempts) == 1:
             return {"hard_deadline_epoch": 1000}
@@ -804,7 +820,7 @@ def test_lost_supervisor_forces_only_own_executor_within_ten_seconds(monkeypatch
     evidence = m.Evidence()
     evidence.watch_stop = Watch()
     with pytest.raises(StopForTest):
-        evidence.watch_supervisor(None, options())
+        evidence.watch_supervisor(None, SimpleNamespace(**vars(options()), execution_expected=None))
     assert exits == [86] and clock[0] == 12
 
 

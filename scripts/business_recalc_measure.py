@@ -37,6 +37,7 @@ def main():
     parser.add_argument("--arm", choices=("baseline", "input-reuse", "raw-preflight", "cpu"))
     parser.add_argument("--run-id")
     parser.add_argument("--supervisor-lease", type=Path)
+    parser.add_argument("--execution-identity", type=Path)
     args = parser.parse_args()
     if sum(value == "--arm" or value.startswith("--arm=") for value in sys.argv[1:]) > 1:
         parser.error("only one --arm is allowed")
@@ -49,10 +50,14 @@ def main():
         factor02_state["flags"] = configure(args, os.environ)
         if Path(".env").exists():
             raise ValueError("F02_ENV_FILE_FORBIDDEN")
-        wait_for_supervisor(args.supervisor_lease, args.run_id)
+        from scripts.factor02_runtime_contract import executor_identity
+
+        args.execution_expected = executor_identity(
+            args.execution_identity, args.run_id, Path.cwd())
+        wait_for_supervisor(args.supervisor_lease, args.run_id, expected=args.execution_expected)
         measure = Evidence()
         measure.watch_supervisor(None, args)  # Also bounds PG connection/CREATE/migration waits.
-    elif any((args.arm, args.run_id, args.supervisor_lease)):
+    elif any((args.arm, args.run_id, args.supervisor_lease, args.execution_identity)):
         parser.error("FACTOR-02 arguments require --factor-02")
     channel = None
     sql_snapshot = None
@@ -152,10 +157,11 @@ def main():
             raise ValueError("F02_CLEAN_COMMITTED_HARNESS_AND_NEW_OUTPUT_REQUIRED")
         factor02_state.update(harness_sha=head, run_id=args.run_id, status="INCOMPLETE",
                               business_sha=args.implementation_sha)
+        factor02_state["execution_identity"] = args.execution_expected.values()
         factor02_state["sources"] = {p: hashlib.sha256(Path(p).read_bytes()).hexdigest()
             for p in ("scripts/business_recalc_measure.py", "scripts/factor02_measurement.py",
                       "scripts/factor02_supervisor.py", "scripts/business_sql_snapshot.py",
-                      "scripts/v14_test_database.py")}
+                      "scripts/v14_test_database.py", "scripts/factor02_runtime_contract.py")}
         write_new(args.output.with_suffix(".start.json"), factor02_state)
         report.update(schema="factor02.measurement.v1", run_id=args.run_id,
                       theme_coverage="CORE_WITH_THEME_UNAVAILABLE",
@@ -288,7 +294,7 @@ def main():
                 expected = SCALES[args.stocks, args.months]
                 if (report["raw_daily_rows"], len(report["windows"]["factor_chunks"])) != expected:
                     raise ValueError("F02_FIXTURE_IDENTITY")
-                verify_lease(args.supervisor_lease, args.run_id)
+                verify_lease(args.supervisor_lease, args.run_id, expected=args.execution_expected)
             from scripts.business_sql_snapshot import RootCounts, build
 
             counts = RootCounts() if channel else Counter()

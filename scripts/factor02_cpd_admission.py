@@ -19,14 +19,30 @@ from pathlib import Path
 from uuid import UUID
 
 BUSINESS_SHA = "4f78d02035c55c33bba5f46cbf16a154c1b2ff87"
-EXECUTOR_SHA256 = "bc09e383722c7a9b3b3909c711964468153774fb54bcefeb24b0498aa3a36fa7"
+HISTORICAL_EXECUTOR_SHA256 = "bc09e383722c7a9b3b3909c711964468153774fb54bcefeb24b0498aa3a36fa7"
 MIGRATION_HEAD = "0058_data_publication"
-PINNED_SOURCES = {
+HISTORICAL_PINNED_SOURCES = {
     "scripts/factor02_supervisor.py":
         "298df42f93556eb60b725974598728e02196f9cd8c3a1b6e6749d7d57a1ba645",
     "scripts/factor02_measurement.py":
         "c3c0e620825c8cdd0e0ab822687f89b6be65044e97166adf05eb2d60b61319e2",
-    "scripts/business_recalc_measure.py": EXECUTOR_SHA256,
+    "scripts/business_recalc_measure.py": HISTORICAL_EXECUTOR_SHA256,
+}
+SOURCE_CONTRACT_VERSION = "factor02.measurement-sources.v2"
+EXECUTOR_SHA256 = 'bad85aa8902db4a3bfb2d6058b2b099ad6ad0915c3e82f534bc233e72311b2a2'
+PINNED_SOURCES = {
+    "scripts/factor02_measurement.py":
+        "a50de7e9254bf217e3bc85c197dd01e383caaacfebc0f586dad00b008c67d63b",
+    "scripts/factor02_supervisor.py":
+        "3128200d890c9e1d0fd1194d59ecdc904939ccb6cc64789b8b1ce050baee7143",
+    "scripts/business_recalc_measure.py":
+        "bad85aa8902db4a3bfb2d6058b2b099ad6ad0915c3e82f534bc233e72311b2a2",
+    "scripts/factor02_runtime_contract.py":
+        "fe2a1b6b75c55a95018d50d3af6b020eed6a63ea30a21fe2fa57cd0c6d86cc5d",
+    "scripts/business_sql_snapshot.py":
+        "04c2807b8de90f862df15b6db740b9c13e4c0f6c6427c89778fe562528af2593",
+    "scripts/v14_test_database.py":
+        "5a7edc5707b5b21a97e711d043dbcff082739699376be88955f74c6c3625f1ca",
 }
 # Task-specified candidate image IDs, not an invented operational approval.
 TASK_IMAGE_CANDIDATES = {

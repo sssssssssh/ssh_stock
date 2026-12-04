@@ -1,9 +1,15 @@
 """Offline review fixtures are not real leases or execution authorizations."""
 
+import ast
 import copy
+import hashlib
 import json
+import re
+import subprocess
 import tempfile
+import time
 import unittest
+from functools import lru_cache
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -23,14 +29,31 @@ def lease():
                 hard_deadline_epoch=NOW + 100)
 
 
+@lru_cache(maxsize=1)
+def historical_reader():
+    # Preserve the old contract against its real historical blob, never current code.
+    raw = subprocess.check_output(["git", "show",
+        "25e01c806f591f2e84bb5b96a39466128b6724ab:scripts/factor02_measurement.py"], timeout=5)
+    if hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest() != (
+            "c3c0e620825c8cdd0e0ab822687f89b6be65044e97166adf05eb2d60b61319e2"):
+        raise ValueError("HISTORICAL_BLOB_MISMATCH")
+    tree = ast.parse(raw.decode("utf-8"))
+    node = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "verify_lease")
+    namespace = dict(Path=Path, json=json, re=re, time=time.time, BASE=measurement.BASE,
+                     require=measurement.require)
+    exec(compile(ast.Module(body=[node], type_ignores=[]), "historical-reader", "exec"), namespace)
+    return namespace["verify_lease"], namespace
+
+
 def legacy_read(value):
     path = Mock()
     path.is_symlink.return_value = False
     path.is_file.return_value = True
     path.stat.return_value.st_size = 1000
     path.read_text.return_value = json.dumps(value)
-    with patch.object(measurement, "Path", return_value=path):
-        return measurement.verify_lease("OFFLINE_ONLY", RUN, now=lambda: NOW)
+    reader, namespace = historical_reader()
+    with patch.dict(namespace, Path=Mock(return_value=path)):
+        return reader("OFFLINE_ONLY", RUN, now=lambda: NOW)
 
 
 class AdmissionTests(unittest.TestCase):

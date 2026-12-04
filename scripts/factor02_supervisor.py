@@ -64,7 +64,10 @@ SAFE_ERROR_CODES = frozenset({
     "F02_APP_MEMORY", "F02_PG_MEMORY", "F02_ROOT_TIMEOUT", "F02_HEARTBEAT_STALE",
     "F02_DOCKER_UNAVAILABLE", "F02_WAVE_BLOCKED", "F02_WAVE_EXISTS",
     "F02_WAVE_CLOCK_CHANGED", "F02_ARM_ORDER", "F02_PREVIOUS_ARM_INCOMPLETE",
-    "F02_INSUFFICIENT_REMAINING_BUDGET"})
+    "F02_INSUFFICIENT_REMAINING_BUDGET", "F02_IMAGE_POLICY_HOLD", "F02_IMAGE_IDENTITY",
+    "F02_IMAGE_POLICY_IDENTITY", "F02_IDENTITY_MOUNT", "F02_IDENTITY_WRITABLE_ALIAS",
+    "F02_IDENTITY_LINK", "F02_EXECUTION_IDENTITY_CHANGED", "F02_EXECUTION_CONFIG",
+    "F02_HARD_DEADLINE", "F02_APP_USER", "F02_PG_ENTRYPOINT"})
 
 DOCKER_OPERATIONS = frozenset({"stats", "exec_cgroup_cat", "top_rss", "exec_df",
     "exec_psql", "inspect", "ps", "info", "other"})
@@ -360,6 +363,14 @@ class LiveObservation:
         self.pg_identity_checked = False
 
     def inspected(self):
+        from scripts.factor02_runtime_contract import (
+            command,
+            read_identity,
+            require_policy,
+            verify_runtime,
+        )
+
+        require_policy()
         config = self.config
         pg = container(config["pg_id"], wave_id=config["wave_id"], role="pg",
                        image=config["pg_image"])
@@ -369,19 +380,19 @@ class LiveObservation:
                 "F02_NETWORK")
         require(app["Config"].get("Labels", {}).get("space.factor02.run") == config["run_id"],
                 "F02_RUN_OWNERSHIP")
-        require(all(v["Destination"] in {"/workspace", "/evidence", "/run/secrets", "/tmp"}
+        require(all(v["Destination"] in {"/workspace", "/evidence", "/run/secrets", "/tmp",
+                                           "/run/factor02-identity"}
                     and (not v["RW"] or v["Destination"] in {"/evidence", "/tmp"})
                     for v in app.get("Mounts", [])), "F02_APP_MOUNTS")
         require(app["Config"].get("Entrypoint") in (None, [])
                 and app["Config"].get("WorkingDir") == "/workspace",
                 "F02_APP_ENTRYPOINT")
-        stocks, months = {"Smoke": (10, 1), "Small": (50, 1), "Medium": (150, 3)}[
-            config["scale"]]
-        require(app["Config"].get("Cmd") == ["python", "-m", "scripts.business_recalc_measure",
-                "--factor-02", "--arm", "baseline", "--stocks", str(stocks),
-                "--months", str(months), "--implementation-sha", BASE,
-                "--run-id", config["run_id"], "--supervisor-lease", "/evidence/lease.json",
-                "--output", "/evidence/"+config["output_name"]], "F02_APP_COMMAND")
+        require(app["Config"].get("Cmd") == command(config), "F02_APP_COMMAND")
+        expected = read_identity(Path(config["identity_host_dir"])/"identity.json")
+        verify_runtime(config, app, pg, expected)
+        require(not hasattr(self, "execution_expected") or self.execution_expected == expected,
+                "F02_EXECUTION_IDENTITY_CHANGED")
+        self.execution_expected = expected
         return app, pg
 
     def query(self, sql, database):
@@ -689,10 +700,9 @@ def monitor_arm(config, evidence, fallback, output):
         guard = ResourceGuard(expected, first, wave_started=wave["started_monotonic"],
                               arm_started=started, wave_growth_start=wave)
         guard.check(first, now=time.monotonic(), preflight=True)
-        lease = dict(run_id=config["run_id"], business_sha=BASE, harness_sha=config["harness_sha"],
-                     app_id=config["app_id"], pg_id=config["pg_id"], state="ADMITTED",
-                     app_image=config["app_image"], pg_image=config["pg_image"],
-                     hard_deadline_epoch=time.time()+DOCKER_DEADLINE.get()-time.monotonic())
+        lease = dict(observer.execution_expected.values(), state="ADMITTED")
+        require(0 < lease["hard_deadline_epoch"]-time.time()
+                <= DOCKER_DEADLINE.get()-time.monotonic(), "F02_HARD_DEADLINE")
         emit(first)
     except Exception as exc:
         stage = ADMISSION_STAGE.get()

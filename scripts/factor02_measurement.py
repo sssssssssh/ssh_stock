@@ -112,29 +112,34 @@ def configure(args, environ):
     return flags
 
 
-def verify_lease(path, run_id, *, now=time):
+def verify_lease(path, run_id, *, expected, now=time):
+    from scripts.factor02_runtime_contract import BINDINGS, TrustedIdentity, finite
+
+    require(isinstance(expected, TrustedIdentity), "F02_TRUSTED_IDENTITY_REQUIRED")
+    identity = expected.values()
     path = Path(path)
     require(not path.is_symlink() and path.is_file() and path.stat().st_size <= 65536,
             "F02_SUPERVISOR_LEASE")
     value = json.loads(path.read_text(encoding="utf-8"))
-    require(value.get("run_id") == run_id and value.get("state") == "ADMITTED"
-            and type(value.get("observed_epoch")) in (int, float)
-            and 0 <= now() - value["observed_epoch"] <= 10,
+    instant = now()
+    require(finite(instant) and value.get("run_id") == run_id == identity["run_id"]
+            and value.get("state") == "ADMITTED" and finite(value.get("observed_epoch"))
+            and 0 <= instant - value["observed_epoch"] <= 10,
             "F02_SUPERVISOR_STALE")
-    require(value.get("business_sha") == BASE
-            and re.fullmatch(r"[0-9a-f]{40}", value.get("harness_sha", ""))
-            and all(re.fullmatch(r"[0-9a-f]{64}", value.get(k, ""))
-                    for k in ("app_id", "pg_id")), "F02_SUPERVISOR_IDENTITY")
+    require(all(value.get(key) == identity[key] for key in BINDINGS),
+            "F02_SUPERVISOR_IDENTITY")
+    require(finite(value.get("hard_deadline_epoch"))
+            and 0 < value["hard_deadline_epoch"]-instant <= 4500, "F02_HARD_DEADLINE")
     return value
 
 
-def wait_for_supervisor(path, run_id):
+def wait_for_supervisor(path, run_id, *, expected):
     import time as timing
 
     deadline = monotonic()+10
     while not Path(path).exists() and monotonic() < deadline:
         timing.sleep(.2)
-    return verify_lease(path, run_id)
+    return verify_lease(path, run_id, expected=expected)
 
 
 def sql_kind(statement, context, stage):
@@ -197,7 +202,7 @@ class Evidence:
         self.watch_factory = factory
         if self.watch_thread is not None:
             return
-        lease = verify_lease(args.supervisor_lease, args.run_id)
+        lease = verify_lease(args.supervisor_lease, args.run_id, expected=args.execution_expected)
         require(type(lease.get("hard_deadline_epoch")) in (int, float)
                 and math.isfinite(lease["hard_deadline_epoch"])
                 and 0 < lease["hard_deadline_epoch"]-time() <= 4500, "F02_HARD_DEADLINE")
@@ -206,7 +211,8 @@ class Evidence:
             lost_at = None
             while not self.watch_stop.wait(1):
                 try:
-                    verify_lease(args.supervisor_lease, args.run_id)
+                    verify_lease(args.supervisor_lease, args.run_id,
+                                 expected=args.execution_expected)
                 except Exception:
                     if lost_at is None:
                         lost_at = time()
@@ -538,7 +544,7 @@ def owned_database(patch, args, state):
     from scripts.v14_test_database import verified_test_url
 
     prepare_started = monotonic()
-    lease = verify_lease(args.supervisor_lease, args.run_id)
+    lease = verify_lease(args.supervisor_lease, args.run_id, expected=args.execution_expected)
     require(lease["harness_sha"] == state["harness_sha"], "F02_HARNESS_MISMATCH")
     url = verified_test_url()  # Must precede CREATE, Settings and Alembic imports.
     from alembic import command
@@ -557,7 +563,7 @@ def owned_database(patch, args, state):
     admin = create_engine(url, isolation_level="AUTOCOMMIT", hide_parameters=True)
     engine = None
     try:
-        verify_lease(args.supervisor_lease, args.run_id)
+        verify_lease(args.supervisor_lease, args.run_id, expected=args.execution_expected)
         with admin.connect() as db:
             # If the CREATE response is lost, intent remains; never retry/drop.
             db.execute(text(f'CREATE DATABASE "{name}"'))
