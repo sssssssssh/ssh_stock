@@ -768,3 +768,15 @@ FULL_COLLECT_VERIFIED=NO，独立备用物理卷NOT_VERIFIED；业务镜像白�
 - 负责人授权只读静态审查、独立候选物理卷一次小文件读写、必要离线检查器及正常提交推送。不得据此创建或启动Docker资源、数据库、ADMITTED Lease、正式collect或性能波次；旧波次、预算、资源和证据保留。
 - 独立物理备用卷、正式镜像白名单、数据库/迁移、真实执行者及Lease/collect分别核验；任一缺失保持HOLD，不以诊断App替代业务App。冻结业务和两份正式测量源码保持原SHA256。
 - 性能NOT_MEASURED、样本0/9、FACTOR-03 NOT_STARTED；S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、R1 V4 execution_authorized=false、PERFORMANCE_OPEN。
+
+
+<a id="dec-20261204-cpd-final-admission-hold"></a>
+
+## DEC-20261204-CPD-FINAL-ADMISSION-02：保留正式准入HOLD，独立检查器不替代执行授权
+
+- 当前主任务BIZ-PERF-FACTOR-02 / CPD-FINAL-ADMISSION-01；原五份治理补记已随d88e4504正常归档推送，B诊断PASS/整体PARTIAL与LOCAL_ONLY证据保留。
+- 物理映射证明D为独立磁盘，65-byte有界读回通过；迁移链静态58 revisions/head0058，不连接现有PG或创建数据库。
+- 配置传入的镜像ID校验不能替代正式启动白名单；现有最早Lease读取仅检查Harness/App/PG格式，真实路径的早期精确绑定仍缺证明。因本轮禁止改固定测量核心，不擅自扩权整改或宣称已具备准入。
+- 独立检查器新增离线精确绑定及证据完整性拒绝，复用原ResourceGuard，无issuer/业务回调/资源创建；32项标准库测试通过。STATIC_CONDITIONS_MATCH不是READY_FOR_OWNER_AUTH，不认证外部JSON真实性。
+- [七份审查报告](docs/acceptance/BIZ_PERF_FACTOR_02_CPD_FINAL_ADMISSION_01/CPD_FINAL_ADMISSION_REVIEW.md)记录缺口与最小后续建议；新代码CI在提交时PENDING，最终实际结果由回执绑定最终SHA，不将旧CI转归新版本。
+- 最终CP-D HOLD，性能NOT_MEASURED、样本0/9、业务根0、FACTOR-03 NOT_STARTED；S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、R1 V4 execution_authorized=false、PERFORMANCE_OPEN。停止交独立审阅，不开展正式测量。

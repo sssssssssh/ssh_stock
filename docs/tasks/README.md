@@ -1,3 +1,25 @@
+<a id="cpd-final-admission-result"></a>
+
+# CP-D最终静态准入整改：HOLD，等待独立审阅
+
+唯一任务：**BIZ-PERF-FACTOR-02**。当前子任务 **BIZ-PERF-FACTOR-02-CPD-FINAL-ADMISSION-01**；检查点 **CP-D / HOLD / OFFLINE_REVIEW_COMPLETE / WAVE_CLOSED**。
+
+[完整审查及七份交付报告](../acceptance/BIZ_PERF_FACTOR_02_CPD_FINAL_ADMISSION_01/CPD_FINAL_ADMISSION_REVIEW.md)已形成。原五份B阶段治理补记与原回执补丁一致，连同正式任务书已在d88e45048c168a70d4579cf16eab4112a0417efb提交推送；下方旧“未提交”描述保留原时点。原始证据仍LOCAL_ONLY。6c7f3e23的8785/0/1、90.04%及四条成功CI仅属于该旧SHA。
+
+独立物理备用卷候选通过：S与C同属NVMe，D属于另一SATA物理磁盘；D空闲2112909459456 bytes，唯一65-byte文件写入/读回/精确删除通过，未配置正式测量器。迁移链静态58 revisions、唯一head=0058_data_publication；未连接数据库、未运行迁移。固定镜像ID匹配linux/amd64，但正式启动配置/白名单批准缺失，镜像默认User/Healthcheck缺失不擅自判PASS。
+
+真实业务提交→claim→execute_claimed_job→因子→候选→原子发布→完成链路已审阅；测量驱动直接调用真实Worker dispatch，不冒充永久Worker daemon已实测。现有Lease最早读取只检查Harness/App/PG身份格式，Harness精确比较在建库前才执行，未证明全部错误身份在首次DB连接前被拒绝。本轮不修改两份固定测量源码，故该正式路径缺口仍HOLD。
+
+新增独立标准库检查器只做只读/离线证据比较，复用原ResourceGuard；不替代正式测量器，不签发Lease、不调用业务入口。32项unittest通过、0失败/错误/跳过，包括15类要求负例及边界/安全测试。正例仅RAM模拟，输出execution_authorized=false/runtime_verified=false。原R6、backend/config/migrations、历史manifest、工作流、阈值及测试断言未改。
+
+新代码最终SHA的CI=PENDING_AT_COMMIT，实际Run/Attempt/步骤/结果由本轮最终执行回执补充，不追填自身SHA再提交。宿主未运行pytest；Ruff本地不可用，交同SHA正常CI执行，不安装依赖。B阶段输出偏差及本轮只读导航的非敏感错误输出均如实披露。
+
+FULL_COLLECT_VERIFIED=NO；正式镜像权威、早期Lease绑定及新的真实运行证据尚缺。PERFORMANCE_BASELINE=NOT_MEASURED；有效样本0/9；业务根0；新Docker资源0；未恢复/创建波次；FACTOR-03=NOT_STARTED。S3/S4 BLOCKED；W05 HOLD_REAL_EXECUTION；C2 NOT_ADMITTED；R1 V4 execution_authorized=false；PERFORMANCE_OPEN。下一步仅ChatGPT独立审阅及最小准入补强裁决，未经新授权不执行性能实验。
+
+---
+
+## 历史任务与接续原文（以下归档前记录原文保留）
+
 <a id="cpd-final-admission-current"></a>
 
 # CP-D最终业务准入：静态整改进行中

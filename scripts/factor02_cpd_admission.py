@@ -1,0 +1,287 @@
+"""Read-only CP-D evidence comparison; never an issuer or business entry point.
+
+Caller-supplied observations are not authenticated runtime evidence. A fixture
+match is not READY_FOR_OWNER_AUTH, ADMITTED, or permission to call collect().
+The production image approval is deliberately absent pending independent review.
+No Docker, database, network, lease writes, or business imports occur here.
+"""
+
+import argparse
+import ast
+import hashlib
+import json
+import math
+import re
+import stat
+import subprocess
+import time
+from pathlib import Path
+from uuid import UUID
+
+BUSINESS_SHA = "4f78d02035c55c33bba5f46cbf16a154c1b2ff87"
+EXECUTOR_SHA256 = "bc09e383722c7a9b3b3909c711964468153774fb54bcefeb24b0498aa3a36fa7"
+MIGRATION_HEAD = "0058_data_publication"
+PINNED_SOURCES = {
+    "scripts/factor02_supervisor.py":
+        "298df42f93556eb60b725974598728e02196f9cd8c3a1b6e6749d7d57a1ba645",
+    "scripts/factor02_measurement.py":
+        "c3c0e620825c8cdd0e0ab822687f89b6be65044e97166adf05eb2d60b61319e2",
+    "scripts/business_recalc_measure.py": EXECUTOR_SHA256,
+}
+# Task-specified candidate image IDs, not an invented operational approval.
+TASK_IMAGE_CANDIDATES = {
+    "APP": "sha256:449a25e242f2714e6bd71dba96449018f401d31642223f4e4b158c351b50f696",
+    "PG": "sha256:40865bc877a289da75963d97d72b59633f639fc5af7a4e856bfa3714cae5b536",
+}
+APPROVED_IMAGE_ALLOWLIST = None
+COLLECT_FIELDS = (
+    "identity", "sampled", "host_ram_free", "docker_ram", "docker_cpus", "host_free",
+    "evidence_free", "fallback_free", "logical", "allocated", "db_bytes", "job_running",
+    "app_bytes", "pg_bytes", "app_docker_cli_bytes", "pg_docker_cli_bytes", "app_rss",
+    "app_oom", "pg_oom", "app_memory_peak", "pg_memory_peak", "app_cpu_usec", "pg_cpu_usec",
+    "app_cpu_percent", "pg_cpu_percent", "pg_fs_free", "evidence_bytes", "runner_alive",
+    "supervisor_alive", "cancel_requested", "root_started",
+)
+
+
+def finite(value):
+    try:
+        return type(value) in (int, float) and math.isfinite(value)
+    except OverflowError:
+        return False
+
+
+def fresh(value, now):
+    # Same ten-second freshness contract as the formal lease/observation.
+    return finite(now) and finite(value) and 0 <= now - value <= 10
+
+
+def mapping(value):
+    return value if isinstance(value, dict) else {}
+
+
+def identity_valid(expected):
+    try:
+        return (all(isinstance(expected.get(k), str) and re.fullmatch(pattern, expected[k])
+                    for k, pattern in (("harness_sha", r"[0-9a-f]{40}"),
+                                       ("app_id", r"[0-9a-f]{64}"),
+                                       ("pg_id", r"[0-9a-f]{64}"),
+                                       ("system_identifier", r"[0-9]+"),
+                                       ("volume_id", r"[A-Za-z0-9_-]{1,128}"),
+                                       ("database", r"f02_[0-9a-f]{32}_test")))
+                and str(UUID(expected["run_id"])) == expected["run_id"]
+                and str(UUID(expected["marker"])) == expected["marker"]
+                and type(expected.get("oid")) is int and expected["oid"] > 0
+                and expected.get("executor_sha256") == EXECUTOR_SHA256
+                and expected["app_id"] != expected["pg_id"])
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
+def complete_collect(value):
+    value = mapping(value)
+    if not set(COLLECT_FIELDS) <= value.keys():
+        return False
+    booleans = {"app_oom", "pg_oom", "runner_alive", "supervisor_alive",
+                "cancel_requested", "job_running"}
+    special = booleans | {"identity", "root_started", "app_cpu_percent", "pg_cpu_percent"}
+    return (all(type(value[k]) is bool for k in booleans)
+            and all(finite(value[k]) and value[k] >= 0 for k in set(COLLECT_FIELDS) - special)
+            and value["app_rss"] > 0
+            and all(isinstance(value[k], str) and re.fullmatch(r"[0-9]+(?:\.[0-9]+)?%",
+                                                            value[k])
+                    for k in ("app_cpu_percent", "pg_cpu_percent"))
+            and bool(mapping(value["identity"]).get("volume"))
+            and all(type(mapping(value["identity"]).get(k)) is int
+                    for k in ("device", "inode"))
+            and (value["root_started"] is None or finite(value["root_started"]))
+            and value["runner_alive"] and value["supervisor_alive"]
+            and not value["app_oom"] and not value["pg_oom"]
+            and not value["cancel_requested"])
+
+
+def _review(facts, expected, *, now, image_allowlist=None):
+    """Compare offline evidence to separately supplied review identities.
+
+    The optional allowlist is for independently reviewed policy or offline test
+    fixtures, never inferred from image inspection or from the observations.
+    The CLI exposes no option to override the missing operational approval.
+    This function has no executor callback and cannot authorize side effects.
+    """
+    facts, expected = mapping(facts), mapping(expected)
+    reasons = []
+
+    def need(condition, code):
+        if not condition:
+            reasons.append(code)
+
+    need(identity_valid(expected), "EXPECTED_IDENTITY")
+    need(fresh(facts.get("sampled_epoch"), now), "SNAPSHOT_FRESHNESS")
+    git = mapping(facts.get("git"))
+    need(all(git.get(k) == expected.get("harness_sha") for k in
+             ("head", "origin_master", "github_master"))
+         and git.get("pinned_sources_verified") is True
+         and git.get("business_sources_verified") is True, "GIT_IDENTITY")
+    need(git.get("dirty_paths") == [], "GIT_WORKTREE")
+    allowlist = APPROVED_IMAGE_ALLOWLIST if image_allowlist is None else image_allowlist
+    need(allowlist == TASK_IMAGE_CANDIDATES, "IMAGE_AUTHORITY_MISSING")
+    images = mapping(facts.get("images"))
+    for role, digest in TASK_IMAGE_CANDIDATES.items():
+        image = mapping(images.get(role))
+        need(image.get("digest") == digest, "IMAGE_IDENTITY")
+        need(image.get("os") == "linux" and image.get("architecture") == "amd64"
+             and all(image.get(k) is True for k in ("launch_config_verified", "user_verified",
+                                                    "health_requirement_verified")),
+             "IMAGE_CONFIGURATION")
+    db = mapping(facts.get("database"))
+    need(all(db.get(k) == expected.get(k) for k in
+             ("pg_id", "marker", "system_identifier", "volume_id", "oid"))
+         and db.get("name") == expected.get("database")
+         and db.get("owner") == "factor02_owner" and type(db.get("version")) is int
+         and db["version"] == 17, "DATABASE_IDENTITY")
+    need(db.get("current") == MIGRATION_HEAD and db.get("heads") == [MIGRATION_HEAD]
+         and git.get("migration_chain_verified") is True, "DATABASE_MIGRATION")
+    need(db.get("purpose") == "SYNTHETIC_OWNED"
+         and db.get("new_exclusive_volume") is True
+         and isinstance(db.get("name"), str)
+         and re.fullmatch(r"f02_[0-9a-f]{32}_test", db["name"]), "DATABASE_ISOLATION")
+    fallback = mapping(facts.get("fallback"))
+    need(all(isinstance(fallback.get(k), str) and fallback[k] for k in
+             ("vhdx_disk", "evidence_disk", "fallback_disk"))
+         and fallback.get("fallback_disk") not in
+         (fallback.get("vhdx_disk"), fallback.get("evidence_disk"))
+         and type(fallback.get("free_bytes")) is int and fallback["free_bytes"] >= 1024**3
+         and fallback.get("readback_verified") is True, "FALLBACK_PHYSICAL")
+    executor = mapping(facts.get("executor"))
+    need(executor.get("entrypoint") == "scripts.business_recalc_measure:main"
+         and executor.get("worker") == "app.services.job_worker:execute_claimed_job"
+         and executor.get("sha256") == EXECUTOR_SHA256
+         and executor.get("run_id") == expected.get("run_id"), "EXECUTOR_BINDING")
+    lease = mapping(facts.get("lease"))
+    need(lease.get("state") == "ADMITTED", "LEASE_STATE")
+    need(all(lease.get(k) == expected.get(k) for k in
+             ("run_id", "harness_sha", "app_id", "pg_id"))
+         and lease.get("business_sha") == BUSINESS_SHA
+         and lease.get("app_image") == TASK_IMAGE_CANDIDATES["APP"]
+         and lease.get("pg_image") == TASK_IMAGE_CANDIDATES["PG"], "LEASE_BINDING")
+    need(fresh(lease.get("observed_epoch"), now)
+         and finite(now) and finite(lease.get("hard_deadline_epoch"))
+         and 0 < lease["hard_deadline_epoch"] - now <= 4500, "LEASE_FRESHNESS")
+    need(complete_collect(facts.get("collect")), "COLLECT_INCOMPLETE")
+    resource = mapping(facts.get("resource_guard"))
+    try:
+        # Reuse the formal pure budget checker; do not copy/relax its thresholds.
+        from scripts.factor02_measurement import ResourceGuard
+
+        guard = ResourceGuard(resource["scale"], facts["collect"],
+                              wave_started=resource["wave_started"],
+                              arm_started=resource["arm_started"],
+                              wave_growth_start=resource["wave_growth_start"])
+        guard.check(facts["collect"], now=resource["observed_monotonic"], preflight=True)
+    except Exception:
+        need(False, "RESOURCE_GUARD_REJECTED")
+    return dict(status="HOLD" if reasons else "STATIC_CONDITIONS_MATCH",
+                reasons=sorted(set(reasons)), execution_authorized=False,
+                runtime_verified=False, business_entry_calls=0, business_root_runs=0,
+                new_resources=0, valid_samples=0)
+
+
+def review(facts, expected, *, now, image_allowlist=None):
+    """Fail closed even for malformed caller input; never echo exception text."""
+    try:
+        return _review(facts, expected, now=now, image_allowlist=image_allowlist)
+    except Exception:
+        return dict(status="HOLD", reasons=["INPUT_SHAPE"], execution_authorized=False,
+                    runtime_verified=False, business_entry_calls=0, business_root_runs=0,
+                    new_resources=0, valid_samples=0)
+
+
+def read_regular(root, relative):
+    root = Path(root).absolute()
+    relative = Path(relative)
+    if relative.is_absolute() or ".." in relative.parts:
+        raise ValueError("CPD_PATH")
+    path = root / relative
+    if not path.is_relative_to(root):
+        raise ValueError("CPD_PATH")
+    for part in (path, *path.parents):
+        info = part.lstat()
+        if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400:
+            raise ValueError("CPD_PATH")
+    if not path.is_file() or path.stat().st_size > 8 * 1024**2:
+        raise ValueError("CPD_PATH")
+    return path.read_bytes()
+
+
+def repository_facts(root):
+    """Local read-only Git/source/AST checks, not a remote GitHub verification."""
+    root = Path(root).absolute()
+
+    def git(*args):
+        result = subprocess.run(["git", "-C", str(root), *args], capture_output=True,
+                                timeout=5, check=False)
+        if result.returncode or len(result.stdout) > 1024**2:
+            raise ValueError("CPD_GIT")
+        return result.stdout.decode("utf-8").strip()
+
+    verified = all(hashlib.sha256(read_regular(root, name).replace(b"\r\n", b"\n"))
+                   .hexdigest() == digest for name, digest in PINNED_SOURCES.items())
+    revisions = {}
+    for path in sorted((root / "migrations/versions").glob("*.py")):
+        tree = ast.parse(read_regular(root, path.relative_to(root)).decode("utf-8"))
+        values = {}
+        for node in tree.body:
+            targets = (node.targets if isinstance(node, ast.Assign)
+                       else [node.target] if isinstance(node, ast.AnnAssign) else [])
+            for target in targets:
+                if isinstance(target, ast.Name) and target.id in ("revision", "down_revision"):
+                    values[target.id] = ast.literal_eval(node.value)
+        if values:
+            revision = values["revision"]
+            if revision in revisions:
+                raise ValueError("CPD_MIGRATION")
+            parent = values["down_revision"]
+            revisions[revision] = ([parent] if isinstance(parent, str) else list(parent or []))
+    parents = {p for values in revisions.values() for p in values}
+    heads = sorted(set(revisions) - parents)
+    seen, pending = set(), list(heads)
+    while pending:
+        current = pending.pop()
+        if current in seen or current not in revisions:
+            raise ValueError("CPD_MIGRATION")
+        seen.add(current)
+        pending.extend(revisions[current])
+    return dict(head=git("rev-parse", "HEAD"), origin_master=git("rev-parse", "origin/master"),
+                dirty_paths=git("status", "--porcelain", "--untracked-files=all").splitlines(),
+                pinned_sources_verified=verified,
+                business_sources_verified=not git("diff", "--name-only", BUSINESS_SHA, "--",
+                                                  "backend", "config", "migrations"),
+                migration_chain_verified=heads == [MIGRATION_HEAD] and seen == set(revisions),
+                migration_heads=heads)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--facts", type=Path, required=True)
+    parser.add_argument("--expected", type=Path, required=True)
+    parser.add_argument("--root", type=Path, default=Path.cwd())
+    args = parser.parse_args()
+    try:
+        facts = json.loads(read_regular(args.facts.parent, args.facts.name))
+        expected = json.loads(read_regular(args.expected.parent, args.expected.name))
+        local = repository_facts(args.root)
+        # GitHub SHA remains an external observation, never inferred from origin.
+        local["github_master"] = mapping(mapping(facts).get("git")).get("github_master")
+        facts["git"] = local
+        result = review(facts, expected, now=time.time())
+    except Exception:
+        result = dict(status="HOLD", reasons=["INPUT_OR_REPOSITORY_UNVERIFIED"],
+                      execution_authorized=False, runtime_verified=False,
+                      business_entry_calls=0, business_root_runs=0,
+                      new_resources=0, valid_samples=0)
+    print(json.dumps(result, sort_keys=True))
+    return 2 if result["status"] == "HOLD" else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
