@@ -1,3 +1,51 @@
+<a id="cpd-final-admission-current"></a>
+
+# CP-D最终业务准入：静态整改进行中
+
+唯一任务：**BIZ-PERF-FACTOR-02**。当前子任务 **BIZ-PERF-FACTOR-02-CPD-FINAL-ADMISSION-01**；检查点 **CP-D / HOLD / STATIC_REVIEW_IN_PROGRESS / WAVE_CLOSED**。
+
+2026-12-04接续[本轮任务书](docs/tasks/BIZ-PERF-FACTOR-02-CPD-FINAL-ADMISSION-01.md)。执行前HEAD、origin/master、GitHub master均为6c7f3e2312992409d8842c3f8daed852206e9f78。五份既有治理补记与B阶段原回执的未提交补丁逐项一致，现纳入本次正式归档；下方“未提交”等文字保留其B阶段结束时的历史语境。
+
+B阶段D0—D4诊断门禁通过，完整collect及正式业务准入仍未验证。8785 passed、0 failed、1原有skipped、覆盖率90.04%及四条成功CI仅属于6c7f3e23；本轮新提交CI=PENDING，不转移旧SHA结果。B阶段输出偏差及历史失败继续保留，原始证据仍LOCAL_ONLY。
+
+本轮仅做独立物理备用卷、正式镜像白名单、合成数据库/迁移、执行者/Lease/collect静态审查及必要离线检查器；不签发ADMITTED Lease、不调用正式collect或业务入口、不创建或启停Docker资源。冻结业务4f78d020及RSS/测量器源码身份不改。
+
+PERFORMANCE_BASELINE=NOT_MEASURED；有效性能样本0/9；业务根0；FACTOR-03=NOT_STARTED。S3/S4 BLOCKED；W05 HOLD_REAL_EXECUTION；C2 NOT_ADMITTED；R1 V4 execution_authorized=false；PERFORMANCE_OPEN。最终仅可READY_FOR_OWNER_AUTH或HOLD，均不构成性能实验授权。
+
+---
+
+## 历史状态与接续记录（以下B阶段记录原文保留）
+
+<a id="rss-b-phase-result"></a>
+
+# RSS B阶段实际结果：诊断门禁通过，输出偏差待独审
+
+唯一任务：**BIZ-PERF-FACTOR-02**。当前子任务 **BIZ-PERF-FACTOR-02-RSS-COMPAT-01-B-PHASE**；检查点 **CP-D / B_DIAGNOSTIC_GATES_PASS / OUTPUT_DEVIATION_PENDING_REVIEW / WAVE_CLOSED**。
+
+已正式发布八份治理文档，GOVERNANCE_SHA=**6c7f3e2312992409d8842c3f8daed852206e9f78**，父提交afe15cf81b446d1fc0e23ae45ab4533d79d42be2。八份文档此前8/8独审REVIEW_PASS；CI-STABILITY-04=CLOSED，工程CI_HOLD=RELEASED。RSS修复提交仍为afe15cf8，正式测量器、业务源码、测试、依赖及阈值的Git身份均未因治理提交改变，冻结业务基准仍为4f78d02035c55c33bba5f46cbf16a154c1b2ff87。
+
+新治理SHA四条自动CI均attempt1 SUCCESS：Main47278310535、A4-1 Run47278310511、A4-2 Run47278310577、Publication47278310518。Main实际full路由，**8785 passed、0 failed、1原有skipped，3936.76秒，覆盖率90.04%**；FACTOR-02 239/239、Worker40/40、PG17模块4/4通过，旧目标8.239秒。依赖、工作流合同、Ruff、Alembic current=heads=0058_data_publication、Compose、Worker/原子发布、前端/浏览器及ci-opt-01-ci聚合均实际SUCCESS。可选实验Job按原合同SKIPPED，未作为性能验收。安全JUnit SHA256=3d803a5f812ff6f9aba29529d70054d9220b0dd620ca73f7674b79ee6baee8dd。旧afe15cf8 attempt1失败与attempt2复验分别保留；历史PG17根因仍UNCONFIRMED，没有宣称已修复。
+
+负责人已明确将未消费B授权延续至本治理SHA；新鲜D0实际PASS（13.953秒）：宿主可用13.218GiB、Docker15.450GiB/12CPU、Client/Server29.1.3，原8容器均停止、10卷及固定镜像身份保留。Git同步且CLEAN后才开始资源预算。B独立UUID=5c4ef05e-43c0-4409-bf40-c751c1076579；实际新增1App（2CPU/4GiB）+1PG17（2CPU/3GiB）+1独占卷，无新镜像/网络/端口/额外swap；独立claim已消费并封闭，未使用任何历史波次或预算。
+
+**D1安全边界PASS；D2逐项真实资源探针PASS；D3恰好3轮完整序列PASS；D4两个Lease拒绝PASS。** 三轮耗时4.171/3.672/3.625秒，共享10秒截止未重置；最长命令2.188秒。正式sample_app_rss/parse_app_rss及固定top命令实际调用；三轮RSS均22491136 bytes，记录的top进程数1、KiB转换保持。双容器stats/cgroup、PG及App证据挂载df、PG17参数与控制身份均已验证。D2按真实逐项命令证据验收，D3另核验完整顺序和共享截止，没有额外增加完整采样轮次。
+
+App sampled_memory_current_max_bytes=24616960、recorded_memory_peak_max_bytes=26902528；PG分别123473920、129957888。后者仅表示读取到的memory.peak最大值，不声称完整生命周期峰值无遗漏。宿主观测App启动返回至首次完整序列结束4.406秒，本诊断链小于原10秒等待；容器与宿主monotonic时基不同，不交叉相减，也不据此证明正式业务App的Lease时序。缺失Lease实际等待10.030秒后拒绝；身份完整且新鲜的REVOKED输入0.005秒内拒绝，未签发ADMITTED，业务入口调用0。
+
+监督8次记录、无监督故障/OOM；正常诊断及退出39.422秒，含最终资源身份及证据为**130.781/1200秒**，剩余1069.219秒；预留至少200秒，实际安全退出1.485秒。VHDX逻辑/实际分配最大增长均0，证据低于64MiB。App→PG退出并复核：两者Exit0/PID0/Restart0/无OOM，新容器和独占卷保留；原8容器、10卷、历史证据、stash/backup ref均保全。
+
+**B_STAGE=PASS（真实诊断范围）；OVERALL_RESULT=PARTIAL，待独立审阅本地处理输出偏差。** 准备输入的中文UTF-8授权JSON被旧启动器按GBK读取，预算/claim/资源创建前发生UnicodeDecodeError，工具输出曾出现不含凭据的原始回溯；原始回溯未保存。将本轮新输入改为等义ASCII JSON后继续，前后哈希及语义相等证明保留；该纠正不涉及Docker失败重试、预算重置或资源补建。后续输出捕获于内存，仅保存安全投影。另有本地准备/证据处理错误输出非敏感技术回溯或工具错误：包括差异核对、输入解码和证据处理的Python回溯及工具执行错误，均不涉及凭据或真实Docker stderr；完整处理事实见执行回执。不能把这些输出偏差隐藏成全流程无偏差。
+
+**DIAGNOSTIC_SEQUENCE_VERIFIED=PASS；FULL_COLLECT_VERIFIED=NO；FORMAL_FALLBACK_VOLUME=NOT_VERIFIED。** 正式业务镜像白名单、独立备用物理卷、业务数据库身份、真实业务执行者证据与完整ADMITTED准入未覆盖，故正式CP-D性能准入仍HOLD。S3/S4 BLOCKED；W05 HOLD_REAL_EXECUTION；C2 NOT_ADMITTED；R1 V4 execution_authorized=false；PERFORMANCE_OPEN。业务根0、有效性能样本0/9、PERFORMANCE_BASELINE=NOT_MEASURED，未开始新/旧性能波次或FACTOR-03。
+
+本节是B结束后的五份治理补记，**未提交、未推送、未为追填自身SHA触发新CI**；上述CI只属于已发布治理SHA，不代表这五份新补记已执行pytest。当前HEAD/origin/master/GitHub master已同步，工作区因五份补记DIRTY，暂存区空、untracked为0；原始现场证据仍LOCAL_ONLY。仅运行原24项标准库离线检查（全mock、零真实Docker调用），未在宿主运行pytest/Ruff或安装依赖。下一步交ChatGPT独立审阅本轮证据、输出偏差和正式准入缺口；不自动执行后续实验。
+
+[当前任务](docs/tasks/README.md#rss-b-phase-result) · [B现场结论](docs/tasks/BIZ-PERF-FACTOR-02-RSS-COMPAT-01.md#rss-b-phase-result) · [基线](docs/acceptance/BIZ_PERF_FACTOR_02_BASELINE.md#rss-b-phase-result)
+
+---
+
+## 历史状态与接续记录（以下发布及准备记录原文保留）
+
 <a id="rss-b-phase-current"></a>
 
 # RSS B阶段：治理正式发布及真实采集链路验收

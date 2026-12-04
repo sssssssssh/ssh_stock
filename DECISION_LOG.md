@@ -742,3 +742,29 @@ GitHub已确认Run47061952107 / attempt2 / BASE_SHA / in_progress，四个主工
 **B=NOT_STARTED，D0—D4=NOT_MEASURED，B claim未创建、1200秒预算未启动。** D1前必须Git同步/CLEAN、新SHA必需CI通过、授权有效、新鲜D0通过及正式源码/固定镜像身份符合。仍限新1App（2CPU/4GiB）+1PG17（2CPU/3GiB）+1独占卷；无额外swap/新镜像/新网络/端口；总1200秒含创建及退出、至少200秒退出预留、最多3轮完整采样、单命令5秒/每轮共享10秒、原Lease等待10秒；失败停止、不替换、不补轮。原资源、证据、stash及backup ref保留。
 
 **FULL_COLLECT_VERIFIED=NO；FORMAL_FALLBACK_VOLUME=NOT_VERIFIED。** 正式性能准入与诊断兼容性分别验收；业务根0、有效性能样本0/9、PERFORMANCE_BASELINE=NOT_MEASURED。S3/S4 BLOCKED；W05 HOLD_REAL_EXECUTION；C2 NOT_ADMITTED；R1 V4 execution_authorized=false；PERFORMANCE_OPEN。本轮不开始正式性能波次或FACTOR-03。
+
+
+<a id="dec-20261204-rss-b-phase-complete"></a>
+
+## DEC-20261204-RSS-B-PHASE-COMPLETE：诊断通过与正式性能准入分开判定
+
+日期：2026-12-04。八份已独审治理由6c7f3e2312992409d8842c3f8daed852206e9f78正式发布，同SHA四条自动CI attempt1均SUCCESS（Main47278310535、A4-1 Run47278310511、A4-2 Run47278310577、Publication47278310518）；全量8785 passed/0 failed/1原有skip、3936.76秒、90.04%。源码/测试/阈值不变，旧PG17失败和UNCONFIRMED根因保留。
+
+负责人将B授权延续至该SHA；D0通过后，仅消费一次独立B claim 5c4ef05e-43c0-4409-bf40-c751c1076579，新1App+1PG17+1卷，D1—D4诊断通过，3轮共享10秒序列4.171/3.672/3.625秒，两项Lease拒绝真实通过、无ADMITTED。含最终资源证据130.781/1200秒，200秒退出预留未削减，VHDX两类增长0、无OOM/监督故障；新容器Exit0并保留，原8容器/10卷/证据及Git备份保全。
+
+B_STAGE=PASS仅限诊断范围；OVERALL_RESULT=PARTIAL供独审：预算及资源创建前发生一次授权JSON编码读取错误，出现非敏感原始回溯输出；等义ASCII输入纠正、前后哈希保留，未重试任何失败Docker命令或重置预算，后续仅安全投影。另有本地准备/证据处理错误输出非敏感技术回溯或工具错误：包括差异核对、输入解码和证据处理的Python回溯及工具执行错误，均不涉及凭据或真实Docker stderr；完整处理事实见执行回执。不掩盖这些输出约束偏差。
+
+FULL_COLLECT_VERIFIED=NO，独立备用物理卷NOT_VERIFIED；业务镜像白名单、业务数据库/执行者及完整Lease准入尚未覆盖，正式性能准入HOLD。S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、R1 V4 execution_authorized=false、PERFORMANCE_OPEN，业务根0、样本0/9、性能NOT_MEASURED。原波次不重开；停止全量历史归档及Native开发的既有决定保持。
+
+本轮B结果补记留工作区待独审，不制造第二个自引用CI提交；原始证据仍LOCAL_ONLY，不声称跨电脑完整归档。下一步由ChatGPT审阅并决定正式CP-D准入补齐方案，不自动开始性能实验或FACTOR-03。
+
+
+<a id="dec-20261204-cpd-final-admission-01"></a>
+
+## DEC-20261204-CPD-FINAL-ADMISSION-01：归档B诊断结果并核验正式业务静态准入
+
+- 日期：2026-12-04。唯一主任务BIZ-PERF-FACTOR-02，当前子任务[BIZ-PERF-FACTOR-02-CPD-FINAL-ADMISSION-01](docs/tasks/BIZ-PERF-FACTOR-02-CPD-FINAL-ADMISSION-01.md)，CP-D HOLD。
+- 原五份治理补记与B原回执补丁一致，正式归档；B诊断门禁PASS与输出偏差PARTIAL同时保留，原始证据LOCAL_ONLY。6c7f3e23四条成功CI及8785/0/1、90.04%不归属于本轮新提交。
+- 负责人授权只读静态审查、独立候选物理卷一次小文件读写、必要离线检查器及正常提交推送。不得据此创建或启动Docker资源、数据库、ADMITTED Lease、正式collect或性能波次；旧波次、预算、资源和证据保留。
+- 独立物理备用卷、正式镜像白名单、数据库/迁移、真实执行者及Lease/collect分别核验；任一缺失保持HOLD，不以诊断App替代业务App。冻结业务和两份正式测量源码保持原SHA256。
+- 性能NOT_MEASURED、样本0/9、FACTOR-03 NOT_STARTED；S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、R1 V4 execution_authorized=false、PERFORMANCE_OPEN。
