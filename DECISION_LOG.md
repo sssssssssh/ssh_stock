@@ -637,3 +637,108 @@ G01/G02/G03/G04/G05 是治理与跨设备同步标签，不重命名既有 BIZ-P
 - A实证UUID c399f861-5fad-4cc7-a8d9-4f67f35a9f10，旧top -eo rss返回1/172ms/65字节及同RESUME-06摘要；仅内存精确白名单提取Docker缺少PID列拒绝。候选top -o pid,rss成功156ms，3进程RSS45973504 bytes，父4线程不重复，/proc辅助覆盖及KiB转bytes通过。只2次top、5.703秒、VHDX两种增长0、App Exit0/PID0/无OOM，容器保留。
 - 取舍：唯一实测命令、严格PID/RSS表头/列数/整数/唯一PID/正总量；诊断保持top_rss和固定TOP_INVALID_FORMAT，其他未知OTHER，无兼容自动重试/旧值/替代内存来源。只改监督器和原离线测试，原188项保留；标准库RED 0/6通过、GREEN6/6，不冒充正式pytest。ResourceGuard、2.75GiB、90%规则、5秒单命令/10秒共享及Lease等待、旧R6/manifest/业务/工作流均不改。
 - 新提交正式工程CI待实际验收，B当前未执行，不提前写PASS。后续条件满足才进行最多3轮D2/D3和两种D4拒绝验证，任一正常失败即退出保留、不补轮。当前FULL_COLLECT_VERIFIED=NO、独立备用物理卷NOT_VERIFIED、LIVE_ADMISSION未验证，原波次/预算/证据/stash/backup保持，LOCAL_ONLY、业务根0、样本0/9、基线NOT_MEASURED。S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、V4 execution_authorized=false及PERFORMANCE_OPEN保持，完成即交独立审阅，不进入FACTOR-03。
+
+
+### RSS-COMPAT-01 CI结果补记（2026-12-03，工作区待独立审阅）
+
+- afe15cf81b446d1fc0e23ae45ab4533d79d42be2首次四CI为3 SUCCESS/1 FAILURE：Main47061952107失败，A4-147061952024、A4-247061952101、Publication47061952065成功。8784 passed/1 failed/1原有skip、90.04%；FACTOR-02 239、Worker40、治理97全通过。唯一失败为PG17 `test_actual_pg17_catalog_digests_and_fresh_cached_plans_are_stable`，不是旧conditional-table节点，安全错误工件无匹配身份，精确原因UNCONFIRMED。
+- 按失败停止边界，B尚未执行、资源/claim/预算均0，不本地复现、不自动修复历史实现、不重跑或额外触发CI。后续Ruff/构建/前端等NOT_RUN、聚合FAIL，不能宣称完整工程通过。仅在工作区集中补记实际CI_HOLD供独立审阅，不制造另一CI提交。A已安全退出、原波次/资源/证据及预算保留，性能NOT_MEASURED、根0、有效样本0/9。
+- 工具输出一次显示短期签名工件下载链接的偏差单列；未保存于仓库或证据文件，后续仅ID/hash/安全摘要。宿主pytest/Ruff未运行、忽略缓存不重构；最终保全结果见本轮LOCAL_ONLY回执。S3/S4、W05、C2、V4及PERFORMANCE_OPEN门禁保持。
+
+
+<a id="dec-20261203-biz-perf-factor-02-ci-stability-03"></a>
+
+## DEC-20261203-BIZ-PERF-FACTOR-02-CI-STABILITY-03：保留原CI失败与资源准入停止
+
+- 负责人接受RSS源码及239项/Worker40项结果，批准仅对actual_pg17稳定性节点定位/最小整改，不改RSS、资源门槛、历史协议或业务实现。原afe15cf8 Main47061952107 attempt 1 FAILURE及另三条SUCCESS保持；原节点阶段/断言/精确根因UNCONFIRMED，不将8.104秒或其他节点异常归因于它。
+- 负责人另批本轮独立1App/1PG17/1卷及1800秒含退出预算，并将未使用B授权条件式延续至新SHA；B仍以实际整改、新SHA四CI成功、RSS不变、新鲜D0为前提，两个阶段独立且不并行，不启动性能波次。
+- 实际资源创建前宿主可用5525151744 bytes（5.15GiB）低于10GiB，故不创建资源或启动资源预算；Docker可达、镜像匹配、六停止容器及九卷保留。取舍：保持RESOURCE_DEFERRED/CI_HOLD，不降低门槛、清理旧资源、在宿主运行测试或制造无修复提交。当前资源不足不解释历史失败。
+- 五份已审阅文档差异逐字节保护后追加本轮接续，正式代码/测试未改，PG17实际调用0。旧RSS回执写入被策略拒绝，当前无正常审批入口，未换工具重试。原证据LOCAL_ONLY、两波次/预算/lease、stash/backup ref不改；S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、V4 execution_authorized=false、PERFORMANCE_OPEN及业务根0/样本0/9保持。下一步恢复合格资源后在现有批准范围内核验接续，不自动扩大实验。
+
+
+### CI-STABILITY-03接续资源复查（2026-12-03）
+
+负责人要求沿未使用授权接续。本地HEAD、origin/master、GitHub master仍为afe15cf81b446d1fc0e23ae45ab4533d79d42be2，当前仍只有治理接续差异。新鲜只读检查：宿主实际可用内存1784983552 bytes（约1.66GiB），未达10GiB；Docker Linux可达、12CPU/16589733888 bytes，六个历史容器均未运行、九卷仍在，VHDX身份不变。上述是本次复查，上文5.15GiB为前一次观察。保持RESOURCE_DEFERRED/CI_HOLD；PG17复现及B均未启动，资源claim不存在、原1800秒预算未启动，新资源/测试/提交/推送均0。不降低门槛、不重建准备工具或重启历史容器；待宿主可用内存实际达到10GiB后，在既有授权范围内复核接续。原PG17根因仍UNCONFIRMED，性能NOT_MEASURED。
+
+
+<a id="dec-20261204-biz-perf-factor-02-ci-stability-03-not-reproduced"></a>
+
+## DEC-20261204-BIZ-PERF-FACTOR-02-CI-STABILITY-03-NOT-REPRODUCED：保留未复现历史失败并停止强行整改
+
+- 宿主可用12.90GiB后沿负责人批准范围启动唯一独立PG17复现资源；原节点1次与四项模块全部通过，共5次真实调用，原目标执行2次。统计/计划/模式/结果及原负例保持，未取得原CI具体阶段或根因；NOT_REPRODUCED / HISTORICAL_ROOT_CAUSE_UNCONFIRMED，不将观察到的默认autoanalyze变化、正确fallback或本地pytest捕获兼容现象归为历史首因。
+- 取舍：执行任务书第12.4/17节无可证实缺陷时不强改测试、不制造提交的分支。源码/测试/协议/pin/RSS/阈值/工作流不变；旧Main失败与三辅助成功保留，不自动重跑。治理集中记录实际结果，待独立审阅决定同SHA一次工程复验或明确诊断补强，不提前启动B。
+- 新1App/1PG/1卷总时钟1544.765秒，低于1800秒，退出剩余255.235秒；256监督样本、最大实际间隔6.406秒，VHDX两种增长0、无OOM/监督故障。App→PG均Exit0/PID0并保留，旧资源/证据/缓存/备份保护；本轮claim已消费，不重建或重置预算。先前两次收集调用失败及有限收集诊断、一次导入探针5秒超时均保留，不计为通过或性能样本。
+- B条件式授权仅保留未执行资格，不因定向通过而代替新SHA四CI门禁；S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、V4 execution_authorized=false、PERFORMANCE_OPEN和性能NOT_MEASURED/业务根0/样本0/9保持。完成本轮回执后独立审阅，不进入FACTOR-03。
+
+
+<a id="dec-20261204-ci-stability-04-evidence-hold"></a>
+
+## DEC-20261204-CI-STABILITY-04：原始资源指标口径差异先审阅（未提交）
+
+在afe15cf81b446d1fc0e23ae45ab4533d79d42be2上，原JUnit指定哈希和真实1+4项PG17通过记录匹配。复核发现旧回执所称cgroup峰值实际对应memory.current采样最大值，原始memory.peak记录更高但未超资源门槛。按CI-STABILITY-04 A1统计差异停止要求，保持EVIDENCE_INCONSISTENT/CI_HOLD，原始证据、旧回执及既有决策不改写；不把标签差异推导为历史PG17失败根因或资源超限。
+
+本轮未触发原SHA完整重跑，保留Main attempt 1 FAILURE及三辅助SUCCESS；插件现有接口不提供整轮重跑，浏览器导航超时，未调用部分重跑替代。仅治理工作区补记，源码/测试、RSS及安全门禁不改，不产生无意义提交。原资源claim/波次保持封闭，B未准入，预算不重置；旧RSS回执的策略拒绝仍保留，未换工具重试。下一步独立审阅确认指标口径及受支持的整轮复验入口；同SHA通过也不自动修改B原新SHA条件。性能仍NOT_MEASURED，不进入FACTOR-03。
+
+见[本轮任务](docs/tasks/BIZ-PERF-FACTOR-02-CI-STABILITY-04.md)和[当前状态](PROJECT_STATUS.md#ci-stability-04-current)。
+
+
+<a id="dec-20261204-ci-stability-04-resume-01-reporting-correction"></a>
+
+## DEC-20261204-CI-STABILITY-04-RESUME-01：更正资源指标并解除报告口径阻塞（未提交）
+
+ChatGPT已独立审阅原始资源及JUnit，本轮只读复核一致。总记录256，App/PG有效采样255/256、OOM均0。App sampled_memory_current_max_bytes=292491264、recorded_memory_peak_max_bytes=294645760（差2154496）；PG分别137314304、140374016（差3059712）。旧max_cgroup对应memory.current采样最大值，不能当作完整生命周期峰值；memory.peak本次只表示原始记录读取到的内核高水位最大值。原始数据、旧回执及JUnit未改，两份JUnit仍1 passed/4 passed且哈希匹配；未重新测试PG17。
+
+原CI-STABILITY-03第2.1/9/14节、负责人授权、claim及监督配置已核对：App/PG各2CPU、4GiB/3GiB，无额外swap，App RSS<2.75GiB、临时监督current<各90%内存；两类内存指标分别比较均未超限。1544.765/1800秒，退出剩255.235秒，配置预留200秒高于授权最低180秒；VHDX两类增长0、监督故障0，Exit0/PID0/Restart0/无OOM，资源保留。原A4未另外设置数值化最大相邻采样间隔，监督采样后等待5秒，实际最大间隔6.406秒；不将该等待误读为5秒硬间隔，也不改变原5秒Docker/10秒共享采样及Lease合同。
+
+负责人依据ChatGPT独立审阅及原合同无超限的条件明确授权解除A1；本轮核验满足，A1_REPORTING_BLOCKER=RESOLVED。保留旧回执、原始数据、失败CI和历史决定，追加更正，不将报告缺陷当作原PG17失败根因。原一次完整Main复验授权未消费，当前只受执行渠道限制：gh不可用、连接器无整轮重跑、Chrome附加要求network policy；未更改客户端或权限，已给出官方Re-run all jobs手动交接。无真实代码修复则治理继续未提交，不造新SHA；同SHA成功也不自动替换B原新SHA四CI条件。原资源/预算/门禁保留，性能仍NOT_MEASURED，不启动B或FACTOR-03。
+
+[当前状态](PROJECT_STATUS.md#ci-stability-04-resume-01-current) · [接续任务](docs/tasks/BIZ-PERF-FACTOR-02-CI-STABILITY-04-RESUME-01.md)。
+
+
+## CI-STABILITY-04-RESUME-01完整复验授权消费补记
+
+负责人已确认原Run47061952107官方Re-run all jobs一次；实际queued、SHA未变。原一次复验授权已消费，随后只查询该Run，API暂未确认attempt2前不伪报任务范围，禁止再次触发。A1已解除但工程CI_HOLD保持至实际结果及独立审阅；不修改B原准入条件。
+
+
+## Main attempt2真实调度接续
+
+GitHub已确认Run47061952107 / attempt2 / BASE_SHA / in_progress，四个主工程Job均为新ID，初始整轮任务集合匹配，最终结果待测。原一次完整授权已消费，不重复触发；此前queued/attempt1观察及手动等待记录只属历史。Job列表读取超时单独记录，不当作CI失败。A1已解除，原PG17根因UNCONFIRMED，B未开始，业务根0/样本0/9/性能NOT_MEASURED。
+
+
+## attempt2当前接续检查点
+
+原Main47061952107的attempt2及BASE_SHA已确认，工作流仍in_progress。负责人唯一一次完整重跑已消费授权，初始四主Job新ID匹配；当前Job列表/专属列表持续超时，单Job步骤为空或超时，因此pytest、原PG17节点、覆盖率、最终路由/聚合门禁均NOT_MEASURED。不能将旧queued快照当现状，也不把接口读取失败当CI测试失败。只接续同一Run/attempt2，不再次触发。A1已解除，历史根因UNCONFIRMED；治理未提交，B未启动/业务根0/样本0/9/性能NOT_MEASURED。
+
+
+<a id="dec-20261204-factor02-governance-closeout-01"></a>
+
+## DEC-20261204-FACTOR02-GOVERNANCE-CLOSEOUT-01：同SHA复验通过及RSS B准入准备
+
+正式基准afe15cf81b446d1fc0e23ae45ab4533d79d42be2；Main47061952107 attempt2完整SUCCESS，实际8785 passed/0 failed/1原有skip、90.04%，原PG17目标8.050秒真实PASS、同模块4/4。同SHA的A4-1（Run47061952024）、A4-2（Run47061952101）及Publication（Run47061952065）均为原attempt1 SUCCESS；唯一完整Re-run授权已消费，本轮没有再触发CI。Ruff、Alembic current=heads=0058_data_publication、Compose、Worker/原子发布、前端及最终聚合实际PASS，无强制步骤跳过；可选实验SKIPPED仍如实保留。
+
+原Main attempt1失败和历史资源/证据/回执不改写，历史PG17失败未在本地或当前CI复验中重现；HISTORICAL_ROOT_CAUSE=UNCONFIRMED，ROOT_CAUSE_CONFIRMED_FIXED=NO。A1_REPORTING_BLOCKER=RESOLVED，current/peak正式更正保留，无新PG17源码/测试修复。依负责人本轮治理任务确认RSS修复工程条件已满足；B仍NOT_STARTED，需要Git同步/CLEAN、源码身份与新鲜D0等原准入。业务根0/样本0/9/性能NOT_MEASURED，S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、V4 execution_authorized=false、PERFORMANCE_OPEN保持。只治理、不提交推送、不建资源、不开始B或FACTOR-03，完成后交ChatGPT独立审阅。
+
+本决策依据实际GitHub API、Main test步骤日志、脱敏JUnit及路由/Worker工件核验，非仅工作流绿色：8785 passed/0 failed/1原有skip、3755.58秒、覆盖率90.04%；原目标PASS8.050秒，完整路由及最终聚合PASS。Main capacity、A4-1 isolated-baseline、A4-2 laboratory/a42-acceptance-gate、Publication candidate-performance等实验Job跳过，不能转成容量/性能通过。
+
+取舍：RSS代码工程条件按负责人最新任务已满足，解除此前工程CI_HOLD，不要求无证实缺陷的新源码修改或新SHA。历史失败根因仍未知，不宣称ROOT_CAUSE_FIXED。A1报告定义已更正且原资源合同无超限；原始current/peak记录、旧失败及旧决定不回写。
+
+下一步仅登记BIZ-PERF-FACTOR-02-RSS-COMPAT-01-B-PHASE；仍需独审、正常治理发布/同步CLEAN、新鲜D0、当前身份、监督及退出前置。当前八份治理未提交，远端新clone尚不含本轮补记；不把本地文档齐备声称为云端发布完成。B资源和1200秒原预算不增加，历史资源/预算不复用。因本轮仅文档授权且B现场条件未验证，不启动B或正式性能。既有所有长期安全门禁继续保持。
+
+[当前状态](PROJECT_STATUS.md#factor02-governance-closeout-current) · [当前入口](docs/tasks/README.md#factor02-governance-closeout-current) · [下一阶段任务入口](docs/tasks/BIZ-PERF-FACTOR-02-RSS-COMPAT-01.md#rss-compat-01-b-phase-next)。
+
+
+<a id="dec-20261204-rss-b-phase-publication"></a>
+
+## DEC-20261204-RSS-B-PHASE-PUBLICATION：发布已独审治理并保留B准入边界
+
+唯一任务：**BIZ-PERF-FACTOR-02**。当前子任务 **BIZ-PERF-FACTOR-02-RSS-COMPAT-01-B-PHASE**；检查点 **CP-D / GOVERNANCE_PUBLICATION_PENDING / B_NOT_STARTED / WAVE_CLOSED**。
+
+2026-12-04负责人任务书确认：**GOVERNANCE-CLOSEOUT-01=REVIEW_PASS；CI-STABILITY-04=CLOSED；ENGINEERING_CI_HOLD=RELEASED**。八份治理文档8/8已独立审阅，历史内容保全；本次按授权准备正常提交和推送这八份文档，非治理源码、测试、依赖及安全阈值保持原身份。
+
+发布前正式基准为 **afe15cf81b446d1fc0e23ae45ab4533d79d42be2**。该SHA的Main47061952107 attempt2及三条辅助CI通过；8785 passed、0 failed、1原有skipped、90.04%仅属于该SHA。**新治理提交CI=PENDING，尚无新提交实际结果，不预填新SHA或将旧CI归属新SHA。** 历史attempt1失败保留，历史PG17根因UNCONFIRMED；RSS实际故障根因CONFIRMED、正式修复PASS。
+
+下一执行步骤为本B阶段G1治理发布→G2新SHA四条工程CI→核对新SHA授权适用范围→新鲜D0→D1—D4→安全退出。原B_PLAN及历史准备副本原样保留；其“首次CI”旧门禁的接续依据为本轮负责人已审阅工程条件和新治理SHA实际CI，不改写原attempt1。新SHA如不在旧授权明确范围内，集中申请一次授权延续，资源数量及预算不增加。
+
+**B=NOT_STARTED，D0—D4=NOT_MEASURED，B claim未创建、1200秒预算未启动。** D1前必须Git同步/CLEAN、新SHA必需CI通过、授权有效、新鲜D0通过及正式源码/固定镜像身份符合。仍限新1App（2CPU/4GiB）+1PG17（2CPU/3GiB）+1独占卷；无额外swap/新镜像/新网络/端口；总1200秒含创建及退出、至少200秒退出预留、最多3轮完整采样、单命令5秒/每轮共享10秒、原Lease等待10秒；失败停止、不替换、不补轮。原资源、证据、stash及backup ref保留。
+
+**FULL_COLLECT_VERIFIED=NO；FORMAL_FALLBACK_VOLUME=NOT_VERIFIED。** 正式性能准入与诊断兼容性分别验收；业务根0、有效性能样本0/9、PERFORMANCE_BASELINE=NOT_MEASURED。S3/S4 BLOCKED；W05 HOLD_REAL_EXECUTION；C2 NOT_ADMITTED；R1 V4 execution_authorized=false；PERFORMANCE_OPEN。本轮不开始正式性能波次或FACTOR-03。
