@@ -55,7 +55,10 @@ Additional tests cover wrong business/harness/image binding, missing image confi
 future/NaN/Infinity/bool time, hard deadline, snapshot freshness, unknown metrics,
 all collect fields, unchanged ResourceGuard floors/growth rejection, malformed
 input, path traversal/reparse refusal, safe CLI failures and a non-authorizing
-positive static fixture. ADMITTED appears only as an in-memory test dictionary.
+positive static fixture. ADMITTED is an offline test fixture only. The CLI
+negative also serializes that nested fixture into a temporary facts JSON,
+removed with its test directory. It is never issued to a supervisor, written
+as an operational lease file, or consumed by a business runner.
 
 ## Existing-contract verification plan
 
