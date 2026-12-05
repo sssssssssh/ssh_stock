@@ -1,8 +1,8 @@
 """FACTOR-02 only, one reviewed eight-hour baseline wave. Import is inert.
 
-No live approval exists in this revision. Both source-controlled gates must be
-reviewed before --execute can reach any file/resource creation. Offline tests
-replace Host methods; they do not issue operational leases or create resources.
+The reviewed source gates bind one synthetic-baseline Wave. A separately deployed
+read-only owner scope, final-SHA review and fresh admission remain mandatory.
+Offline tests replace Host methods; they issue no operational leases or resources.
 """
 
 import argparse
@@ -22,10 +22,14 @@ from scripts.factor02_measurement import GIB, require, write_new
 
 # A reviewed source activation binds one specific new Wave, independently of
 # ordinary CLI/config fields. None is not permission. No environment override.
-APPROVED_WAVE_ID = None
+APPROVED_WAVE_ID = "f129cd9d-a474-42b8-9f35-1e25a6052583"
 # Independently deployed, read-only owner approval. Never supplied by CLI/env.
 # Deploy after the activated Harness has its final SHA; no self-SHA cycle.
-APPROVED_SCOPE_PATH = None
+APPROVED_SCOPE_PATH = (
+    "S:/work/project/ssh_stock.codex_tmp/"
+    "factor02_approvals/"
+    "f129cd9d-a474-42b8-9f35-1e25a6052583.json"
+)
 SCALES = ("Smoke",)*3 + ("Small",)*3 + ("Medium",)*3
 
 

@@ -434,12 +434,58 @@ class LauncherTests(unittest.TestCase):
             self.assertEqual(hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest(), digest)
         v6 = json.loads(Path("docs/acceptance/factor02_measurement_sources_v6.json")
                         .read_text(encoding="utf-8"))
-        self.assertEqual(v6["sources"], admission.PINNED_SOURCES)
-        self.assertEqual(v6["schema"], admission.SOURCE_CONTRACT_VERSION)
+        self.assertEqual(v6["sources"], admission.HISTORICAL_V6_PINNED_SOURCES)
+        self.assertEqual(v6["schema"], "factor02.measurement-sources.v6")
         self.assertIs(v6["execution_authorized"], False)
         for path, digest in v6["sources"].items():
+            raw = subprocess.check_output([
+                "git", "show", "57abe299342345a65585ea91ef7cd9b48f712969:"+path], timeout=5)
+            self.assertEqual(hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest(), digest)
+        v7 = json.loads(Path("docs/acceptance/factor02_measurement_sources_v7.json")
+                        .read_text(encoding="utf-8"))
+        self.assertEqual(v7["sources"], admission.PINNED_SOURCES)
+        self.assertEqual(v7["schema"], admission.SOURCE_CONTRACT_VERSION)
+        self.assertEqual(v7["historical_contracts"]["v6"],
+                         "57abe299342345a65585ea91ef7cd9b48f712969")
+        self.assertEqual(v7["purpose"], "OFFLINE_INTEGRITY_ONLY")
+        self.assertIs(v7["execution_authorized"], False)
+        for path, digest in v7["sources"].items():
             raw = Path(path).read_bytes().replace(b"\r\n", b"\n")
             self.assertEqual(hashlib.sha256(raw).hexdigest(), digest)
+
+
+class ActivationContractTests(unittest.TestCase):
+    def test_reviewed_activation_still_rejects_missing_independent_owner_scope(self):
+        self.assertEqual(runtime.APPROVED_POLICY_SHA256,
+                         "14931b7c4b0012b7387eb8c1b0cccb6801dfd388f5441c32c943af6ea6ca694c")
+        self.assertEqual(runtime.require_policy(), runtime.APPROVED_POLICY_SHA256)
+        self.assertEqual(launcher.APPROVED_WAVE_ID, "f129cd9d-a474-42b8-9f35-1e25a6052583")
+        self.assertEqual(launcher.APPROVED_SCOPE_PATH,
+                         "S:/work/project/ssh_stock.codex_tmp/factor02_approvals/"
+                         "f129cd9d-a474-42b8-9f35-1e25a6052583.json")
+        with tempfile.TemporaryDirectory() as directory:
+            missing = Path(directory)/"not-deployed.json"
+            host = Mock(spec=launcher.Host)
+            with patch.object(launcher, "APPROVED_SCOPE_PATH", str(missing)):
+                with self.assertRaises(FileNotFoundError):
+                    launcher.Launcher(dict(wave_id=launcher.APPROVED_WAVE_ID), host).run()
+            self.assertFalse(missing.exists())
+            for operation in (host.prepare, host.volume, host.create, host.start, host.persist):
+                operation.assert_not_called()
+
+    def test_v7_current_source_integrity_rejects_each_unapproved_source_change(self):
+        from scripts import factor02_cpd_admission as admission
+
+        root = Path.cwd()
+        self.assertTrue(admission.repository_facts(root)["pinned_sources_verified"])
+        read = admission.read_regular
+        for relative in admission.PINNED_SOURCES:
+            def changed(root, name, target=relative):
+                raw = read(root, name)
+                return raw+b"\n" if str(name) == target else raw
+            with self.subTest(source=relative), patch.object(admission, "read_regular", changed):
+                self.assertFalse(admission.repository_facts(root)["pinned_sources_verified"])
+        self.assertIsNone(admission.APPROVED_IMAGE_ALLOWLIST)
 
 
 class FinalSafetyTests(unittest.TestCase):
@@ -668,7 +714,7 @@ class FinalSafetyTests(unittest.TestCase):
 
     def test_real_approval_gate_is_default_closed_and_rejects_writable_or_replaced_scope(self):
         self.scope_grant.stop()
-        with self.assertRaises(ValueError):
+        with patch.object(launcher, "APPROVED_SCOPE_PATH", None), self.assertRaises(ValueError):
             launcher.approved_scope()
         path = Path(self.directory.name)/"approval.json"
         measurement.write_new(path, dict(schema="factor02.approved-scope.v1",

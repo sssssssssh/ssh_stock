@@ -1,3 +1,29 @@
+<a id="factor02-live-baseline-wave-01-current"></a>
+
+# FACTOR-02正式合成基线：策略已激活，最终执行SHA待工程验收
+
+唯一任务：**BIZ-PERF-FACTOR-02**。当前子任务 **BIZ-PERF-FACTOR-02-LIVE-BASELINE-WAVE-01**；检查点 **CP-B / SOURCE_ACTIVATED / CI_PENDING / FINAL_SHA_REVIEW_PENDING / NEW_WAVE_NOT_STARTED**。
+
+57abe299342345a65585ea91ef7cd9b48f712969的Main [47485263149](https://github.com/sssssssssh/ssh_stock/actions/runs/47485263149)、A4-1 [47485263175](https://github.com/sssssssssh/ssh_stock/actions/runs/47485263175)、A4-2 [47485263314](https://github.com/sssssssssh/ssh_stock/actions/runs/47485263314)、Publication [47485263150](https://github.com/sssssssssh/ssh_stock/actions/runs/47485263150)均attempt 2 SUCCESS，ChatGPT独立审阅REVIEW_PASS。完整pytest8903 passed/0 failed/0 errors/1原有skipped、覆盖率90.04%、2791.82秒；Main test全部63步骤和最终聚合145715406967通过。安全JUnit SHA256为4fafabc725dd235fc221d457567df28fa3c7c87d7e9c0821201410bee9343c03。以上结果仅属于57abe299；attempt 1失败及历史偶发故障的UNCONFIRMED根因保留，不追溯改判。本轮激活后新SHA CI=PENDING_AT_COMMIT，最终SHA和四条真实结果由执行回执绑定，不额外提交追填自身SHA。
+
+负责人于2026-12-05明确接受固定镜像完整历史构建、依赖供应链和Registry manifest未完全核验，以及Windows正式业务挂载权限与完整collect待真实准入的限定风险；批准仅FACTOR02_SYNTHETIC_BASELINE_9的源码策略激活和v7来源接续。固定App449a25e242f2714e6bd71dba96449018f401d31642223f4e4b158c351b50f696、PG40865bc877a289da75963d97d72b59633f639fc5af7a4e856bfa3714cae5b536已重新读取本地ID与linux/amd64，不能等同于完整供应链认证；不拉取、构建或替换镜像。Artifact15935962641五处凭据样式均精确对应外部目标拒绝测试的合成夹具，未保存原始ZIP或输出真实凭据。
+
+APPROVED_POLICY_SHA256固定14931b7c4b0012b7387eb8c1b0cccb6801dfd388f5441c32c943af6ea6ca694c；APPROVED_WAVE_ID固定f129cd9d-a474-42b8-9f35-1e25a6052583，APPROVED_SCOPE_PATH绑定任务书指定的独立只读负责人批准入口。CANDIDATE_POLICY原内容不改。来源以[v7固定合同](../acceptance/factor02_measurement_sources_v7.json)接续，v1-v6原manifest、原哈希及对应Git blob保留；v6继续核验57abe299，v7仅OFFLINE_INTEGRITY_ONLY，静态sidecar不授运行权。
+
+120项标准库unittest通过，无失败/错误/跳过（不是宿主pytest）；保留原118项并增加激活后缺失独立批准记录仍拒绝及逐源码篡改拒绝验证。旧关闭负例显式隔离None条件，不弱化可写、篡改、链接、身份及权限拒绝。负责人另批唯一最小Ruff容器，实际0.16.4全目录无缓存PASS，7.204/180秒，两类VHDX增长0，容器退出保留；无新PG/卷/镜像/网络，不启动历史容器。
+
+正式新Wave尚未创建/消费；一次Launcher调用上限、原9臂和8小时预算保持。先完成新SHA四条完整CI及独立审阅，再核验新鲜现场，由负责人独立批准并部署只读scope及明确不超过8小时的期限。Codex不自行批准或部署信任根，不预建三个最终Wave目录，不签发ADMITTED或调用正式Launcher。资源与路径、真实collect、Windows挂载、PG17物理身份、ResourceGuard、Lease和事务/发布/输出等价性仍须运行现场实际通过。范围见[正式任务书](BIZ-PERF-FACTOR-02-LIVE-BASELINE-WAVE-01.md)。
+
+原12停止容器/11卷、1718 tracked基线、441项既有证据索引、原波次11份及上一阶段70份证据、stash/backup ref和pytest缓存已复核保留；本轮仅增加获批Ruff容器。冻结backend/config/migrations、RSS、原Guard阈值、Lease和CI保持。原始证据仍LOCAL_ONLY，不声称已跨电脑归档。旧Wave封闭、不重置原预算；停止全量历史归档及Native开发的既有决定保持。
+
+OWNER_POLICY_APPROVAL=APPROVED_LIMITED_SYNTHETIC；FINAL_SHA_ENGINEERING_CI=PENDING_AT_COMMIT；OWNER_SCOPE_DEPLOYMENT=PENDING；WAVE_AUTHORIZATION=NOT_CONSUMED；FULL_COLLECT_VERIFIED=NO；REAL_ADMITTED_LEASE_ISSUED=NO；BUSINESS_ROOT_RUNS=0；VALID_PERFORMANCE_SAMPLES=0/9；PERFORMANCE_BASELINE=NOT_MEASURED。S3/S4 BLOCKED；W05 HOLD_REAL_EXECUTION；C2 NOT_ADMITTED；R1 V4 execution_authorized=false；PERFORMANCE_OPEN；FACTOR-03=NOT_STARTED。
+
+下一步仅本轮最终执行SHA完整工程验收和独立审阅，随后才进入独立scope部署及CP-C/CP-D。任何必需CI失败即停，不擅自重跑或创建正式资源；该阶段不能用57abe299旧CI代替新执行SHA。
+
+---
+
+## 历史任务与接续原文（FIX-05原文保留）
+
 <a id="cpd-final-admission-fix-05-current"></a>
 
 # CP-D FIX-05：Supervisor备用持久化接续，工程CI待验证

@@ -839,3 +839,16 @@ S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、R1 V4 execution_auth
 12项新增及118项合计标准库测试通过，Ruff0.16.4固定镜像全目录无缓存通过；负责人条件式授权仅消费1个新隔离Ruff容器、6.469/180秒、VHDX两类增长0，退出保留，无PG/卷/镜像/网络新增，不启动旧资源。新v6固定身份接续、v1-v5及406份原证据保持。冻结业务/RSS/ResourceGuard/时间/Lease边界不变；当前新SHA CI=PENDING_AT_COMMIT，真实最终结果由回执绑定，不额外提交追填。
 
 停止全量归档与Native开发的旧决定保持；S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、R1 V4 execution_authorized=false、PERFORMANCE_OPEN，业务根0、样本0/9、性能NOT_MEASURED。策略、Wave和独立批准门禁仍None；不启动性能实验。完整工程和独立审阅后才考虑拟议LIVE-BASELINE-WAVE-01批准。
+
+
+## DEC-20261205-FACTOR02-LIVE-BASELINE-WAVE-01：有限策略激活与独立最终运行批准分离
+
+57abe299342345a65585ea91ef7cd9b48f712969四条CI均attempt 2 SUCCESS，Main8903 passed/1原有skip、90.04%、2791.82秒及最终聚合通过，ChatGPT REVIEW_PASS；attempt 1失败和历史偶发根因UNCONFIRMED原事实保留。本次新SHA不能继承这些工程结果，四条完整CI在提交时PENDING，最终结果由执行回执绑定。
+
+负责人于2026-12-05明确接受固定App/PG镜像完整历史构建、依赖供应链、Registry来源未完整验证以及Windows正式挂载权限/full collect待准入的限定风险，仅批准FACTOR02_SYNTHETIC_BASELINE_9三个源码入口激活和v7来源接续。候选策略14931b7c4b0012b7387eb8c1b0cccb6801dfd388f5441c32c943af6ea6ca694c内容不改；Wave固定f129cd9d-a474-42b8-9f35-1e25a6052583，独立只读scope入口固定。工件15935962641五处样式已逐项对应明确合成拒绝夹具，不认定为真实凭据泄露，原始ZIP未落盘。
+
+选择保留v1-v6原manifest和原Git身份，v7固定当前来源；v6转为57abe299历史blob核验，当前合法激活不覆盖旧pin。静态sidecar仍OFFLINE_INTEGRITY_ONLY，execution_authorized=false。120项标准库测试通过，旧关闭负例显式None隔离，原拒绝断言保留；唯一另批Ruff容器实际0.16.4无缓存全目录通过，7.204秒/180秒，两类VHDX增长0，退出保留，不启动旧资源。
+
+本次源码激活不是运行信任根：新最终SHA四条CI和独立审阅通过后，核验新鲜现场，负责人独立批准/部署只读scope并明确≤8小时期限。Codex不自行生成批准和部署信任根；新Wave未创建、一次调用未消费，三个最终目录不预建。任一必需CI失败即停，不擅自重跑。原资源、Wave、预算和证据保留，不重置或补臂；原始证据LOCAL_ONLY。
+
+冻结业务、RSS、Guard阈值、Lease、CI及全部性能预算不变；不进行算法优化、生产访问或新辅助框架开发。停止全量历史归档和Native开发的既有决定保持。S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、R1 V4 execution_authorized=false和PERFORMANCE_OPEN保持；当前业务根0、样本0/9、性能NOT_MEASURED，FACTOR-03不启动。

@@ -1,3 +1,19 @@
+<a id="factor02-current-roadmap"></a>
+
+# 当前推进指针：FACTOR-02合成基线，等待激活后最终SHA验收
+
+截至2026-12-05，唯一主任务BIZ-PERF-FACTOR-02，当前LIVE-BASELINE-WAVE-01处于CP-B。
+57abe299四条attempt 2 CI成功、8903 passed/1原有skip、90.04%及ChatGPT REVIEW_PASS仅属于该SHA。
+负责人已接受固定镜像来源及Windows正式运行域尚待核验的限定风险，批准三个源码入口及v7接续。
+本次激活后的最终执行SHA须四条完整CI及独立审阅，之后由负责人独立部署只读scope、明确期限，
+才能经真实CP-D准入进入Smoke/Small/Medium各三次合成baseline；当前0/9、NOT_MEASURED。
+不自动开始FACTOR-03；整链百万行/1、3、12月配对及中位数至少30%改善目标仍PERFORMANCE_OPEN。
+S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED及R1 V4无执行权保持。
+长期批准能力分级与下方v1.1内容不改，历史“下一阶段/本轮”保留原日期语境；实际入口见
+[当前状态](PROJECT_STATUS.md#factor02-live-baseline-wave-01-current)及[任务](docs/tasks/README.md#factor02-live-baseline-wave-01-current)。
+
+---
+
 # ssh_stock 项目整体路线图
 
 <a id="roadmap-reviewed-proposal"></a>
