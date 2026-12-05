@@ -426,10 +426,18 @@ class LauncherTests(unittest.TestCase):
             self.assertEqual(hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest(), digest)
         v5 = json.loads(Path("docs/acceptance/factor02_measurement_sources_v5.json")
                         .read_text(encoding="utf-8"))
-        self.assertEqual(v5["sources"], admission.PINNED_SOURCES)
-        self.assertEqual(v5["schema"], admission.SOURCE_CONTRACT_VERSION)
+        self.assertEqual(v5["sources"], admission.HISTORICAL_V5_PINNED_SOURCES)
         self.assertIs(v5["execution_authorized"], False)
         for path, digest in v5["sources"].items():
+            raw = subprocess.check_output([
+                "git", "show", "83dd3a588bc0953f45db52de5919989be77b159b:"+path], timeout=5)
+            self.assertEqual(hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest(), digest)
+        v6 = json.loads(Path("docs/acceptance/factor02_measurement_sources_v6.json")
+                        .read_text(encoding="utf-8"))
+        self.assertEqual(v6["sources"], admission.PINNED_SOURCES)
+        self.assertEqual(v6["schema"], admission.SOURCE_CONTRACT_VERSION)
+        self.assertIs(v6["execution_authorized"], False)
+        for path, digest in v6["sources"].items():
             raw = Path(path).read_bytes().replace(b"\r\n", b"\n")
             self.assertEqual(hashlib.sha256(raw).hexdigest(), digest)
 
@@ -1089,6 +1097,240 @@ class StorageOwnershipTests(unittest.TestCase):
         self.assertEqual(host.events.count("stop"), 1)
         self.assertEqual(read_json(Path(self.record["fallback"])/"wave.complete.json")
                          ["primary_error_code"], "F02_OUTPUT_READBACK")
+
+
+class SupervisorPersistenceTests(unittest.TestCase):
+    setUp = LauncherTests.setUp
+    real_host = StorageOwnershipTests.real_host
+    prepared = StorageOwnershipTests.prepared
+    files = StorageOwnershipTests.files
+    assert_no_resources = StorageOwnershipTests.assert_no_resources
+
+    def persist(self, host, name, value):
+        guard = supervisor.OUTPUT_GUARD.set(host.guard_output)
+        writer = supervisor.RESULT_WRITER.set(host.write_output)
+        try:
+            return supervisor.persist_result(Path(self.record["evidence"])/name,
+                                             self.record["fallback"], value)
+        finally:
+            supervisor.RESULT_WRITER.reset(writer)
+            supervisor.OUTPUT_GUARD.reset(guard)
+
+    def report(self):
+        return dict(status="COMPLETE", run_id=fixtures.RUN, wave_id=fixtures.WAVE,
+                    arm_index=1, cleanup="RETAINED", docker_failures=[dict(
+                        docker_operation="stats", stderr_class="OTHER", return_code=1)])
+
+    def test_default_supervisor_reuses_known_guard_classification_and_full_diagnostics(self):
+        host = self.prepared()
+        actual = host.guard_output
+        for code in sorted(supervisor.OUTPUT_ERROR_CODES):
+            def guard(path, code=code):
+                if Path(path).parent == Path(self.record["evidence"]):
+                    raise ValueError(code)
+                return actual(path)
+            with self.subTest(code=code), patch.object(host, "guard_output", side_effect=guard):
+                result = self.persist(host, code+".json", self.report())
+            self.assertEqual(result["status"], "UNCONFIRMED")
+            self.assertEqual(result["primary_error_code"], code)
+            self.assertEqual(result["docker_failures"], self.report()["docker_failures"])
+            self.assertEqual(result["run_id"], fixtures.RUN)
+            self.assertEqual(result["wave_id"], fixtures.WAVE)
+            self.assertEqual(read_json(Path(self.record["fallback"])/(code+".json")), result)
+        self.assert_no_resources(host)
+
+    def test_inaccessible_primary_uses_owned_independent_backup(self):
+        host = self.prepared()
+        original = host.directory_identity
+        def identity(path):
+            if Path(path) == Path(self.record["evidence"]):
+                raise PermissionError("synthetic private detail")
+            return original(path)
+        with patch.object(host, "directory_identity", side_effect=identity):
+            result = self.persist(host, "unavailable.json", self.report())
+        self.assertEqual(result["primary_error_code"], "F02_OUTPUT_IDENTITY")
+        self.assertEqual(result["status"], "UNCONFIRMED")
+        self.assertNotIn("private detail", json.dumps(result))
+
+    def test_actual_write_and_readback_failures_cannot_report_complete(self):
+        host = self.prepared()
+        actual = launcher.write_new
+        for mode in ("write", "readback"):
+            def write(path, value, mode=mode):
+                if Path(path).parent == Path(self.record["evidence"]):
+                    if mode == "write":
+                        raise OSError("synthetic private detail")
+                    return actual(path, dict(status="INVALID"))
+                return actual(path, value)
+            with self.subTest(mode=mode), patch.object(launcher, "write_new", side_effect=write):
+                result = self.persist(host, mode+".json", self.report())
+            self.assertEqual(result["primary_error_code"],
+                             "F02_OUTPUT_"+("WRITE" if mode == "write" else "READBACK"))
+            self.assertEqual(result["status"], "UNCONFIRMED")
+
+    def test_unowned_primary_has_zero_writes_and_owned_backup_remains_independent(self):
+        host = self.prepared()
+        host.owned.pop("evidence")
+        before = self.files()
+        result = self.persist(host, "unowned-primary.json", self.report())
+        self.assertEqual(result["primary_error_code"], "F02_OUTPUT_UNOWNED")
+        after = self.files()
+        self.assertEqual({k:v for k,v in after.items() if not k.endswith("unowned-primary.json")},
+                         before)
+        self.assertFalse((Path(self.record["evidence"])/"unowned-primary.json").exists())
+
+    def test_unowned_changed_or_failed_backup_cannot_report_success(self):
+        host = self.prepared()
+        host.owned.pop("evidence")
+        backup = host.owned.pop("fallback")
+        with self.assertRaises(OSError):
+            self.persist(host, "unowned.json", self.report())
+        host.owned["fallback"] = backup
+        path = Path(self.record["fallback"])
+        path.rename(path.with_name("held-fallback"))
+        path.mkdir()
+        with self.assertRaises(OSError):
+            self.persist(host, "changed.json", self.report())
+        self.assertEqual(list(path.iterdir()), [])
+        path.rmdir()
+        path.with_name("held-fallback").rename(path)
+        with patch.object(launcher, "write_new", side_effect=OSError("synthetic")), \
+             self.assertRaises(OSError):
+            self.persist(host, "failed.json", self.report())
+        self.assertFalse((path/"failed.json").exists())
+
+    def test_expired_deadline_rejects_both_channels_without_extra_budget(self):
+        host = self.prepared()
+        before = self.files()
+        end = time.monotonic()-1
+        token = supervisor.DOCKER_DEADLINE.set(end)
+        try:
+            with self.assertRaises(OSError):
+                self.persist(host, "expired.json", self.report())
+            self.assertEqual(supervisor.DOCKER_DEADLINE.get(), end)
+        finally:
+            supervisor.DOCKER_DEADLINE.reset(token)
+        self.assertEqual(self.files(), before)
+
+    def test_unknown_valueerror_and_programming_errors_never_blindly_fallback(self):
+        host = self.prepared()
+        before = self.files()
+        for error in (ValueError("synthetic unknown business input"),
+                      RuntimeError("synthetic unknown implementation error")):
+            with self.subTest(kind=type(error).__name__), \
+                 patch.object(host, "guard_output", side_effect=error), \
+                 self.assertRaises(type(error)):
+                self.persist(host, "unknown.json", self.report())
+        with self.assertRaises(ValueError):
+            self.persist(host, "invalid-business-value.json", dict(self.report(), bad=float("nan")))
+        self.assertEqual(self.files(), before)
+
+    def test_finite_legacy_guard_errors_and_corrupt_readback_are_safe(self):
+        host = self.prepared()
+        actual = host.guard_output
+        for index, code in enumerate(sorted(supervisor.OUTPUT_GUARD_ERRORS)):
+            def guard(path, code=code):
+                if Path(path).parent == Path(self.record["evidence"]):
+                    raise ValueError(code)
+                return actual(path)
+            with self.subTest(code=code), patch.object(host, "guard_output", side_effect=guard):
+                result = self.persist(host, f"known-{index}.json", self.report())
+            self.assertEqual(result["primary_error_code"], supervisor.OUTPUT_GUARD_ERRORS[code])
+        actual_write = launcher.write_new
+        def corrupt(path, value):
+            if Path(path).parent == Path(self.record["evidence"]):
+                Path(path).write_bytes(b"not-json")
+            else:
+                actual_write(path, value)
+        with patch.object(launcher, "write_new", side_effect=corrupt):
+            result = self.persist(host, "corrupt.json", self.report())
+        self.assertEqual(result["primary_error_code"], "F02_OUTPUT_READBACK")
+
+    def test_normal_primary_and_standalone_supervisor_contract_are_preserved(self):
+        host = self.prepared()
+        value = self.report()
+        self.assertEqual(self.persist(host, "normal.json", value), value)
+        self.assertEqual(read_json(Path(self.record["evidence"])/"normal.json"), value)
+        self.assertFalse((Path(self.record["fallback"])/"normal.json").exists())
+        path = Path(self.directory.name)/"standalone.json"
+        self.assertIsNone(supervisor.OUTPUT_GUARD.get())
+        self.assertIsNone(supervisor.RESULT_WRITER.get())
+        self.assertEqual(supervisor.persist_result(path, self.record["fallback"], value), value)
+        self.assertEqual(read_json(path), value)
+
+    def test_actual_launcher_monitor_persists_detailed_arm_on_guarded_output_failure(self):
+        host = OfflineHost(self.record)
+        original = host.guard_output
+        def guard(path):
+            if (Path(path).name == "supervisor-1.json"
+                    and Path(path).parent == Path(self.record["evidence"])):
+                raise ValueError("F02_OUTPUT_IDENTITY")
+            return original(path)
+        host.guard_output = guard
+        result = launcher.Launcher(self.record, host).run()
+        retained = read_json(Path(self.record["fallback"])/"supervisor-1.json")
+        self.assertEqual(result["status"], retained["status"])
+        self.assertEqual(retained["status"], "UNCONFIRMED")
+        self.assertEqual(retained["primary_error_code"], "F02_OUTPUT_IDENTITY")
+        self.assertEqual(retained["run_id"], host.configs[0]["run_id"])
+        self.assertEqual(retained["arm_index"], 1)
+        self.assertIn("samples", retained)
+        self.assertIn("observer_sql_calls", retained)
+        self.assertEqual(host.events.count("create-APP"), 1)
+        self.assertEqual(host.events.count("cleanup"), 1)
+        self.assertEqual(host.events.count("stop"), 1)
+        self.assertIsNone(supervisor.RESULT_WRITER.get())
+        self.assertIsNone(supervisor.OUTPUT_GUARD.get())
+
+    def test_initial_admission_backup_is_not_primary_wave_closure(self):
+        host = OfflineHost(self.record)
+        original = host.guard_output
+        def guard(path):
+            if Path(path).name.startswith("claim-") or Path(path).name in (
+                "lease-1.pending", "supervisor-1.json", "wave.blocked.json"):
+                if Path(path).parent == Path(self.record["evidence"]):
+                    raise ValueError("F02_OUTPUT_IDENTITY")
+            return original(path)
+        host.guard_output = guard
+        actual_monitor = host.monitor
+        arm_results = []
+        def monitor(config):
+            result = actual_monitor(config)
+            arm_results.append(result)
+            return result
+        host.monitor = monitor
+        result = launcher.Launcher(self.record, host).run()
+        self.assertEqual(result["status"], "UNCONFIRMED")
+        self.assertEqual(arm_results[0]["wave_closure"], "UNCONFIRMED")
+        self.assertEqual(arm_results[0]["receipt_persistence"], "FALLBACK_CONFIRMED")
+        self.assertEqual(arm_results[0]["primary_error_code"], "F02_OUTPUT_IDENTITY")
+        retained = read_json(Path(self.record["fallback"])/"supervisor-1.json")
+        self.assertEqual(retained["failure_stage"], "CLAIM")
+        self.assertEqual(retained["wave_closure"], "UNCONFIRMED")
+        self.assertEqual(host.events.count("create-APP"), 1)
+        self.assertEqual(host.events.count("cleanup"), 0)
+        self.assertEqual(host.events.count("stop"), 1)
+
+    def test_launcher_restores_both_contexts_after_normal_and_exceptional_exit(self):
+        prior_guard, prior_writer = Mock(), Mock()
+        gt = supervisor.OUTPUT_GUARD.set(prior_guard)
+        wt = supervisor.RESULT_WRITER.set(prior_writer)
+        try:
+            host = OfflineHost(self.record)
+            result = launcher.Launcher(self.record, host).run()
+            self.assertEqual(result["status"], "COMPLETE")
+            self.assertIs(supervisor.OUTPUT_GUARD.get(), prior_guard)
+            self.assertIs(supervisor.RESULT_WRITER.get(), prior_writer)
+            # Reentry is rejected before mutation and also restores the caller's context.
+            result = launcher.Launcher(self.record, host).run()
+            self.assertEqual(result["status"], "UNCONFIRMED")
+            self.assertIs(supervisor.OUTPUT_GUARD.get(), prior_guard)
+            self.assertIs(supervisor.RESULT_WRITER.get(), prior_writer)
+            prior_guard.assert_not_called()
+            prior_writer.assert_not_called()
+        finally:
+            supervisor.RESULT_WRITER.reset(wt)
+            supervisor.OUTPUT_GUARD.reset(gt)
 
 
 class RootBoundaryTests(unittest.TestCase):

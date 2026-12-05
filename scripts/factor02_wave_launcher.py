@@ -247,10 +247,16 @@ class Host:
             require(read_record(path, limit=16*1024**2) == value, stage)
             stage = "F02_OUTPUT_IDENTITY"
             self.guard_output(path)
-        except Exception as exc:
-            if type(exc) is ValueError and exc.args in (
-                ("F02_OUTPUT_UNOWNED",), ("F02_OUTPUT_DEADLINE",)):
-                stage = exc.args[0]
+        except (OSError, ValueError) as exc:
+            if not isinstance(exc, OSError):
+                if type(exc) is ValueError and len(exc.args) == 1 and isinstance(exc.args[0], str):
+                    code = supervisor.OUTPUT_GUARD_ERRORS.get(exc.args[0])
+                    if code is None:
+                        raise
+                    stage = code
+                elif not (stage == "F02_OUTPUT_READBACK"
+                          and isinstance(exc, (json.JSONDecodeError, UnicodeDecodeError))):
+                    raise
             failure = OSError(stage)
             failure.persistence_code = stage
             raise failure from None
@@ -484,6 +490,7 @@ class Launcher:
         authorize(r)  # Before any mutation, including evidence directory creation.
         host.identity()
         storage_token = supervisor.OUTPUT_GUARD.set(host.guard_output)
+        writer_token = supervisor.RESULT_WRITER.set(host.write_output)
         config, started, wave, results, comparable = {}, None, None, [], {}
         exit_attempted, exit_confirmed, token = False, False, None
         try:
@@ -626,6 +633,7 @@ class Launcher:
                 failure["wave_closure"] = "UNCONFIRMED"
             return failure
         finally:
+            supervisor.RESULT_WRITER.reset(writer_token)
             supervisor.OUTPUT_GUARD.reset(storage_token)
             if token is not None:
                 supervisor.DOCKER_DEADLINE.reset(token)

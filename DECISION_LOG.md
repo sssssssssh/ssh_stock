@@ -828,3 +828,14 @@ S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、R1 V4 execution_auth
 负责人仅另行批准一个最小隔离Ruff容器。Ruff0.16.4实际复现旧B023；首扫I001修正后同容器、原180秒预算内全目录无缓存PASS，总97.978秒、两类VHDX增长0，已退出保留，无新PG/卷/镜像/网络。标准库语法及行宽不冒充Ruff，宿主不装依赖、不运行第三方Ruff/pytest。新源码以v5固定合同接续，v1-v4原身份不改；同SHA完整工程CI提交时PENDING，结果归入回执，不额外提交追填。
 
 原361份证据、10历史容器/11卷、缓存和Git备份保留；冻结业务、RSS、原资源阈值和Lease边界不变。只接续原正式波次申请草案，不批准镜像策略、Wave或运行。停止全量历史归档及Native开发的旧决定保持。S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、R1 V4 execution_authorized=false、PERFORMANCE_OPEN；业务根0、样本0/9、性能NOT_MEASURED，停止交独立审阅。
+
+
+## DEC-20261205-CPD-FINAL-ADMISSION-FIX-05：复用已验证写入器，备用成功不冒充主证据封闭
+
+83dd3a5的8891/0/1及90.04%与三个辅助CI成功保留；Main上游全部成功、聚合145553171013无步骤失败的精确原因UNCONFIRMED，不猜测、不重跑旧SHA、不改CI或聚合验证器。本轮有必要源码整改，通过新提交的一次正常四工作流验收，不将旧结果归属新SHA。
+
+独立审阅及本轮RED证实Supervisor默认guard ValueError无法转入备用，而Launcher既有Host.write_output可处理。选择显式本次调用结果写入器上下文复用，避免两套存储异常分类分叉；有限已知存储错误转换为安全OSError，任意业务ValueError/程序缺陷保持失败关闭。原目录所有权、批准路径、磁盘独立性、硬截止和Lease/pending/replace不放宽。初始波次主封闭确认与备用保存确认分开，备用不升级COMPLETE；原详细诊断、Run/Wave身份保留，不重放arm或重复清理。上下文正常/异常恢复，独立Supervisor原合同不自动取得正式目录所有权。
+
+12项新增及118项合计标准库测试通过，Ruff0.16.4固定镜像全目录无缓存通过；负责人条件式授权仅消费1个新隔离Ruff容器、6.469/180秒、VHDX两类增长0，退出保留，无PG/卷/镜像/网络新增，不启动旧资源。新v6固定身份接续、v1-v5及406份原证据保持。冻结业务/RSS/ResourceGuard/时间/Lease边界不变；当前新SHA CI=PENDING_AT_COMMIT，真实最终结果由回执绑定，不额外提交追填。
+
+停止全量归档与Native开发的旧决定保持；S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、R1 V4 execution_authorized=false、PERFORMANCE_OPEN，业务根0、样本0/9、性能NOT_MEASURED。策略、Wave和独立批准门禁仍None；不启动性能实验。完整工程和独立审阅后才考虑拟议LIVE-BASELINE-WAVE-01批准。

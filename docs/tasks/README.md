@@ -1,3 +1,29 @@
+<a id="cpd-final-admission-fix-05-current"></a>
+
+# CP-D FIX-05：Supervisor备用持久化接续，工程CI待验证
+
+唯一任务：**BIZ-PERF-FACTOR-02**。当前子任务 **BIZ-PERF-FACTOR-02-CPD-FINAL-ADMISSION-FIX-05**；检查点 **CP-D / SOURCE_FIXED / CI_PENDING / INDEPENDENT_REVIEW_PENDING / WAVE_CLOSED**。
+
+基准83dd3a588bc0953f45db52de5919989be77b159b：Main47475513778 attempt1 FAILURE，A4-147475513734、A4-247475513701、Publication47475513854均attempt1 SUCCESS。Main上游dependency-audit/workflow-contracts/lookup-diagnosis/test全部SUCCESS，test工程路由full/FULL_JOB_CHECKS_PASS；最终聚合Job145553171013失败，runner_id=0、steps=[]，日志不可得，独立审阅亦返回404 BlobNotFound。精确根因UNCONFIRMED，不能归因于平台、账单、Runner或源码。原8891 passed/0 failed/0 errors/1原有skipped、覆盖率90.04%、3218.30秒及安全JUnit SHA256 3a094fe58478572f8094fc6dac5b277b1d65450bc91c199da99a387dcabfb32b仅属于83dd3a5；旧Run不重跑或改判。
+
+本轮实际源码RED确认：Supervisor默认写入器收到F02_OUTPUT_IDENTITY后只检查主目录，未进入备用；同场景Launcher可保存UNCONFIRMED，未观察到真实历史证据丢失。采用本次Launcher上下文中的显式结果写入器，Supervisor persist_result复用现有Host.write_output；不改变Lease/pending/replace写入路径，不重新设计目录所有权。主备分别验证既有所有权、批准路径、稳定身份、无链接、新鲜物理盘独立性及原截止。已知存储保护异常以有限统一映射分类，未知业务ValueError/程序异常原样失败关闭，不盲目降级或输出敏感原文。
+
+初始准入的wave_closure只有主证据封闭确认才CONFIRMED；备用成功仍UNCONFIRMED，返回receipt_persistence区分PRIMARY_CONFIRMED/FALLBACK_CONFIRMED，完整原单轮诊断与身份保留。两个ContextVar在正常/异常退出恢复，不跨Wave继承。12项新增回归和合计118项标准库unittest通过，原目录、最终回执、Wave/arm截止及退出合同保持；不是宿主pytest或真实业务运行。
+
+既有11容器全部停止且旧授权已消费，无适用的未提交源码快速Ruff路由；负责人本轮条件式授权生效，只新建1CPU/2GiB、network=none、UID/GID10001、只读根/源码、CapDropALL/NNP的固定镜像检查容器。实际Ruff0.16.4全目录无缓存PASS，总6.469/180秒、两类VHDX增长0，容器退出保留；无新PG/卷/镜像/网络、无宿主依赖安装或宿主Ruff/pytest。
+
+当前源码以[v6固定合同](../acceptance/factor02_measurement_sources_v6.json)接续，v1-v5历史manifest和原Git blob保留；prepared_against_commit不是最终执行SHA，最终SHA及四条实际CI由执行回执绑定。本轮新提交CI=PENDING_AT_COMMIT，不预填成功或为回填自身SHA重复提交。范围见[FIX-05任务书](BIZ-PERF-FACTOR-02-CPD-FINAL-ADMISSION-FIX-05.md)。
+
+原FIX-04的45份、此前361份证据及原波次11份另行核验，原11停止容器/11卷、stash、backup ref和pytest缓存保留。冻结backend/config/migrations、RSS、ResourceGuard、Lease安全边界和时间阈值不变。原始证据仍LOCAL_ONLY；旧波次封闭，不重置预算。CI工作流与聚合脚本不改。
+
+EARLY_LEASE_BINDING=PASS_OFFLINE；ROOT_LEASE_PROTECTION=PASS_OFFLINE；ARM_DEADLINE_BINDING=PASS_OFFLINE；FINAL_RECEIPT_STATUS=PASS_OFFLINE；AUTHORIZED_PATH_BINDING=PASS_OFFLINE；HISTORICAL_DIRECTORY_WRITE_BOUNDARY=PASS_OFFLINE；LAUNCHER_FALLBACK_PERSISTENCE=PASS_OFFLINE；SUPERVISOR_FALLBACK_PERSISTENCE=PASS_OFFLINE。FORMAL_LAUNCHER=PASS_OFFLINE，工程CI仍待验证；OWNER_POLICY_APPROVAL=PENDING；WAVE_AUTHORIZATION=PENDING；FULL_COLLECT_VERIFIED=NO；REAL_ADMITTED_LEASE_ISSUED=NO；FORMAL_PERFORMANCE_ADMISSION=HOLD；PERFORMANCE_BASELINE=NOT_MEASURED；BUSINESS_ROOT_RUNS=0；VALID_PERFORMANCE_SAMPLES=0/9。S3/S4 BLOCKED；W05 HOLD_REAL_EXECUTION；C2 NOT_ADMITTED；R1 V4 execution_authorized=false；PERFORMANCE_OPEN；FACTOR-03=NOT_STARTED。
+
+下一步仅最终SHA四条完整工程CI及独立审阅；如仅无步骤/无日志聚合失败，保留实际证据并申请仅失败聚合Job的最小重跑，未经批准不执行。拟议LIVE-BASELINE-WAVE-01仍须镜像风险/策略、新Wave和独立批准记录。三个源码批准开关均None，不创建拟运行目录或批准文件，不签发ADMITTED或启动性能波次；完整镜像构建/依赖/Registry来源及Windows真实挂载/权限/collect限制保留。
+
+---
+
+## 历史任务与接续原文（FIX-04原文保留）
+
 <a id="cpd-final-admission-fix-04-current"></a>
 
 # CP-D FIX-04：历史证据写入边界及独立备用持久化整改

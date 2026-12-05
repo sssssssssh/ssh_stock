@@ -36,6 +36,20 @@ DOCKER_FAILURES = ContextVar("factor02_docker_failures", default=None)
 ADMISSION_STAGE = ContextVar("factor02_admission_stage", default="UNKNOWN")
 # Set only by this invocation's Launcher Host; standalone contracts are unchanged.
 OUTPUT_GUARD = ContextVar("factor02_output_guard", default=None)
+RESULT_WRITER = ContextVar("factor02_result_writer", default=None)
+OUTPUT_ERROR_CODES = frozenset({"F02_OUTPUT_UNOWNED", "F02_OUTPUT_IDENTITY",
+    "F02_OUTPUT_DEADLINE", "F02_OUTPUT_WRITE", "F02_OUTPUT_READBACK"})
+# Only storage-boundary failures, never arbitrary business ValueError text.
+OUTPUT_GUARD_ERRORS = {code: code for code in OUTPUT_ERROR_CODES} | {
+    **dict.fromkeys(("absolute local host path required", "host links or reparse points forbidden",
+        "regular nonempty file or directory required", "F02_MOUNT_SOURCE",
+        "F02_PHYSICAL_DISK_PLATFORM", "F02_PHYSICAL_DISK_IDENTITY",
+        "F02_FALLBACK_VOLUME_NOT_INDEPENDENT", "F02_AUTHORIZATION_PATH",
+        "F02_AUTHORIZATION_LINK", "F02_AUTHORIZATION_REPLACED", "F02_OUTPUT_LINK"),
+        "F02_OUTPUT_IDENTITY"),
+    "F02_DEADLINE": "F02_OUTPUT_DEADLINE", "F02_OUTPUT_BUDGET": "F02_OUTPUT_WRITE",
+    "F02_AUTHORIZATION_SIZE": "F02_OUTPUT_READBACK", "F02_IDENTITY_JSON": "F02_OUTPUT_READBACK",
+}
 FAILURE_STAGES = frozenset({"UNKNOWN", "WAVE_INVENTORY", "OBSERVER_SETUP", "CLAIM",
     "CONTAINER_IDENTITY", "PG_IDENTITY", "HOST_VHDX", "CONTAINER_RESOURCES",
     "EXECUTOR_EVIDENCE", "RESOURCE_GUARD", "INITIAL_EVIDENCE", "INITIAL_LEASE",
@@ -755,12 +769,16 @@ def monitor_arm(config, evidence, fallback, output):
         except Exception:
             result["lease_revocation"] = "UNCONFIRMED"
         try:
-            persist_result(Path(evidence)/"wave.blocked.json", fallback, result)
-            result["wave_closure"] = "CONFIRMED"
+            blocked = persist_result(Path(evidence)/"wave.blocked.json", fallback, result)
+            result["wave_closure"] = (
+                "UNCONFIRMED" if blocked.get("primary_output_failed") else "CONFIRMED")
         except Exception:
             result["wave_closure"] = "UNCONFIRMED"
         try:
             result = persist_result(canonical_output, fallback, result)
+            result["receipt_persistence"] = (
+                "FALLBACK_CONFIRMED" if result.get("primary_output_failed")
+                else "PRIMARY_CONFIRMED")
         except Exception:
             result["receipt_persistence"] = "UNCONFIRMED"
         return result
@@ -800,15 +818,14 @@ def write_new(path, value):
 
 def persist_result(output, fallback, result, *, writer=None):
     """One exclusive primary attempt, then the admitted independent fallback volume."""
-    writer = write_new if writer is None else writer
+    writer = writer if writer is not None else (RESULT_WRITER.get() or write_new)
     try:
         writer(output, result)
         return result
     except OSError as exc:
         retained = dict(result, status="UNCONFIRMED", primary_output_failed=True)
         code = getattr(exc, "persistence_code", None)
-        if code in {"F02_OUTPUT_UNOWNED", "F02_OUTPUT_IDENTITY", "F02_OUTPUT_DEADLINE",
-                    "F02_OUTPUT_WRITE", "F02_OUTPUT_READBACK"}:
+        if code in OUTPUT_ERROR_CODES:
             retained["primary_error_code"] = code
         writer(Path(fallback)/Path(output).name, retained)
         return retained
