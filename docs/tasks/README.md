@@ -1,3 +1,29 @@
+<a id="cpd-final-admission-fix-04-current"></a>
+
+# CP-D FIX-04：历史证据写入边界及独立备用持久化整改
+
+唯一任务：**BIZ-PERF-FACTOR-02**。当前子任务 **BIZ-PERF-FACTOR-02-CPD-FINAL-ADMISSION-FIX-04**；检查点 **CP-D / SOURCE_FIXED / CI_PENDING / INDEPENDENT_REVIEW_PENDING / WAVE_CLOSED**。
+
+基准3b69b5e08a986d3afe93e4896fbe3c6bcbf1894c的Main47465733289、A4-1 Run47465733309、A4-2 Run47465733282、Publication47465733307均attempt1 FAILURE，原结果保留。8874 passed/0 failed/0 errors/1原有skipped、覆盖率90.04%、2529.87秒仅属于该SHA；四条均有新增测试B023，Main后续Compose、原子发布、前端及浏览器未执行，不能据此解除工程HOLD。原安全JUnit SHA256为907b4360916def30552b6a7b2184656186d5d8258ad868461ba56c62ae416111。
+
+本轮实际Launcher/Host离线RED确认：存储准入拒绝后仍尝试两份失败持久化；主目录检查失败也确实提前阻断备用持久化。测试未污染历史文件。现按每次调用及每个主/备/私有目录分别记录排他创建成功后的规范路径、device/inode；创建结果未知不登记，重入清空旧所有权，写入前后独立复核。任一历史根已存在时，在任何目录创建和写入之前拒绝。部分创建仅允许已取得且身份不变的目录保存必要失败证据，未知或替换目录保留且拒绝写入，不收养旧标记。
+
+主目录和备用目录独立校验；有效备用还须新鲜物理磁盘独立性、当前所有权、路径及截止时间全部通过。失败分类使用固定白名单，备用只能保存UNCONFIRMED，不能替代主证据COMPLETE。监督器持久化入口复用本次Host检查，覆盖claim/sample、Lease/pending/replace及失败结果；未改变Lease身份、等待、续期或资源门槛。私有合成凭据和identity写入同样受保护。Wave/arm绝对截止、330秒退出预留、10秒共享采样及5秒单Docker采样均不变；不重复arm、停止或成功清理。
+
+B023以定义时绑定drift修复，两个原场景均保留。负责人批准一个固定镜像的隔离Ruff容器，实际Ruff0.16.4与锁定版本一致；旧源码B023实际RED。首扫另发现导入格式I001，最小格式修正后，在同一个本轮容器和原180秒预算内再次检查，全目录无缓存Ruff通过；未增资源或重置计时。总97.978秒，正常工作小于120秒，保留至少60秒退出空间，VHDX逻辑/实际分配增长均0，容器退出并保留。宿主未运行第三方Ruff或pytest、未安装依赖。
+
+当前固定源码以[v5合同](../acceptance/factor02_measurement_sources_v5.json)接续，v1/v2/v3/v4及历史Git blob身份保留；准备基准不是最终执行SHA，实际最终SHA与同SHA工程结果由执行回执记录。范围见[FIX-04任务书](BIZ-PERF-FACTOR-02-CPD-FINAL-ADMISSION-FIX-04.md)。本轮源码/离线合同、主备异常、目录生命周期及历史冻结验证结果见本轮回执；当前提交四条完整CI=PENDING_AT_COMMIT，不预填新SHA成功，不为回填自身SHA另造提交。
+
+原361份受保护证据、10个历史停止容器/11卷、stash、backup ref及pytest缓存保留。仅本轮一个Ruff容器获准新建；无新PG、卷、镜像或网络。冻结backend/config/migrations、RSS和ResourceGuard阈值不变。原始证据仍LOCAL_ONLY；旧波次封闭，预算不重置。
+
+EARLY_LEASE_BINDING=PASS_OFFLINE；ROOT_LEASE_PROTECTION=PASS_OFFLINE；ARM_DEADLINE_BINDING=PASS_OFFLINE；FINAL_RECEIPT_STATUS=PASS_OFFLINE；AUTHORIZED_PATH_BINDING=PASS_OFFLINE；HISTORICAL_DIRECTORY_WRITE_BOUNDARY=PASS_OFFLINE；FALLBACK_PERSISTENCE=PASS_OFFLINE。FORMAL_LAUNCHER仅为离线整改结论，工程CI及独立审阅仍待完成；OWNER_POLICY_APPROVAL=PENDING；WAVE_AUTHORIZATION=PENDING；FULL_COLLECT_VERIFIED=NO；REAL_ADMITTED_LEASE_ISSUED=NO；LAUNCHER_RUNTIME_VERIFIED=NO；FORMAL_PERFORMANCE_ADMISSION=HOLD；PERFORMANCE_BASELINE=NOT_MEASURED；BUSINESS_ROOT_RUNS=0；VALID_PERFORMANCE_SAMPLES=0/9。S3/S4 BLOCKED；W05 HOLD_REAL_EXECUTION；C2 NOT_ADMITTED；R1 V4 execution_authorized=false；PERFORMANCE_OPEN；FACTOR-03=NOT_STARTED。
+
+下一步仅最终SHA四条完整工程CI及ChatGPT独立审阅。全部通过后才进入拟议BIZ-PERF-FACTOR-02-LIVE-BASELINE-WAVE-01负责人批准阶段。策略、Wave和独立批准记录开关均None；不创建拟申请目录、不签发真实ADMITTED、不消费历史授权。镜像完整构建链、依赖来源、Registry manifest仍未完全核验，Windows真实挂载/权限及首次完整collect尚未实测。
+
+---
+
+## 历史任务与接续原文（FIX-03原文保留）
+
 <a id="cpd-final-admission-fix-03-current"></a>
 
 # CP-D正式启动器FIX-03：离线整改通过，当前工程CI待验证

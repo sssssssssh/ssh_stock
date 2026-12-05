@@ -817,3 +817,14 @@ S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、R1 V4 execution_auth
 89项标准库离线测试及两个旧节点函数体探针通过；当前提交工程CI为PENDING_AT_COMMIT，实际Run及最终结论归入回执。v4为新固定来源身份，v1/v2/v3与历史字节保留。原304份受保护证据、10停止容器/11卷、Git备份及缓存保留；业务、RSS、原资源阈值和Lease边界不变。仅更新下一正式波次申请草案，不激活策略/Wave/独立批准记录；历史镜像来源缺口仍须负责人限定风险决策。
 
 S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、R1 V4 execution_authorized=false、PERFORMANCE_OPEN；新资源0、业务根0、样本0/9、性能NOT_MEASURED。停止全量归档与Native开发的旧决定保持；不恢复旧Wave或进入FACTOR-03。
+
+
+## DEC-20261205-CPD-FINAL-ADMISSION-FIX-04：目录所有权按调用取得，主备证据独立确认
+
+3b69b5e0四条attempt1失败保留，8874/0/1及90.04%不是完整工程通过。独立审阅指出历史目录写入缺口，本轮实际Launcher/Host RED复核两次失败写入尝试，未实际污染历史；备用前置阻断也已实际复现，结论由SUSPECTED转CONFIRMED。
+
+限定采用Host内本次调用的每目录排他创建事实及稳定身份，不从历史标记、配置布尔或单一prepare状态取得所有权。创建未知不登记、重入不继承、替换不写；所有Launcher持久化及监督器Lease/pending替换按本次所有权校验。主证据异常不先否定独立备用；备用必须自身全部准入通过，固定分类、UNCONFIRMED，不转成功、不重置绝对预算或重复清理。该机制防配置和现场身份错误，不宣称抵御任意恶意宿主管理员。
+
+负责人仅另行批准一个最小隔离Ruff容器。Ruff0.16.4实际复现旧B023；首扫I001修正后同容器、原180秒预算内全目录无缓存PASS，总97.978秒、两类VHDX增长0，已退出保留，无新PG/卷/镜像/网络。标准库语法及行宽不冒充Ruff，宿主不装依赖、不运行第三方Ruff/pytest。新源码以v5固定合同接续，v1-v4原身份不改；同SHA完整工程CI提交时PENDING，结果归入回执，不额外提交追填。
+
+原361份证据、10历史容器/11卷、缓存和Git备份保留；冻结业务、RSS、原资源阈值和Lease边界不变。只接续原正式波次申请草案，不批准镜像策略、Wave或运行。停止全量历史归档及Native开发的旧决定保持。S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、R1 V4 execution_authorized=false、PERFORMANCE_OPEN；业务根0、样本0/9、性能NOT_MEASURED，停止交独立审阅。

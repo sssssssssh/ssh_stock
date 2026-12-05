@@ -27,13 +27,15 @@ from scripts.factor02_measurement import (
     measure_host,
     parse_cgroup,
     require,
-    write_new,
 )
+from scripts.factor02_measurement import write_new as measurement_write_new
 
 DOCKER_DEADLINE = ContextVar("factor02_docker_deadline", default=None)
 DOCKER_TARGETS = ContextVar("factor02_docker_targets", default=None)
 DOCKER_FAILURES = ContextVar("factor02_docker_failures", default=None)
 ADMISSION_STAGE = ContextVar("factor02_admission_stage", default="UNKNOWN")
+# Set only by this invocation's Launcher Host; standalone contracts are unchanged.
+OUTPUT_GUARD = ContextVar("factor02_output_guard", default=None)
 FAILURE_STAGES = frozenset({"UNKNOWN", "WAVE_INVENTORY", "OBSERVER_SETUP", "CLAIM",
     "CONTAINER_IDENTITY", "PG_IDENTITY", "HOST_VHDX", "CONTAINER_RESOURCES",
     "EXECUTOR_EVIDENCE", "RESOURCE_GUARD", "INITIAL_EVIDENCE", "INITIAL_LEASE",
@@ -787,14 +789,28 @@ def monitor_arm(config, evidence, fallback, output):
     return result
 
 
-def persist_result(output, fallback, result):
+def write_new(path, value):
+    guard = OUTPUT_GUARD.get()
+    if guard is not None:
+        guard(path)
+    measurement_write_new(path, value)
+    if guard is not None:
+        guard(path)
+
+
+def persist_result(output, fallback, result, *, writer=None):
     """One exclusive primary attempt, then the admitted independent fallback volume."""
+    writer = write_new if writer is None else writer
     try:
-        write_new(output, result)
+        writer(output, result)
         return result
-    except OSError:
+    except OSError as exc:
         retained = dict(result, status="UNCONFIRMED", primary_output_failed=True)
-        write_new(Path(fallback)/Path(output).name, retained)
+        code = getattr(exc, "persistence_code", None)
+        if code in {"F02_OUTPUT_UNOWNED", "F02_OUTPUT_IDENTITY", "F02_OUTPUT_DEADLINE",
+                    "F02_OUTPUT_WRITE", "F02_OUTPUT_READBACK"}:
+            retained["primary_error_code"] = code
+        writer(Path(fallback)/Path(output).name, retained)
         return retained
 
 
@@ -804,7 +820,13 @@ def renew_lease(path, value):
     require(not path.is_symlink(), "F02_LEASE_LINK")
     pending = path.with_suffix(".pending")
     write_new(pending, value)
+    guard = OUTPUT_GUARD.get()
+    if guard is not None:
+        guard(path)
+        guard(pending)
     os.replace(pending, path)
+    if guard is not None:
+        guard(path)
 
 
 def observe_loop(guard, collect, emit, cancel, stop, *, clock=time.monotonic,

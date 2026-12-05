@@ -64,8 +64,11 @@ class OfflineHost(launcher.Host):
     def prepare(self):
         self.event("prepare")
         for key in ("evidence", "fallback", "private"):
-            Path(self.record[key]).mkdir()
+            self.create_directory(key)
         return str(Path(self.record["private"])/"secrets")
+
+    def storage_disks(self):
+        return self.record["physical_disks"]
 
     def preflight(self):
         self.event("preflight")
@@ -415,9 +418,18 @@ class LauncherTests(unittest.TestCase):
             self.assertEqual(hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest(), digest)
         v4 = json.loads(Path("docs/acceptance/factor02_measurement_sources_v4.json")
                         .read_text(encoding="utf-8"))
-        self.assertEqual(v4["sources"], admission.PINNED_SOURCES)
+        self.assertEqual(v4["sources"], admission.HISTORICAL_V4_PINNED_SOURCES)
         self.assertIs(v4["execution_authorized"], False)
         for path, digest in v4["sources"].items():
+            raw = subprocess.check_output([
+                "git", "show", "3b69b5e08a986d3afe93e4896fbe3c6bcbf1894c:"+path], timeout=5)
+            self.assertEqual(hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest(), digest)
+        v5 = json.loads(Path("docs/acceptance/factor02_measurement_sources_v5.json")
+                        .read_text(encoding="utf-8"))
+        self.assertEqual(v5["sources"], admission.PINNED_SOURCES)
+        self.assertEqual(v5["schema"], admission.SOURCE_CONTRACT_VERSION)
+        self.assertIs(v5["execution_authorized"], False)
+        for path, digest in v5["sources"].items():
             raw = Path(path).read_bytes().replace(b"\r\n", b"\n")
             self.assertEqual(hashlib.sha256(raw).hexdigest(), digest)
 
@@ -501,6 +513,7 @@ class FinalSafetyTests(unittest.TestCase):
         self.assertEqual(host.events.count("cleanup"), 9)
 
     def test_arm_provision_exhaustion_and_clock_drift_prevent_monitor(self):
+        seen = []
         for drift in (False, True):
             with self.subTest(drift=drift), tempfile.TemporaryDirectory() as tmp:
                 r = dict(self.record, evidence=str(Path(tmp)/fixtures.WAVE),
@@ -511,7 +524,7 @@ class FinalSafetyTests(unittest.TestCase):
                 start = now[0]
                 epoch = time.time()
                 original = host.start
-                def costly(config, role, original=original, now=now):
+                def costly(config, role, original=original, now=now, drift=drift):
                     original(config, role)
                     if role == "APP":
                         now[0] += 1800 if not drift else 1
@@ -527,6 +540,8 @@ class FinalSafetyTests(unittest.TestCase):
                 self.assertNotIn("monitor", host.events)
                 self.assertEqual(len(stopped), 1)
                 self.assertLessEqual(stopped[0], start+1801)
+                seen.append(drift)
+        self.assertEqual(seen, [False, True])
 
     def test_final_persistence_cannot_upgrade_fallback_invalid_or_missing_data(self):
         for mode in ("fallback", "both", "status", "type", "not-written"):
@@ -755,6 +770,325 @@ class FinalSafetyTests(unittest.TestCase):
 
 def read_json(path):
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+class StorageOwnershipTests(unittest.TestCase):
+    setUp = LauncherTests.setUp
+
+    def real_host(self):
+        from scripts.diagnostics import factor_recovery_r6_host_disk_guard as disk
+
+        Path(self.record["source"]).mkdir(exist_ok=True)
+        Path(self.record["vhdx"]).write_bytes(b"offline-vhdx-identity")
+        for target, name, value in ((supervisor, "host_preflight", sample()),
+                                   (launcher, "physical_disks", self.record["physical_disks"])):
+            mock = patch.object(target, name, return_value=value)
+            mock.start()
+            self.addCleanup(mock.stop)
+        # All actual path checks, mkdirs, writes and readbacks remain in use.
+        self.assertTrue(callable(disk.checked_host_path))
+        host = launcher.Host(self.record)
+        host.identity = Mock()
+        host.volume = Mock(side_effect=AssertionError("no resources permitted"))
+        host.create = Mock(side_effect=AssertionError("no resources permitted"))
+        return host
+
+    def files(self):
+        root = Path(self.directory.name)
+        return {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest()
+                for p in root.rglob("*") if p.is_file()}
+
+    def assert_no_resources(self, host):
+        host.volume.assert_not_called()
+        host.create.assert_not_called()
+
+    def test_preexisting_each_root_and_completed_failed_empty_wave_are_untouched(self):
+        host = self.real_host()
+        for key, name in (("evidence", None), ("fallback", None), ("private", None),
+                          ("evidence", "wave.complete.json"),
+                          ("evidence", "wave.blocked.json")):
+            with self.subTest(key=key, historical=name):
+                path = Path(self.record[key])
+                path.mkdir()
+                if name:
+                    measurement.write_new(path/name, dict(status="HISTORICAL"))
+                before = self.files()
+                with patch.object(host, "persist", wraps=host.persist) as persist:
+                    value = launcher.Launcher(self.record, host).run()
+                self.assertEqual(value["status"], "UNCONFIRMED")
+                self.assertEqual(host.owned, {})
+                persist.assert_not_called()
+                self.assertEqual(self.files(), before)
+                self.assert_no_resources(host)
+                # Only fixture artifacts are removed between independent subcases.
+                if name:
+                    (path/name).unlink()
+                path.rmdir()
+
+    def test_storage_admission_failure_before_first_write_has_no_persist_attempt(self):
+        host = self.real_host()
+        before = self.files()
+        with patch.object(host, "authorized_storage", side_effect=ValueError("offline")), \
+             patch.object(host, "persist", wraps=host.persist) as persist:
+            result = launcher.Launcher(self.record, host).run()
+        persist.assert_not_called()
+        self.assertEqual(result["status"], "UNCONFIRMED")
+        self.assertEqual(self.files(), before)
+        self.assert_no_resources(host)
+
+    def test_partial_creation_writes_only_proven_primary(self):
+        host = self.real_host()
+        actual = Path.mkdir
+        def mkdir(path, *args, **kwargs):
+            if path == Path(self.record["fallback"]):
+                raise OSError("offline")
+            return actual(path, *args, **kwargs)
+        with patch.object(Path, "mkdir", mkdir):
+            result = launcher.Launcher(self.record, host).run()
+        self.assertEqual(result["status"], "UNCONFIRMED")
+        self.assertEqual(set(host.owned), {"evidence"})
+        self.assertTrue((Path(self.record["evidence"])/"launcher.failure.json").exists())
+        self.assertFalse(Path(self.record["fallback"]).exists())
+        self.assertFalse(Path(self.record["private"]).exists())
+        self.assert_no_resources(host)
+
+    def test_unknown_mkdir_result_is_never_adopted(self):
+        host = self.real_host()
+        actual = Path.mkdir
+        def mkdir(path, *args, **kwargs):
+            actual(path, *args, **kwargs)
+            if path == Path(self.record["evidence"]):
+                raise OSError("result unknown")
+        with patch.object(Path, "mkdir", mkdir):
+            result = launcher.Launcher(self.record, host).run()
+        self.assertEqual(result["status"], "UNCONFIRMED")
+        self.assertEqual(host.owned, {})
+        self.assertEqual(list(Path(self.record["evidence"]).iterdir()), [])
+        self.assertFalse(Path(self.record["fallback"]).exists())
+        self.assert_no_resources(host)
+
+    def test_reentry_same_host_drops_previous_ownership_without_historical_writes(self):
+        host = self.real_host()
+        # Owned storage is consumed, but no Docker resource is created.
+        with patch.object(host, "preflight", side_effect=ValueError("offline")):
+            first = launcher.Launcher(self.record, host).run()
+            before = self.files()
+            with patch.object(host, "persist", wraps=host.persist) as persist:
+                second = launcher.Launcher(self.record, host).run()
+        self.assertEqual(first["status"], second["status"])
+        self.assertEqual(second["status"], "UNCONFIRMED")
+        self.assertEqual(host.owned, {})
+        persist.assert_not_called()
+        self.assertEqual(self.files(), before)
+        self.assert_no_resources(host)
+
+    def prepared(self):
+        host = self.real_host()
+        host.begin_invocation()
+        host.prepare()
+        return host
+
+    def retained(self, host, name="fallback-probe.json"):
+        result = host.persist(name, dict(status="COMPLETE", arms=[1, 2, 3]))
+        self.assertEqual(result["status"], "UNCONFIRMED")
+        self.assertTrue(result["primary_output_failed"])
+        self.assertIn(result["primary_error_code"], {
+            "F02_OUTPUT_IDENTITY", "F02_OUTPUT_WRITE", "F02_OUTPUT_READBACK"})
+        self.assertEqual(read_json(Path(self.record["fallback"])/name), result)
+        self.assert_no_resources(host)
+        return result
+
+    def test_primary_inaccessible_does_not_precheck_block_owned_fallback(self):
+        host = self.prepared()
+        real = host.directory_identity
+        def identity(path):
+            if Path(path) == Path(self.record["evidence"]):
+                raise PermissionError("offline")
+            return real(path)
+        with patch.object(host, "directory_identity", side_effect=identity):
+            self.retained(host)
+        self.assertFalse((Path(self.record["evidence"])/"fallback-probe.json").exists())
+
+    def test_actual_primary_write_and_readback_failures_retain_safe_classification(self):
+        host = self.prepared()
+        actual = launcher.write_new
+        for mode in ("write", "readback"):
+            def write(path, value, mode=mode):
+                if Path(path).parent == Path(self.record["evidence"]):
+                    if mode == "write":
+                        raise OSError("password=must-never-appear")
+                    return actual(path, dict(status="INVALID"))
+                return actual(path, value)
+            with self.subTest(mode=mode), patch.object(launcher, "write_new", side_effect=write):
+                result = self.retained(host, mode+".json")
+                self.assertNotIn("must-never-appear", json.dumps(result))
+                self.assertEqual(result["primary_error_code"],
+                                 "F02_OUTPUT_"+("WRITE" if mode == "write" else "READBACK"))
+
+    def test_primary_replacement_preserves_old_and_new_content_and_uses_owned_backup(self):
+        host = self.prepared()
+        primary = Path(self.record["evidence"])
+        old = primary.with_name("held-primary")
+        primary.rename(old)
+        primary.mkdir()
+        measurement.write_new(primary/"wave.complete.json", dict(status="HISTORICAL"))
+        before = self.files()
+        self.retained(host)
+        after = self.files()
+        self.assertEqual({k:v for k,v in after.items() if not k.endswith("fallback-probe.json")},
+                         before)
+
+    def test_unowned_changed_or_failed_fallback_cannot_persist(self):
+        host = self.prepared()
+        actual = launcher.write_new
+        primary_fact = host.owned.pop("evidence")
+        backup_fact = host.owned.pop("fallback")
+        with self.assertRaises(OSError):
+            host.persist("unowned.json", dict(status="COMPLETE"))
+        self.assertFalse((Path(self.record["fallback"])/"unowned.json").exists())
+        host.owned["fallback"] = backup_fact
+        fallback = Path(self.record["fallback"])
+        fallback.rename(fallback.with_name("old-fallback"))
+        fallback.mkdir()
+        with self.assertRaises(OSError):
+            host.persist("changed.json", dict(status="COMPLETE"))
+        self.assertEqual(list(fallback.iterdir()), [])
+        # A restored exact owned directory is still required; no adoption of replacement.
+        fallback.rmdir()
+        fallback.with_name("old-fallback").rename(fallback)
+        with patch.object(launcher, "write_new", side_effect=OSError("offline")), \
+             self.assertRaises(OSError):
+            host.persist("failed.json", dict(status="COMPLETE"))
+        self.assertFalse((fallback/"failed.json").exists())
+        host.owned["evidence"] = primary_fact
+        self.assertTrue(callable(actual))
+        self.assert_no_resources(host)
+
+    def test_fallback_physical_identity_must_remain_independent(self):
+        host = self.prepared()
+        host.owned.pop("evidence")
+        with patch.object(host, "storage_disks", return_value=["4"*64]*3), \
+             self.assertRaises(OSError):
+            host.persist("not-independent.json", dict(status="COMPLETE"))
+        self.assertFalse((Path(self.record["fallback"])/"not-independent.json").exists())
+
+    def test_both_inaccessible_directories_leave_no_false_receipt(self):
+        host = self.prepared()
+        before = self.files()
+        with patch.object(host, "directory_identity", side_effect=PermissionError("offline")), \
+             self.assertRaises(OSError):
+            host.persist("both-unavailable.json", dict(status="COMPLETE"))
+        self.assertEqual(self.files(), before)
+        self.assert_no_resources(host)
+
+    def test_primary_replacement_during_write_is_unconfirmed_on_owned_backup(self):
+        host = self.prepared()
+        actual = launcher.write_new
+        primary = Path(self.record["evidence"])
+        def write(path, value):
+            actual(path, value)
+            if Path(path).parent == primary:
+                primary.rename(primary.with_name("changed-during-write"))
+                primary.mkdir()
+        with patch.object(launcher, "write_new", side_effect=write):
+            self.retained(host)
+        self.assertEqual(list(primary.iterdir()), [])
+
+    def test_expired_persistence_budget_rejects_both_channels_without_extension(self):
+        host = self.prepared()
+        before = self.files()
+        limit = time.monotonic()-1
+        token = supervisor.DOCKER_DEADLINE.set(limit)
+        try:
+            with self.assertRaises(OSError):
+                host.persist("expired.json", dict(status="COMPLETE"))
+            self.assertEqual(supervisor.DOCKER_DEADLINE.get(), limit)
+        finally:
+            supervisor.DOCKER_DEADLINE.reset(token)
+        self.assertEqual(self.files(), before)
+
+    def test_reparse_replacement_rejects_every_supervisor_write_and_lease_replace(self):
+        from scripts.diagnostics import factor_recovery_r6_host_disk_guard as disk
+
+        host = self.prepared()
+        primary = Path(self.record["evidence"])
+        actual = Path.lstat
+        def metadata(path, *args, **kwargs):
+            value = actual(path, *args, **kwargs)
+            if path == primary:
+                return SimpleNamespace(st_mode=value.st_mode, st_file_attributes=0x400)
+            return value
+        before = self.files()
+        token = supervisor.OUTPUT_GUARD.set(host.guard_output)
+        try:
+            with patch.object(Path, "lstat", metadata):
+                for name in ("claim-1.json", "wave.complete.json", "lease-1.pending"):
+                    with self.subTest(name=name), self.assertRaises(ValueError):
+                        supervisor.write_new(primary/name, dict(status="COMPLETE"))
+                with patch.object(supervisor.os, "replace") as replace, \
+                     self.assertRaises(ValueError):
+                    supervisor.renew_lease(primary/"lease-1.json", dict(state="ADMITTED"))
+                replace.assert_not_called()
+                self.retained(host, "reparse.json")
+        finally:
+            supervisor.OUTPUT_GUARD.reset(token)
+        after = self.files()
+        self.assertEqual({k:v for k,v in after.items() if not k.endswith("reparse.json")}, before)
+        self.assertTrue(callable(disk.checked_host_path))
+
+    def test_identity_change_during_partial_prepare_never_writes_replacement(self):
+        host = self.real_host()
+        original = host.create_directory
+        def create(key, **kwargs):
+            path = original(key, **kwargs)
+            if key == "fallback":
+                primary = Path(self.record["evidence"])
+                primary.rename(primary.with_name("original-primary"))
+                primary.mkdir()
+            return path
+        with patch.object(host, "create_directory", side_effect=create):
+            result = launcher.Launcher(self.record, host).run()
+        self.assertEqual(result["status"], "UNCONFIRMED")
+        self.assertEqual(list(Path(self.record["evidence"]).iterdir()), [])
+        self.assertEqual(result["wave_closure"], "UNCONFIRMED")
+        self.assertEqual(read_json(Path(self.record["fallback"])/"wave.blocked.json")
+                         ["status"], "UNCONFIRMED")
+        self.assert_no_resources(host)
+
+    def test_private_secret_and_identity_writes_reject_changed_private_root(self):
+        host = self.prepared()
+        config = dict(arm_index=1,
+                      identity_host_dir=str(Path(self.record["private"])/"identity-1"))
+        host.seal(config)
+        private = Path(self.record["private"])
+        private.rename(private.with_name("held-private"))
+        private.mkdir()
+        (private/"secrets").mkdir()
+        (private/"identity-1").mkdir()
+        for path in (private/"secrets"/"pg-password", private/"identity-1"/"identity.json"):
+            with self.subTest(path=path.name), self.assertRaises(ValueError):
+                host.guard_output(path)
+        self.assertEqual(list((private/"secrets").iterdir()), [])
+        self.assertEqual(list((private/"identity-1").iterdir()), [])
+
+    def test_primary_readback_unconfirmed_cannot_replay_or_duplicate_cleanup(self):
+        host = OfflineHost(self.record)
+        actual = host.write_output
+        def output(path, value):
+            if Path(path) == Path(self.record["evidence"])/"wave.complete.json":
+                # The actual independent channel method handles write/readback failure.
+                with patch.object(launcher, "read_record", return_value={"status":"INVALID"}):
+                    return actual(path, value)
+            return actual(path, value)
+        host.write_output = output
+        result = launcher.Launcher(self.record, host).run()
+        self.assertEqual(result["status"], "UNCONFIRMED")
+        self.assertEqual(len(result["arms"]), 9)
+        self.assertEqual(host.events.count("create-APP"), 9)
+        self.assertEqual(host.events.count("cleanup"), 9)
+        self.assertEqual(host.events.count("stop"), 1)
+        self.assertEqual(read_json(Path(self.record["fallback"])/"wave.complete.json")
+                         ["primary_error_code"], "F02_OUTPUT_READBACK")
 
 
 class RootBoundaryTests(unittest.TestCase):

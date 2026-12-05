@@ -166,6 +166,98 @@ class Host:
 
     def __init__(self, record):
         self.record = record
+        self.owned = {}
+
+    def begin_invocation(self):
+        # Never adopt an earlier call's directories, even on the same Host object.
+        self.owned = {}
+
+    def storage_deadline(self):
+        limit = supervisor.DOCKER_DEADLINE.get()
+        require(time.time() < self.record["expires_epoch"]
+                and (limit is None or supervisor.time.monotonic() < limit),
+                "F02_OUTPUT_DEADLINE")
+
+    def directory_identity(self, path):
+        from scripts.diagnostics.factor_recovery_r6_host_disk_guard import checked_host_path
+
+        path = Path(path)
+        checked_host_path(path, directory=True)
+        before, after = path.lstat(), path.lstat()
+        def fact(info):
+            require(stat.S_ISDIR(info.st_mode) and info.st_ino != 0
+                    and not getattr(info, "st_file_attributes", 0) & 0x400,
+                    "F02_OUTPUT_IDENTITY")
+            return runtime.mount_source(str(path)), info.st_dev, info.st_ino
+        require(fact(before) == fact(after), "F02_OUTPUT_IDENTITY")
+        return fact(after)
+
+    def create_directory(self, key, *, mode=0o700):
+        """Only a successful exclusive mkdir followed by identity proof grants ownership."""
+        from scripts.diagnostics.factor_recovery_r6_host_disk_guard import checked_host_path
+
+        self.storage_deadline()
+        root, *child = key.split("/")
+        path = Path(self.record[root]).joinpath(*child)
+        if child:
+            self.require_owned(root)
+        checked_host_path(path.parent, directory=True)
+        path.mkdir(mode=mode)  # Unknown results are deliberately never registered.
+        identity = self.directory_identity(path)
+        self.storage_deadline()
+        self.owned[key] = identity
+        return path
+
+    def require_owned(self, key):
+        self.storage_deadline()
+        require(key in self.owned, "F02_OUTPUT_UNOWNED")
+        root, *child = key.split("/")
+        path = Path(self.record[root]).joinpath(*child)
+        require(self.directory_identity(path) == self.owned[key], "F02_OUTPUT_IDENTITY")
+        if child:
+            self.require_owned(root)
+        return path
+
+    def guard_output(self, path):
+        path = Path(path)
+        # Exact parent identity, not a prefix or a caller-provided ownership claim.
+        keys = [key for key, fact in self.owned.items()
+                if fact[0] == runtime.mount_source(str(path.parent))]
+        require(len(keys) == 1, "F02_OUTPUT_UNOWNED")
+        self.require_owned(keys[0])
+        if keys[0] == "fallback":
+            require(self.storage_disks() == self.record["physical_disks"],
+                    "F02_OUTPUT_IDENTITY")
+            self.require_owned("fallback")
+        require(not path.is_symlink(), "F02_OUTPUT_IDENTITY")
+        if path.exists():
+            info = path.lstat()
+            require(stat.S_ISREG(info.st_mode)
+                    and not getattr(info, "st_file_attributes", 0) & 0x400,
+                    "F02_OUTPUT_IDENTITY")
+
+    def write_output(self, path, value):
+        """Independent channel admission and bounded readback; no raw exception text."""
+        stage = "F02_OUTPUT_IDENTITY"
+        try:
+            self.guard_output(path)
+            stage = "F02_OUTPUT_WRITE"
+            write_new(path, value)
+            stage = "F02_OUTPUT_READBACK"
+            require(read_record(path, limit=16*1024**2) == value, stage)
+            stage = "F02_OUTPUT_IDENTITY"
+            self.guard_output(path)
+        except Exception as exc:
+            if type(exc) is ValueError and exc.args in (
+                ("F02_OUTPUT_UNOWNED",), ("F02_OUTPUT_DEADLINE",)):
+                stage = exc.args[0]
+            failure = OSError(stage)
+            failure.persistence_code = stage
+            raise failure from None
+
+    def storage_disks(self):
+        r = self.record
+        return physical_disks(r["vhdx"], r["evidence"], r["fallback"])
 
     def identity(self):
         from scripts.factor02_cpd_admission import repository_facts
@@ -188,28 +280,24 @@ class Host:
             "F02_WAVE_RESOURCE_EXISTS")
 
     def prepare(self):
-        from scripts.diagnostics.factor_recovery_r6_host_disk_guard import checked_host_path
-
         r = self.record
         self.authorized_storage()
         for key in ("evidence", "fallback", "private"):
-            path = Path(r[key])
-            checked_host_path(path.parent, directory=True)
-            path.mkdir(mode=0o700)  # Exclusive. Existing/torn attempts cannot restart.
+            self.create_directory(key)
         # A tiny, exclusive, read-back write proves both admitted output paths.
         for key in ("evidence", "fallback"):
             path = Path(r[key])/"write-proof.json"
             proof = dict(wave_id=r["wave_id"], writable=True)
-            write_new(path, proof)
-            require(read_record(path) == proof, "F02_OUTPUT_FAILED")
-        secret_dir = Path(r["private"])/"secrets"
-        secret_dir.mkdir(mode=0o755)  # App UID can read the RO mounted directory.
+            self.write_output(path, proof)
+        secret_dir = self.create_directory("private/secrets", mode=0o755)
         path = secret_dir/"pg-password"
+        self.guard_output(path)
         fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o444)
         with os.fdopen(fd, "w", encoding="utf-8") as stream:
             stream.write(secrets.token_hex(32))
             stream.flush()
             os.fsync(stream.fileno())
+        self.guard_output(path)
         return str(secret_dir)
 
     def authorized_storage(self):
@@ -239,19 +327,21 @@ class Host:
 
     def reserve(self, host):
         r = self.record
-        write_new(Path(r["fallback"])/"wave-reserved.json", dict(
+        for key in ("evidence", "fallback", "private"):
+            self.require_owned(key)
+        self.write_output(Path(r["fallback"])/"wave-reserved.json", dict(
             wave_id=r["wave_id"], authorization_sha256=runtime.digest(r)))
+        self.require_owned("evidence")
         return supervisor.open_wave(r["evidence"], host)
 
     def persist(self, name, value):
-        from scripts.diagnostics.factor_recovery_r6_host_disk_guard import checked_host_path
-
-        for key in ("evidence", "fallback"):
-            checked_host_path(self.record[key], directory=True)
+        require(Path(name).name == name, "F02_OUTPUT_IDENTITY")
         return supervisor.persist_result(Path(self.record["evidence"])/name,
-                                         self.record["fallback"], value)
+                                         self.record["fallback"], value, writer=self.write_output)
 
     def volume(self, config):
+        for key in ("evidence", "fallback", "private"):
+            self.require_owned(key)
         require(config["pg_volume"] not in supervisor.docker("volume", "ls", "--format",
                 "{{.Name}}").splitlines(), "F02_PG_VOLUME_EXISTS")
         name = supervisor.docker("volume", "create", "--label",
@@ -263,6 +353,8 @@ class Host:
                 == config["wave_id"], "F02_PG_VOLUME_OWNERSHIP")
 
     def create(self, config, role):
+        for key in ("evidence", "fallback", "private"):
+            self.require_owned(key)
         args = pg_create_arguments(config) if role == "PG" else runtime.app_create_arguments(config)
         identity = supervisor.docker(*args).strip()
         require(re.fullmatch(r"[0-9a-f]{64}", identity), "F02_CREATE_UNCONFIRMED")
@@ -310,8 +402,10 @@ class Host:
         return value["system_identifier"]
 
     def seal(self, config):
-        path = Path(config["identity_host_dir"])
-        path.mkdir(mode=0o755)
+        key = f'private/identity-{config["arm_index"]}'
+        require(Path(config["identity_host_dir"]) == Path(self.record["private"])/
+                f'identity-{config["arm_index"]}', "F02_OUTPUT_IDENTITY")
+        self.create_directory(key, mode=0o755)
 
     def arm_preflight(self, config, wave):
         host = self.preflight()
@@ -324,7 +418,9 @@ class Host:
 
     def bind(self, config):
         app, pg = self.inspect(config, "APP"), self.inspect(config, "PG")
+        self.guard_output(Path(config["identity_host_dir"])/"identity.json")
         runtime.seal_created_identity(config, app, pg)
+        self.guard_output(Path(config["identity_host_dir"])/"identity.json")
         expected = runtime.read_identity(Path(config["identity_host_dir"])/"identity.json")
         runtime.verify_runtime(config, self.inspect(config, "APP"), self.inspect(config, "PG"),
                                expected)
@@ -335,6 +431,7 @@ class Host:
                                    Path(r["evidence"])/f'supervisor-{config["arm_index"]}.json')
 
     def result(self, config):
+        self.require_owned("evidence")
         return read_record(Path(self.record["evidence"])/config["output_name"], limit=16*1024**2)
 
     def stop(self, config, roles):
@@ -383,8 +480,10 @@ class Launcher:
 
     def run(self):
         r, host = self.record, self.host
+        host.begin_invocation()
         authorize(r)  # Before any mutation, including evidence directory creation.
         host.identity()
+        storage_token = supervisor.OUTPUT_GUARD.set(host.guard_output)
         config, started, wave, results, comparable = {}, None, None, [], {}
         exit_attempted, exit_confirmed, token = False, False, None
         try:
@@ -480,6 +579,9 @@ class Launcher:
             failure = dict(status="UNCONFIRMED", cleanup="RETAINED", wave_id=r["wave_id"],
                            arms=results, error_class=supervisor.safe_failure(exc)["error_class"],
                            error_code="F02_LAUNCH_FAILED")
+            if not any(key in host.owned for key in ("evidence", "fallback")):
+                return dict(failure, evidence="UNCONFIRMED", wave_closure="UNCONFIRMED",
+                            exit="NOT_CREATED")
             if config.get("app_id") and not exit_confirmed:
                 try:
                     supervisor.renew_lease(Path(r["evidence"])/config["lease_name"],
@@ -505,7 +607,12 @@ class Launcher:
                 failure["evidence"] = "UNCONFIRMED"
             try:
                 blocked = Path(r["evidence"])/"wave.blocked.json"
-                if not blocked.exists():
+                try:
+                    host.require_owned("evidence")
+                    existing = blocked.exists()
+                except Exception:
+                    existing = False
+                if not existing:
                     self.persist("wave.blocked.json", failure)
                 else:
                     value = read_record(blocked)
@@ -519,6 +626,7 @@ class Launcher:
                 failure["wave_closure"] = "UNCONFIRMED"
             return failure
         finally:
+            supervisor.OUTPUT_GUARD.reset(storage_token)
             if token is not None:
                 supervisor.DOCKER_DEADLINE.reset(token)
 
