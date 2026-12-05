@@ -22,6 +22,15 @@ from scripts import factor02_supervisor as supervisor
 from scripts import factor02_wave_launcher as launcher
 from tests.unit import test_factor02_runtime_contract as fixtures
 
+REAL_SCOPE_PATHS = launcher.scope_paths
+
+
+def offline_scope(record):
+    scope = copy.deepcopy(record)
+    scope.pop("scope_sha256", None)
+    record["scope_sha256"] = runtime.digest(scope)
+    return scope
+
 
 def sample():
     return dict(sampled=time.monotonic(), host_free=50*measurement.GIB,
@@ -112,6 +121,8 @@ class OfflineHost(launcher.Host):
             return sample()
         def cleanup(*args):
             self.event("cleanup")
+            assert args[0] == config["arm_deadline_monotonic"]
+            assert args[1].arm_started == config["arm_started_monotonic"]
             if self.fail in ("publication", "exit", "ownership"):
                 raise ValueError("OFFLINE_UNSAFE_CLEANUP")
             value = json.loads((Path(self.record["evidence"])/config["lease_name"])
@@ -173,7 +184,9 @@ class LauncherTests(unittest.TestCase):
             business_sha=runtime.BUSINESS_SHA, harness_sha="1"*40,
             policy_sha256=runtime.policy_identity(), budget_seconds=28800,
             resources=dict(pg=1, volumes=1, serial_apps=9, concurrent_containers=2,
-                           new_networks=0, new_images=0), expires_epoch=time.time()+100,
+                           new_networks=0, new_images=0), expires_epoch=time.time()+28799,
+            vhdx_identity=dict(volume="vhdx", device=1, inode=2),
+            physical_disks=["4"*64, "4"*64, "5"*64],
             evidence=str(p/"primary"/fixtures.WAVE), fallback=str(p/"fallback"/fixtures.WAVE),
             private=str(p/"private"), source=str(p/"source"), vhdx=str(p/"disk.vhdx"))
         (p/"primary").mkdir()
@@ -184,6 +197,16 @@ class LauncherTests(unittest.TestCase):
         self.grant = patch.object(launcher, "APPROVED_WAVE_ID", fixtures.WAVE)
         self.grant.start()
         self.addCleanup(self.grant.stop)
+        # Independently prepared fixture approval; mutations change only the candidate.
+        self.scope = offline_scope(self.record)
+        self.scope_grant = patch.object(launcher, "approved_scope", return_value=self.scope)
+        self.scope_grant.start()
+        self.addCleanup(self.scope_grant.stop)
+        self.layout = patch.object(launcher, "scope_paths", side_effect=lambda r:
+            {k: runtime.mount_source(r[k]) for k in
+             ("evidence", "fallback", "private", "source", "vhdx")})
+        self.layout.start()
+        self.addCleanup(self.layout.stop)
 
     def test_nine_real_launcher_arms_use_real_initial_monitor_guard_and_unique_leases(self):
         host = OfflineHost(self.record)
@@ -241,7 +264,8 @@ class LauncherTests(unittest.TestCase):
                 (p/"p").mkdir()
                 (p/"f").mkdir()
                 host = OfflineHost(r, case)
-                result = launcher.Launcher(r, host).run()
+                with patch.object(launcher, "approved_scope", return_value=offline_scope(r)):
+                    result = launcher.Launcher(r, host).run()
                 self.assertEqual(result["status"], "UNCONFIRMED")
                 self.assertLessEqual(host.events.count("create-APP"), 1)
                 self.assertLessEqual(host.events.count("create-PG"), 1)
@@ -383,11 +407,354 @@ class LauncherTests(unittest.TestCase):
                 self.assertEqual(hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest(), digest)
         v3 = json.loads(Path("docs/acceptance/factor02_measurement_sources_v3.json")
                         .read_text(encoding="utf-8"))
-        self.assertEqual(v3["sources"], admission.PINNED_SOURCES)
+        self.assertEqual(v3["sources"], admission.HISTORICAL_V3_PINNED_SOURCES)
         self.assertIs(v3["execution_authorized"], False)
         for path, digest in v3["sources"].items():
+            raw = subprocess.check_output([
+                "git", "show", "2a19d9567b1a06e9232a2d849c586e65ad80100c:"+path], timeout=5)
+            self.assertEqual(hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest(), digest)
+        v4 = json.loads(Path("docs/acceptance/factor02_measurement_sources_v4.json")
+                        .read_text(encoding="utf-8"))
+        self.assertEqual(v4["sources"], admission.PINNED_SOURCES)
+        self.assertIs(v4["execution_authorized"], False)
+        for path, digest in v4["sources"].items():
             raw = Path(path).read_bytes().replace(b"\r\n", b"\n")
             self.assertEqual(hashlib.sha256(raw).hexdigest(), digest)
+
+
+class FinalSafetyTests(unittest.TestCase):
+    setUp = LauncherTests.setUp
+
+    def test_failure_exit_keeps_original_deadline_at_every_provision_boundary(self):
+        cases = ("create-PG", "start-PG", "ready", "seal", "create-APP", "bind",
+                 "start-APP", "monitor")
+        for case in cases:
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as tmp:
+                r = dict(self.record, evidence=str(Path(tmp)/fixtures.WAVE),
+                         fallback=str(Path(tmp)/"fallback"/fixtures.WAVE),
+                         private=str(Path(tmp)/"private"))
+                Path(r["fallback"]).parent.mkdir()
+                host = OfflineHost(r, case)
+                stops = []
+                host.stop = lambda *a, stops=stops: stops.append(supervisor.DOCKER_DEADLINE.get())
+                seal = host.seal
+                def sealed(config, host=host, seal=seal):
+                    host.event("seal")
+                    seal(config)
+                host.seal = sealed
+                with patch.object(launcher, "approved_scope", return_value=offline_scope(r)):
+                    result = launcher.Launcher(r, host).run()
+                self.assertEqual(result["status"], "UNCONFIRMED")
+                self.assertEqual(len(stops), 1)
+                wave = read_json(Path(r["evidence"])/"wave.json")
+                self.assertIsNotNone(stops[0])
+                self.assertLessEqual(stops[0], wave["started_monotonic"]+28800)
+                self.assertLessEqual(host.events.count("create-APP"), 1)
+                self.assertIsNone(supervisor.DOCKER_DEADLINE.get())
+
+    def test_lease_revoke_and_stop_failure_do_not_reset_deadline_or_retry(self):
+        host = OfflineHost(self.record, "monitor")
+        deadlines = []
+        def stop(*args):
+            deadlines.append(supervisor.DOCKER_DEADLINE.get())
+            raise OSError("offline")
+        host.stop = stop
+        with patch.object(supervisor, "renew_lease", side_effect=OSError("offline")):
+            result = launcher.Launcher(self.record, host).run()
+        self.assertEqual(result["exit"], "UNCONFIRMED")
+        self.assertEqual(result["lease_revocation"], "UNCONFIRMED")
+        self.assertEqual(len(deadlines), 1)
+        self.assertIsNotNone(deadlines[0])
+        self.assertEqual(host.events.count("create-APP"), 1)
+
+    def test_provisioning_time_is_included_in_real_monitor_and_cleanup(self):
+        host = OfflineHost(self.record)
+        mono = [1000.]
+        original_sample = sample
+        def sampled():
+            return dict(original_sample(), sampled=mono[0])
+        original_start = host.start
+        def start(config, role):
+            if role == "APP":
+                mono[0] += 100
+            original_start(config, role)
+        host.start = start
+        original_monitor = host.monitor
+        def monitor(config):
+            end = config["arm_started_monotonic"]+(1800, 2700, 4500)[
+                (config["arm_index"]-1)//3]
+            self.assertEqual(config["arm_deadline_monotonic"], end)
+            self.assertEqual(supervisor.DOCKER_DEADLINE.get(), end)
+            self.assertEqual(mono[0]-config["arm_started_monotonic"], 100)
+            return original_monitor(config)
+        host.monitor = monitor
+        verify = measurement.verify_lease
+        with patch.object(supervisor, "time", SimpleNamespace(
+            monotonic=lambda: mono[0], time=lambda: 1700000000.+mono[0]-1000)), \
+             patch(__name__+".sample", side_effect=sampled), \
+             patch.object(measurement, "verify_lease", side_effect=lambda *a, **k:
+                 verify(*a, **k, now=lambda: 1700000000.+mono[0]-1000)):
+            result = launcher.Launcher(self.record, host, clock=lambda: mono[0],
+                epoch=lambda: 1700000000.+mono[0]-1000).run()
+        self.assertEqual(result["status"], "COMPLETE")
+        self.assertEqual(len(host.configs), 9)
+        self.assertEqual(host.events.count("cleanup"), 9)
+
+    def test_arm_provision_exhaustion_and_clock_drift_prevent_monitor(self):
+        for drift in (False, True):
+            with self.subTest(drift=drift), tempfile.TemporaryDirectory() as tmp:
+                r = dict(self.record, evidence=str(Path(tmp)/fixtures.WAVE),
+                         fallback=str(Path(tmp)/"f"/fixtures.WAVE), private=str(Path(tmp)/"p"))
+                Path(r["fallback"]).parent.mkdir()
+                host = OfflineHost(r)
+                now = [time.monotonic()]
+                start = now[0]
+                epoch = time.time()
+                original = host.start
+                def costly(config, role, original=original, now=now):
+                    original(config, role)
+                    if role == "APP":
+                        now[0] += 1800 if not drift else 1
+                host.start = costly
+                stopped = []
+                host.stop = lambda *a, stopped=stopped: stopped.append(
+                    supervisor.DOCKER_DEADLINE.get())
+                with patch.object(launcher, "approved_scope", return_value=offline_scope(r)):
+                    result = launcher.Launcher(r, host, clock=lambda now=now: now[0],
+                        epoch=lambda epoch=epoch, now=now, start=start, drift=drift:
+                            epoch+(now[0]-start)*(10 if drift else 1)).run()
+                self.assertEqual(result["status"], "UNCONFIRMED")
+                self.assertNotIn("monitor", host.events)
+                self.assertEqual(len(stopped), 1)
+                self.assertLessEqual(stopped[0], start+1801)
+
+    def test_final_persistence_cannot_upgrade_fallback_invalid_or_missing_data(self):
+        for mode in ("fallback", "both", "status", "type", "not-written"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp:
+                r = dict(self.record, evidence=str(Path(tmp)/fixtures.WAVE),
+                         fallback=str(Path(tmp)/"f"/fixtures.WAVE), private=str(Path(tmp)/"p"))
+                Path(r["fallback"]).parent.mkdir()
+                host = OfflineHost(r)
+                original = host.persist
+                def persist(name, value, mode=mode, r=r, original=original):
+                    if name != "wave.complete.json":
+                        return original(name, value)
+                    if mode == "both":
+                        raise OSError("offline")
+                    if mode == "fallback":
+                        retained = dict(value, status="UNCONFIRMED", primary_output_failed=True)
+                        measurement.write_new(Path(r["fallback"])/name, retained)
+                        return retained
+                    return {"status":"OTHER"} if mode == "status" else (
+                        None if mode == "type" else value)
+                host.persist = persist
+                with patch.object(launcher, "approved_scope", return_value=offline_scope(r)):
+                    result = launcher.Launcher(r, host).run()
+                self.assertEqual(result["status"], "UNCONFIRMED")
+                self.assertEqual(len(result["arms"]), 9)
+                self.assertEqual(host.events.count("cleanup"), 9)
+                self.assertEqual(host.events.count("stop"), 1)
+                self.assertEqual(host.events.count("create-APP"), 9)
+                self.assertEqual(result["exit"], "CONFIRMED")
+                if mode == "fallback":
+                    self.assertEqual(read_json(Path(r["fallback"])/"wave.complete.json")
+                                     ["status"], "UNCONFIRMED")
+
+    def test_ninth_result_or_final_exit_failure_is_not_replayed(self):
+        for point in ("result", "stop"):
+            with self.subTest(point=point), tempfile.TemporaryDirectory() as tmp:
+                r = dict(self.record, evidence=str(Path(tmp)/fixtures.WAVE),
+                         fallback=str(Path(tmp)/"f"/fixtures.WAVE), private=str(Path(tmp)/"p"))
+                Path(r["fallback"]).parent.mkdir()
+                host = OfflineHost(r)
+                original = getattr(host, point)
+                def fail(config, *args, point=point, host=host, original=original):
+                    if point == "stop" or config["arm_index"] == 9:
+                        host.event(point)
+                        raise OSError("offline")
+                    return original(config, *args)
+                setattr(host, point, fail)
+                with patch.object(launcher, "approved_scope", return_value=offline_scope(r)):
+                    result = launcher.Launcher(r, host).run()
+                self.assertEqual(result["status"], "UNCONFIRMED")
+                self.assertEqual(len(result["arms"]), 8 if point == "result" else 9)
+                self.assertEqual(host.events.count("cleanup"), 9)
+                self.assertEqual(host.events.count("stop"), 1)
+                self.assertEqual(host.events.count("create-APP"), 9)
+
+    def test_cli_exit_code_tracks_actual_launcher_result(self):
+        import sys
+
+        for fallback in (False, True):
+            with self.subTest(fallback=fallback), tempfile.TemporaryDirectory() as tmp:
+                r = dict(self.record, evidence=str(Path(tmp)/fixtures.WAVE),
+                         fallback=str(Path(tmp)/"f"/fixtures.WAVE), private=str(Path(tmp)/"p"))
+                Path(r["fallback"]).parent.mkdir()
+                host = OfflineHost(r)
+                original = host.persist
+                host.persist = lambda n,v, fallback=fallback, original=original: dict(
+                    v, status="UNCONFIRMED") if (
+                    fallback and n == "wave.complete.json") else original(n,v)
+                real = launcher.Launcher(r, host)
+                with patch.object(launcher, "approved_scope", return_value=offline_scope(r)), \
+                     patch.object(launcher, "read_record", wraps=launcher.read_record) as reader, \
+                     patch.object(launcher, "Launcher", return_value=real), \
+                     patch.object(sys, "argv", ["launcher", "--execute",
+                                               str(Path(tmp)/"a.json")]), \
+                     patch("builtins.print") as output:
+                    actual_read = launcher.read_record._mock_wraps
+                    reader.side_effect = lambda p, r=r, actual_read=actual_read, **kw: (
+                        r if Path(p).name == "a.json" else actual_read(p, **kw))
+                    self.assertEqual(launcher.main(), 2 if fallback else 0)
+                    value = json.loads(output.call_args.args[0])
+                    self.assertEqual(value["status"], "UNCONFIRMED" if fallback else "COMPLETE")
+
+    def test_failure_receipts_need_readback_and_closure_is_independent(self):
+        host = OfflineHost(self.record, "ready")
+        host.persist = lambda n,v: dict(v, primary_output_failed=True)
+        result = launcher.Launcher(self.record, host).run()
+        self.assertEqual(result["evidence"], "UNCONFIRMED")
+        self.assertEqual(result["wave_closure"], "UNCONFIRMED")
+        self.assertEqual(result["status"], "UNCONFIRMED")
+
+    def test_independent_scope_rejects_all_candidate_path_and_digest_changes(self):
+        cases = ("evidence", "fallback", "private", "source", "vhdx", "scope_sha256",
+                 "harness_sha", "vhdx_identity", "physical_disks", "expires_epoch")
+        for key in cases:
+            value = ("0"*64 if key == "scope_sha256" else "C:/unapproved/"+fixtures.WAVE)
+            if key == "harness_sha":
+                value = "2"*40
+            host = OfflineHost(self.record)
+            with self.subTest(key=key), self.assertRaises((ValueError, TypeError)):
+                launcher.Launcher(dict(self.record, **{key:value}), host).run()
+            self.assertEqual(host.events, [])
+
+    def test_windows_path_layout_and_parent_escape_are_rejected(self):
+        r = dict(self.scope, source="S:/work/project/repo",
+            evidence="S:/work/project/repo.codex_tmp/"+fixtures.WAVE,
+            private="S:/work/project/repo.codex_tmp/factor02_private/"+fixtures.WAVE,
+            fallback="D:/ssh_stock_factor02_fallback/"+fixtures.WAVE, vhdx="S:/docker/disk.vhdx")
+        self.assertEqual(len(REAL_SCOPE_PATHS(r)), 5)
+        for key, path in (("evidence", "C:/x/"), ("evidence", "S:/other/"),
+            ("fallback", "S:/fallback/"), ("fallback", "D:/other/"),
+            ("private", "C:/private/"), ("private", r["source"]+"/"),
+            ("private", r["evidence"]+"/"), ("source", "S:/replacement/"),
+            ("evidence", "S:/work/../escape/")):
+            with self.subTest(key=key, path=path), self.assertRaises(ValueError):
+                REAL_SCOPE_PATHS(dict(r, **{key:path+fixtures.WAVE}))
+
+    def test_real_approval_gate_is_default_closed_and_rejects_writable_or_replaced_scope(self):
+        self.scope_grant.stop()
+        with self.assertRaises(ValueError):
+            launcher.approved_scope()
+        path = Path(self.directory.name)/"approval.json"
+        measurement.write_new(path, dict(schema="factor02.approved-scope.v1",
+            owner_approved=True, scope=self.scope, scope_sha256=runtime.digest(self.scope)))
+        with patch.object(launcher, "APPROVED_SCOPE_PATH", str(path)), \
+             self.assertRaises(ValueError):
+            launcher.approved_scope()
+        path.chmod(0o444)
+        try:
+            with patch.object(launcher, "APPROVED_SCOPE_PATH", str(path)):
+                self.assertEqual(launcher.approved_scope(), self.scope)
+        finally:
+            path.chmod(0o600)
+        value = read_json(path)
+        value["scope_sha256"] = "0"*64
+        path.write_text(json.dumps(value), encoding="utf-8")
+        path.chmod(0o444)
+        try:
+            with patch.object(launcher, "APPROVED_SCOPE_PATH", str(path)), \
+                 self.assertRaises(ValueError):
+                launcher.approved_scope()
+        finally:
+            path.chmod(0o600)
+
+    def test_expired_stop_cannot_query_or_claim_confirmed_exit(self):
+        host = launcher.Host(self.record)
+        token = supervisor.DOCKER_DEADLINE.set(time.monotonic()-1)
+        try:
+            with patch.object(host, "inspect") as inspect, self.assertRaises(ValueError):
+                host.stop(dict(app_id="2"*64, pg_id="3"*64), ("APP", "PG"))
+            inspect.assert_not_called()
+        finally:
+            supervisor.DOCKER_DEADLINE.reset(token)
+
+    def test_cleanup_insufficient_budget_does_not_read_reports_or_drop(self):
+        observer = object.__new__(supervisor.LiveObservation)
+        observer.record = {}
+        with patch.object(supervisor, "time", SimpleNamespace(monotonic=lambda: 1000)), \
+             self.assertRaises(ValueError):
+            observer.cleanup(1039, Mock())
+
+    def test_actual_path_reparse_is_rejected_before_first_write(self):
+        from scripts.diagnostics import factor_recovery_r6_host_disk_guard as disk
+
+        host = launcher.Host(self.record)
+        with patch.object(disk, "checked_host_path", side_effect=ValueError("reparse")), \
+             patch.object(supervisor, "host_preflight") as preflight, \
+             patch.object(Path, "mkdir") as mkdir, self.assertRaises(ValueError):
+            host.prepare()
+        preflight.assert_not_called()
+        mkdir.assert_not_called()
+
+    def test_physical_identity_change_prevents_first_resource(self):
+        from scripts.diagnostics import factor_recovery_r6_host_disk_guard as disk
+
+        host = OfflineHost(self.record)
+        original = host.preflight
+        def replaced():
+            value = original()
+            value["physical_disks"] = ["6"*64]*3
+            return value
+        host.preflight = replaced
+        result = launcher.Launcher(self.record, host).run()
+        self.assertEqual(result["status"], "UNCONFIRMED")
+        self.assertNotIn("volume", host.events)
+        self.assertNotIn("create-PG", host.events)
+        r = dict(self.record, evidence=str(Path(self.directory.name)/"new"/fixtures.WAVE),
+                 fallback=str(Path(self.directory.name)/"new-fallback"/fixtures.WAVE),
+                 private=str(Path(self.directory.name)/"new-private"))
+        with patch.object(launcher, "approved_scope", return_value=offline_scope(r)), \
+             patch.object(disk, "checked_host_path"), \
+             patch.object(supervisor, "host_preflight", return_value=sample()), \
+             patch.object(launcher, "physical_disks", return_value=["6"*64]*3), \
+             patch.object(Path, "mkdir") as mkdir, self.assertRaises(ValueError):
+            launcher.Host(r).prepare()
+        mkdir.assert_not_called()
+
+    def test_final_exit_near_wave_deadline_cannot_claim_success(self):
+        host = OfflineHost(self.record)
+        mono = [1000.]
+        original_create = host.create
+        def create(config, role):
+            if role == "PG":
+                mono[0] += 4300
+            return original_create(config, role)
+        host.create = create
+        def monitor(config):
+            mono[0] = config["arm_deadline_monotonic"]-330
+            return dict(status="COMPLETE", cleanup="CONFIRMED_OWNED_DATABASE_ABSENT")
+        host.monitor = monitor
+        limits = []
+        def stop(*args):
+            limits.append(supervisor.DOCKER_DEADLINE.get())
+            mono[0] += 500
+        host.stop = stop
+        with patch.object(supervisor, "time", SimpleNamespace(
+            monotonic=lambda: mono[0], time=lambda: 1700000000.+mono[0]-1000)):
+            result = launcher.Launcher(self.record, host, clock=lambda: mono[0],
+                epoch=lambda: 1700000000.+mono[0]-1000).run()
+        self.assertEqual(result["status"], "UNCONFIRMED")
+        self.assertEqual(result["exit"], "UNCONFIRMED")
+        self.assertEqual(len(result["arms"]), 9)
+        self.assertEqual(len(limits), 1)
+        self.assertLessEqual(limits[0], 29800)
+        self.assertFalse((Path(self.record["evidence"])/"wave.complete.json").exists())
+
+
+def read_json(path):
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
 class RootBoundaryTests(unittest.TestCase):

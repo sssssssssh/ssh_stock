@@ -12,6 +12,16 @@ from scripts import factor02_measurement as m
 from scripts import factor02_supervisor as s
 
 
+def monitor_with_arm_timing(config, evidence, fallback, output):
+    """Prepare the host's fixed arm clock; the production monitor never starts it."""
+    wave = json.loads((Path(evidence)/"wave.json").read_text(encoding="utf-8"))
+    duration = (1800, 2700, 4500)[(config["arm_index"]-1)//3]
+    config.update(arm_started_monotonic=wave["started_monotonic"],
+                  arm_deadline_monotonic=wave["started_monotonic"]+duration,
+                  hard_deadline_epoch=wave["started_epoch"]+duration-1)
+    return s.monitor(config, evidence, fallback, output)
+
+
 def options(**changes):
     return SimpleNamespace(**(dict(optimized=False, biz03_once=False, profile=False,
         candidate_diagnostics=False, phase_file=None, implementation_sha=m.BASE,
@@ -202,7 +212,7 @@ def test_real_rss_initial_failure_revokes_lease_closes_wave_and_cannot_reuse_old
     monkeypatch.setattr(s.subprocess, "run", run)
     monkeypatch.setattr(s, "LiveObservation", lambda *a: observer)
     monkeypatch.setattr(s, "verify_wave_inventory", lambda *a: None)
-    result = s.monitor(config, tmp_path, tmp_path, tmp_path/"supervisor-1.json")
+    result = monitor_with_arm_timing(config, tmp_path, tmp_path, tmp_path/"supervisor-1.json")
     assert result["status"] == "UNCONFIRMED" and result["cleanup"] == "RETAINED"
     assert result["failure_stage"] == "CONTAINER_RESOURCES"
     assert result["docker_failure"]["docker_operation"] == "top_rss"
@@ -564,12 +574,12 @@ def test_initial_monitor_failure_revokes_lease_and_blocks_wave(monkeypatch, tmp_
     monkeypatch.setattr(s, "LiveObservation", lambda *a:
         SimpleNamespace(collect=lambda: (_ for _ in ()).throw(OSError("synthetic"))))
     monkeypatch.setattr(s, "verify_wave_inventory", lambda *a: None)
-    result = s.monitor(config, tmp_path, tmp_path, tmp_path/"supervisor-1.json")
+    result = monitor_with_arm_timing(config, tmp_path, tmp_path, tmp_path/"supervisor-1.json")
     assert result["status"] == "UNCONFIRMED" and result["cleanup"] == "RETAINED"
     assert json.loads((tmp_path/"lease.json").read_text())["state"] == "REVOKED"
     assert (tmp_path/"wave.blocked.json").is_file()
     with pytest.raises(ValueError, match="F02_WAVE_BLOCKED"):
-        s.monitor(config, tmp_path, tmp_path, tmp_path/"supervisor-1.json")
+        monitor_with_arm_timing(config, tmp_path, tmp_path, tmp_path/"supervisor-1.json")
 
 
 def test_top_level_intervals_are_disjoint_from_inclusive_detail():
@@ -1015,7 +1025,7 @@ def test_initial_failure_records_safe_stage_and_code(monkeypatch, tmp_path):
     monkeypatch.setattr(s, "verify_wave_inventory", lambda *a:
                         (_ for _ in ()).throw(ValueError("F02_CONTAINER_COUNT")))
     monkeypatch.setattr(s, "LiveObservation", lambda *a: SimpleNamespace())
-    result = s.monitor(dict(arm_index=1, scale="Smoke", run_id="run"),
+    result = monitor_with_arm_timing(dict(arm_index=1, scale="Smoke", run_id="run"),
                        tmp_path, tmp_path, tmp_path/"supervisor-1.json")
     assert result["failure_stage"] == "WAVE_INVENTORY"
     assert result["error_code"] == "F02_CONTAINER_COUNT"
@@ -1044,7 +1054,8 @@ def test_every_initial_failure_closes_wave_and_never_issues_admission(
         renew(path, value)
     monkeypatch.setattr(s, "write_new", write)
     monkeypatch.setattr(s, "renew_lease", lease)
-    result = s.monitor(dict(arm_index=1, scale="Smoke", run_id="run", harness_sha="a"*40,
+    result = monitor_with_arm_timing(dict(arm_index=1, scale="Smoke", run_id="run",
+        harness_sha="a"*40,
         app_id="b"*64, pg_id="c"*64, app_image="app", pg_image="pg"),
         tmp_path, tmp_path, tmp_path/"supervisor-1.json")
     assert result["status"] == "UNCONFIRMED" and result["cleanup"] == "RETAINED"
@@ -1053,7 +1064,7 @@ def test_every_initial_failure_closes_wave_and_never_issues_admission(
     assert "private" not in json.dumps(result) and "password" not in json.dumps(result)
     before = {p.name: p.read_bytes() for p in tmp_path.iterdir()}
     with pytest.raises(ValueError, match="F02_WAVE_BLOCKED"):
-        s.monitor(dict(arm_index=1, scale="Smoke", run_id="run"),
+        monitor_with_arm_timing(dict(arm_index=1, scale="Smoke", run_id="run"),
                   tmp_path, tmp_path, tmp_path/"supervisor-1.json")
     assert before == {p.name: p.read_bytes() for p in tmp_path.iterdir()}
 
@@ -1158,7 +1169,7 @@ def test_real_initial_observation_failure_stages(monkeypatch, tmp_path, phase, s
     if phase == "guard":
         monkeypatch.setattr(s.LiveObservation, "_collect", lambda self:
                             sample() | {"sampled": s.time.monotonic(), "host_ram_free": 0})
-    result = s.monitor(config, tmp_path, tmp_path, tmp_path/"supervisor-1.json")
+    result = monitor_with_arm_timing(config, tmp_path, tmp_path, tmp_path/"supervisor-1.json")
     assert (result["failure_stage"], result["error_code"]) == (stage, code)
     assert result["run_id"] == config["run_id"] and result["arm_index"] == 1
     assert result["lease_revocation"] == result["wave_closure"] == "CONFIRMED"
@@ -1185,7 +1196,7 @@ def test_failure_protections_are_attempted_independently(monkeypatch, tmp_path, 
             raise OSError("synthetic private data")
         writer(path, value)
     monkeypatch.setattr(s, "write_new", write)
-    result = s.monitor(dict(arm_index=1, scale="Smoke", run_id="run"),
+    result = monitor_with_arm_timing(dict(arm_index=1, scale="Smoke", run_id="run"),
                        primary, fallback, primary/"supervisor-1.json")
     assert result["cleanup"] == "RETAINED" and result["status"] == "UNCONFIRMED"
     assert {"lease.pending", "wave.blocked.json", "supervisor-1.json"} <= set(attempted)
@@ -1197,7 +1208,7 @@ def test_failure_protections_are_attempted_independently(monkeypatch, tmp_path, 
         assert result["receipt_persistence"] == "UNCONFIRMED"
     if failure != "all_block":
         with pytest.raises(ValueError, match="F02_WAVE_BLOCKED"):
-            s.monitor(dict(arm_index=1, scale="Smoke", run_id="run"),
+            monitor_with_arm_timing(dict(arm_index=1, scale="Smoke", run_id="run"),
                       primary, fallback, primary/"supervisor-1.json")
 
 
@@ -1262,7 +1273,7 @@ def test_configuration_is_checked_again_after_allocation(active_disk, monkeypatc
 def test_initial_wave_validation_also_revokes_and_closes(monkeypatch, tmp_path, change, code):
     s.open_wave(tmp_path, sample())
     config = dict(arm_index=1, scale="Smoke", run_id="run") | change
-    result = s.monitor(config, tmp_path, tmp_path,
+    result = monitor_with_arm_timing(config, tmp_path, tmp_path,
                        tmp_path/f"supervisor-{config['arm_index']}.json")
     assert result["failure_stage"] == "WAVE_VALIDATION"
     assert result["error_code"] == code
@@ -1395,7 +1406,7 @@ def test_docker_initial_failure_persists_diagnostic_revokes_and_blocks(
     if broken_diagnostic:
         monkeypatch.setattr(s, "docker_diagnostic", lambda *a, **k:
             (_ for _ in ()).throw(RuntimeError("synthetic-secret")))
-    result = s.monitor(config, tmp_path, tmp_path, tmp_path/"supervisor-1.json")
+    result = monitor_with_arm_timing(config, tmp_path, tmp_path, tmp_path/"supervisor-1.json")
     assert result["status"] == "UNCONFIRMED" and result["cleanup"] == "RETAINED"
     assert result["docker_failures"] == [result["docker_failure"]]
     assert result["docker_failure"]["docker_operation"] == (
@@ -1408,7 +1419,7 @@ def test_docker_initial_failure_persists_diagnostic_revokes_and_blocks(
     assert json.loads((tmp_path/"lease.json").read_text())["state"] == "REVOKED"
     before = {p.name: p.read_bytes() for p in tmp_path.iterdir()}
     with pytest.raises(ValueError, match="F02_WAVE_BLOCKED"):
-        s.monitor(config, tmp_path, tmp_path, tmp_path/"supervisor-1.json")
+        monitor_with_arm_timing(config, tmp_path, tmp_path, tmp_path/"supervisor-1.json")
     assert before == {p.name: p.read_bytes() for p in tmp_path.iterdir()}
     assert s.DOCKER_FAILURES.get() is None and s.DOCKER_TARGETS.get() is None
 
@@ -1451,7 +1462,7 @@ def test_later_docker_failures_survive_secondary_cleanup_failure(monkeypatch, tm
     s.open_wave(tmp_path, sample())
     config = dict(arm_index=1, scale="Smoke", run_id="run", app_id="app", pg_id="pg",
                   harness_sha="a"*40, app_image="app-image", pg_image="pg-image")
-    expected = monitor_identity(monkeypatch, config, s.time.time()+100)
+    expected = monitor_identity(monkeypatch, config, s.time.time()+1799)
     observer = SimpleNamespace(collect=sample, cancel=lambda *a: None, stop=lambda *a: None,
         finished=lambda: False, observer_sql_calls=0, execution_expected=expected)
     monkeypatch.setattr(s, "LiveObservation", lambda *a: observer)
@@ -1468,7 +1479,7 @@ def test_later_docker_failures_survive_secondary_cleanup_failure(monkeypatch, tm
                 s.docker(*args)
         return dict(status="UNCONFIRMED", cleanup="RETAINED")
     monkeypatch.setattr(s, "observe_loop", observe)
-    result = s.monitor(config, tmp_path, tmp_path, tmp_path/"supervisor-1.json")
+    result = monitor_with_arm_timing(config, tmp_path, tmp_path, tmp_path/"supervisor-1.json")
     assert [v["docker_operation"] for v in result["docker_failures"]] == ["top_rss", "exec_psql"]
     assert result["status"] == "UNCONFIRMED" and result["cleanup"] == "RETAINED"
     assert json.loads((tmp_path/"lease.json").read_text())["state"] == "REVOKED"
@@ -1547,7 +1558,7 @@ def test_exit_verification_cleanup_failure_preserves_both_docker_diagnostics(mon
     s.open_wave(tmp_path, initial)
     config = dict(arm_index=1, scale="Smoke", run_id="run", app_id="app", pg_id="pg",
                   harness_sha="a"*40, app_image="app-image", pg_image="pg-image")
-    expected = monitor_identity(monkeypatch, config, 1700000100.)
+    expected = monitor_identity(monkeypatch, config, 1700001799.)
     private = (b" password=diag02-password TOKEN=diag02-token "
                b"postgresql://synthetic:secret@invalid/db")
     first_stderr, second_stderr = b"resource-stderr"+private, b"cleanup-stderr"+private
@@ -1594,7 +1605,7 @@ def test_exit_verification_cleanup_failure_preserves_both_docker_diagnostics(mon
     monkeypatch.setattr(s, "LiveObservation", lambda *a: observer)
     monkeypatch.setattr(s, "verify_wave_inventory", lambda *a: None)
     monkeypatch.setattr(s, "observe_loop", observe)
-    result = s.monitor(config, tmp_path, tmp_path, tmp_path/"supervisor-1.json")
+    result = monitor_with_arm_timing(config, tmp_path, tmp_path, tmp_path/"supervisor-1.json")
     assert events == ["initial-sample", "resource-failure", "exit-requires-verification",
                       "cleanup-entered"]
     assert len(commands) == 2 and len(captured) == 2
@@ -1616,5 +1627,5 @@ def test_exit_verification_cleanup_failure_preserves_both_docker_diagnostics(mon
     assert s.DOCKER_FAILURES.get() is None and s.DOCKER_TARGETS.get() is None
     before = {p.name: p.read_bytes() for p in tmp_path.iterdir()}
     with pytest.raises(ValueError, match="F02_WAVE_BLOCKED"):
-        s.monitor(config, tmp_path, tmp_path, tmp_path/"supervisor-1.json")
+        monitor_with_arm_timing(config, tmp_path, tmp_path, tmp_path/"supervisor-1.json")
     assert before == {p.name: p.read_bytes() for p in tmp_path.iterdir()}

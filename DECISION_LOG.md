@@ -806,3 +806,14 @@ S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、R1 V4 execution_auth
 本轮73项标准库离线测试通过，当前最终SHA完整CI提交时PENDING，由回执绑定实际Run及结论，不追填自身SHA反复提交。v3当前身份与v1/v2历史分离；冻结业务、RSS、原阈值、旧波次/证据/容器/卷及Git备份保留。停止全量归档和Native开发的既有决定保持。
 
 S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、R1 V4 execution_authorized=false、PERFORMANCE_OPEN；业务根0、样本0/9、性能NOT_MEASURED。交独立审阅，不自动开始LIVE-BASELINE或FACTOR-03。
+
+
+## DEC-20261205-CPD-FINAL-ADMISSION-FIX-03：绝对预算、证据成功和批准范围各自核实
+
+2a19d956四条attempt1工程CI因两行Ruff E501失败的事实保留；8858/0/1与90.04%不是完整工程通过。独立审阅确认启动器三个离线可复现缺陷，本轮RED再现，限定修复而不扩展测量或准入框架。两行拆行保持整份运行合同测试AST；唯一Wave/arm绝对时间贯穿创建、monitor、撤销、退出和持久化，保留330秒退出空间，预算耗尽无法确认停止则明确人工接管，不重新追加完整预算。
+
+最终COMPLETE必须主证据返回及读回均匹配；备用成功仍UNCONFIRMED，保留已完成九轮，不重跑、不重复清库或停止。失败回执及封闭证据也独立确认，不把调用persist视为已持久化。独立只读部署批准记录精确绑定路径、VHDX身份、资源、有效期和实际Harness；受控入口默认None，批准文件在激活提交后绑定最终SHA，不从调用方配置自建信任，不以路径绑定代替现场物理磁盘核验。普通配置、环境变量及仅Wave匹配不能授予运行资格。
+
+89项标准库离线测试及两个旧节点函数体探针通过；当前提交工程CI为PENDING_AT_COMMIT，实际Run及最终结论归入回执。v4为新固定来源身份，v1/v2/v3与历史字节保留。原304份受保护证据、10停止容器/11卷、Git备份及缓存保留；业务、RSS、原资源阈值和Lease边界不变。仅更新下一正式波次申请草案，不激活策略/Wave/独立批准记录；历史镜像来源缺口仍须负责人限定风险决策。
+
+S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、R1 V4 execution_authorized=false、PERFORMANCE_OPEN；新资源0、业务根0、样本0/9、性能NOT_MEASURED。停止全量归档与Native开发的旧决定保持；不恢复旧Wave或进入FACTOR-03。

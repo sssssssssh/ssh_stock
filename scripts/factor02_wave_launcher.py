@@ -23,7 +23,35 @@ from scripts.factor02_measurement import GIB, require, write_new
 # A reviewed source activation binds one specific new Wave, independently of
 # ordinary CLI/config fields. None is not permission. No environment override.
 APPROVED_WAVE_ID = None
+# Independently deployed, read-only owner approval. Never supplied by CLI/env.
+# Deploy after the activated Harness has its final SHA; no self-SHA cycle.
+APPROVED_SCOPE_PATH = None
 SCALES = ("Smoke",)*3 + ("Small",)*3 + ("Medium",)*3
+
+
+def approved_scope():
+    require(APPROVED_SCOPE_PATH is not None, "F02_SCOPE_NOT_AUTHORIZED")
+    path = Path(APPROVED_SCOPE_PATH)
+    require(not path.stat().st_mode & 0o222, "F02_SCOPE_WRITABLE")
+    approval = read_record(path)
+    require(not path.stat().st_mode & 0o222, "F02_SCOPE_WRITABLE")
+    scope = approval["scope"]
+    require(approval.get("schema") == "factor02.approved-scope.v1"
+            and approval.get("owner_approved") is True
+            and approval.get("scope_sha256") == runtime.digest(scope), "F02_SCOPE_IDENTITY")
+    return scope
+
+
+def scope_paths(record):
+    paths = {k: runtime.mount_source(record[k])
+             for k in ("evidence", "fallback", "private", "source", "vhdx")}
+    source, wave = paths["source"], record["wave_id"]
+    require(source.startswith("s:/")
+            and paths["evidence"] == source+".codex_tmp/"+wave
+            and paths["private"] == source+".codex_tmp/factor02_private/"+wave
+            and paths["fallback"] == "d:/ssh_stock_factor02_fallback/"+wave,
+            "F02_APPROVED_PATH_LAYOUT")
+    return paths
 
 
 def read_record(path, *, limit=65536):
@@ -51,6 +79,13 @@ def authorize(record):
     runtime.require_policy()
     require(APPROVED_WAVE_ID is not None and record.get("wave_id") == APPROVED_WAVE_ID,
             "F02_WAVE_NOT_AUTHORIZED")
+    scope = approved_scope()
+    keys = ("wave_id", "policy_sha256", "business_sha", "harness_sha", "budget_seconds",
+            "resources", "scope", "expires_epoch", "vhdx_identity", "physical_disks")
+    require(record.get("scope_sha256") == runtime.digest(scope)
+            and all(record.get(k) == scope.get(k) for k in keys)
+            and all(k in scope for k in keys), "F02_SCOPE_IDENTITY")
+    require(scope_paths(record) == scope_paths(scope), "F02_SCOPE_PATH")
     require(str(UUID(record["wave_id"])) == record["wave_id"], "F02_WAVE_ID")
     require(record.get("schema") == "factor02.wave-authorization.v1"
             and record.get("owner_approved") is True
@@ -156,12 +191,9 @@ class Host:
         from scripts.diagnostics.factor_recovery_r6_host_disk_guard import checked_host_path
 
         r = self.record
+        self.authorized_storage()
         for key in ("evidence", "fallback", "private"):
             path = Path(r[key])
-            if not path.parent.exists():
-                # Only the explicitly authorized immediate output parent.
-                checked_host_path(path.parent.parent, directory=True)
-                path.parent.mkdir(mode=0o700)
             checked_host_path(path.parent, directory=True)
             path.mkdir(mode=0o700)  # Exclusive. Existing/torn attempts cannot restart.
         # A tiny, exclusive, read-back write proves both admitted output paths.
@@ -180,6 +212,25 @@ class Host:
             os.fsync(stream.fileno())
         return str(secret_dir)
 
+    def authorized_storage(self):
+        """Fresh read-only identity check before any output/secret creation."""
+        from scripts.diagnostics.factor_recovery_r6_host_disk_guard import checked_host_path
+
+        r = self.record
+        authorize(r)
+        checked_host_path(r["source"], directory=True)
+        checked_host_path(r["vhdx"])
+        for key in ("evidence", "fallback", "private"):
+            path = Path(r[key])
+            checked_host_path(path.parent, directory=True)
+            require(not path.exists() and not path.is_symlink(), "F02_WAVE_PATH_EXISTS")
+        facts = supervisor.host_preflight(r["vhdx"], Path(r["evidence"]).parent,
+                                           Path(r["fallback"]).parent)
+        require({k: facts["identity"][k] for k in ("volume", "device", "inode")}
+                == r["vhdx_identity"], "F02_VHDX_IDENTITY")
+        require(physical_disks(r["vhdx"], r["evidence"], r["fallback"])
+                == r["physical_disks"], "F02_PHYSICAL_DISK_IDENTITY")
+
     def preflight(self):
         r = self.record
         facts = supervisor.host_preflight(r["vhdx"], r["evidence"], r["fallback"])
@@ -193,6 +244,10 @@ class Host:
         return supervisor.open_wave(r["evidence"], host)
 
     def persist(self, name, value):
+        from scripts.diagnostics.factor_recovery_r6_host_disk_guard import checked_host_path
+
+        for key in ("evidence", "fallback"):
+            checked_host_path(self.record[key], directory=True)
         return supervisor.persist_result(Path(self.record["evidence"])/name,
                                          self.record["fallback"], value)
 
@@ -283,14 +338,16 @@ class Host:
         return read_record(Path(self.record["evidence"])/config["output_name"], limit=16*1024**2)
 
     def stop(self, config, roles):
-        token = supervisor.DOCKER_DEADLINE.set(min(
-            supervisor.DOCKER_DEADLINE.get() or float("inf"), time.monotonic()+330))
+        original = supervisor.DOCKER_DEADLINE.get()
+        require(original is not None, "F02_EXIT_UNCONFIRMED")
+        token = supervisor.DOCKER_DEADLINE.set(min(original, time.monotonic()+330))
         try:
-            confirmed = True
+            confirmed = not config.get("unconfirmed_creation")
             for role in roles:
                 if not config.get(role.lower()+"_id"):
                     continue
                 try:
+                    require(time.monotonic() < original, "F02_EXIT_UNCONFIRMED")
                     value = self.inspect(config, role)
                     if value["State"]["Running"]:
                         supervisor.docker("stop", "--timeout", "10", value["Id"], timeout=15)
@@ -300,6 +357,8 @@ class Host:
                 except Exception:
                     confirmed = False  # Try the other owned role once; never retry this one.
             require(confirmed, "F02_EXIT_UNCONFIRMED")
+            require(time.monotonic() < supervisor.DOCKER_DEADLINE.get(),
+                    "F02_EXIT_UNCONFIRMED")
         finally:
             supervisor.DOCKER_DEADLINE.reset(token)
 
@@ -309,15 +368,31 @@ class Launcher:
         self.record, self.host = record, host if host is not None else Host(record)
         self.clock, self.epoch = clock, epoch
 
+    def persist(self, name, value):
+        # A fallback is useful retained evidence, never primary confirmation.
+        limit = supervisor.DOCKER_DEADLINE.get()
+        require(limit is None or self.clock() < limit, "F02_RECEIPT_UNCONFIRMED")
+        expected = json.loads(json.dumps(value))
+        returned = self.host.persist(name, value)
+        require(type(returned) is dict and returned == expected,
+                "F02_RECEIPT_UNCONFIRMED")
+        require(read_record(Path(self.record["evidence"])/name) == expected,
+                "F02_RECEIPT_UNCONFIRMED")
+        require(limit is None or self.clock() < limit, "F02_RECEIPT_UNCONFIRMED")
+        return returned
+
     def run(self):
         r, host = self.record, self.host
         authorize(r)  # Before any mutation, including evidence directory creation.
         host.identity()
         config, started, wave, results, comparable = {}, None, None, [], {}
-        exit_attempted = False
+        exit_attempted, exit_confirmed, token = False, False, None
         try:
             secret = host.prepare()
             initial = host.preflight()
+            require({k: initial["identity"][k] for k in ("volume", "device", "inode")}
+                    == r["vhdx_identity"] and initial["physical_disks"] == r["physical_disks"],
+                    "F02_VHDX_IDENTITY")
             # Original launch floors; ResourceGuard remains the live authority.
             require(initial["host_ram_free"] >= 10*GIB and initial["docker_ram"] >= 9*GIB
                     and initial["docker_cpus"] >= 4 and initial["evidence_free"] >= 8*GIB
@@ -327,67 +402,85 @@ class Launcher:
                     "F02_FALLBACK_VOLUME_NOT_INDEPENDENT")
             wave = host.reserve(initial)
             started = wave["started_monotonic"]
-            deadline = started+8*3600
+            deadline = min(started+8*3600,
+                           started+r["expires_epoch"]-wave["started_epoch"])
             config = dict(wave_id=r["wave_id"], harness_sha=r["harness_sha"],
                 app_image=runtime.CANDIDATE_POLICY["APP"], pg_image=runtime.CANDIDATE_POLICY["PG"],
                 pg_volume="factor02-"+UUID(r["wave_id"]).hex, marker=r["wave_id"],
                 source_host_dir=r["source"], evidence_host_dir=r["evidence"],
                 secret_host_dir=secret, vhdx=r["vhdx"], physical_disks=initial["physical_disks"])
             token = supervisor.DOCKER_DEADLINE.set(deadline)
-            try:
-                host.volume(config)
-                config["pg_id"] = host.create(config, "PG")
-                host.start(config, "PG")
-                config["system_identifier"] = host.ready(config)
-                for index, scale in enumerate(SCALES, 1):
-                    require(not any((Path(r[k])/"cancel.request").exists()
-                                    for k in ("evidence", "fallback")), "F02_USER_CANCEL")
-                    duration = (1800, 2700, 4500)[(index-1)//3]
-                    require(self.clock()+duration < deadline, "F02_INSUFFICIENT_REMAINING_BUDGET")
-                    # Preserve one absolute Wave clock; no pause/restart/replacement.
-                    require(abs((self.clock()-started)-(self.epoch()-wave["started_epoch"])) <= 5,
-                            "F02_WAVE_CLOCK_CHANGED")
-                    config.update(arm_index=index, scale=scale, run_id=str(uuid4()),
-                        output_name=f"arm-{index}.json", lease_name=f"lease-{index}.json",
-                        identity_host_dir=str(Path(r["private"])/f"identity-{index}"),
-                        hard_deadline_epoch=self.epoch()+min(duration, deadline-self.clock())-1)
-                    config.pop("app_id", None)
-                    host.arm_preflight(config, wave)
-                    host.seal(config)  # Empty dedicated directory before Docker create.
-                    config["app_id"] = host.create(config, "APP")
-                    require(config["app_id"] != config["pg_id"], "F02_APP_IDENTITY")
-                    host.bind(config)  # create -> full ID -> seal -> inspect -> start.
-                    # Both startup and full collect consume the unchanged arm clock.
-                    host.start(config, "APP")
-                    result = host.monitor(config)
-                    require(result.get("status") == "COMPLETE" and result.get("cleanup")
-                            == "CONFIRMED_OWNED_DATABASE_ABSENT", "F02_ARM_FAILED_RETAINED")
-                    report = host.result(config)
-                    require(report["run_id"] == config["run_id"]
-                            and report["factor02"]["status"] == "COMPLETE"
-                            and report["factor02"]["commit"] == "CONFIRMED"
-                            and report["runs"][0]["job_status"] == "SUCCESS"
-                            and report["runs"][0]["publication_state"] == "PUBLISHED",
-                            "F02_TERMINAL_NOT_SUCCESS")
-                    comparison = {k: report[k] for k in ("dataset_sha256", "raw_snapshot",
-                        "raw_daily_rows", "windows", "tables", "root_row_counts")}
-                    require(scale not in comparable or comparable[scale] == comparison,
-                            "F02_OUTPUT_EQUIVALENCE")
-                    comparable[scale] = comparison
-                    results.append(dict(arm_index=index, run_id=config["run_id"],
-                                        status="COMPLETE"))
-                exit_attempted = True
-                host.stop(config, ("APP", "PG"))
-                host.persist("wave.complete.json", dict(status="COMPLETE", arms=results,
-                    wave_id=r["wave_id"], elapsed_seconds=self.clock()-started))
-                return dict(status="COMPLETE", arms=results)
-            finally:
-                supervisor.DOCKER_DEADLINE.reset(token)
+            def provision(operation, *args):
+                require(self.clock()+330 < supervisor.DOCKER_DEADLINE.get(), "F02_EXIT_BUDGET")
+                require(abs((self.clock()-started)
+                            -(self.epoch()-wave["started_epoch"])) <= 5,
+                        "F02_WAVE_CLOCK_CHANGED")
+                return operation(*args)
+            provision(host.volume, config)
+            config["unconfirmed_creation"] = "PG"
+            config["pg_id"] = provision(host.create, config, "PG")
+            config.pop("unconfirmed_creation")
+            provision(host.start, config, "PG")
+            config["system_identifier"] = provision(host.ready, config)
+            for index, scale in enumerate(SCALES, 1):
+                require(not any((Path(r[k])/"cancel.request").exists()
+                                for k in ("evidence", "fallback")), "F02_USER_CANCEL")
+                duration = (1800, 2700, 4500)[(index-1)//3]
+                arm_started = self.clock()
+                arm_deadline = arm_started+duration
+                require(arm_deadline < deadline, "F02_INSUFFICIENT_REMAINING_BUDGET")
+                # Preserve one absolute Wave clock; no pause/restart/replacement.
+                require(abs((self.clock()-started)-(self.epoch()-wave["started_epoch"])) <= 5,
+                        "F02_WAVE_CLOCK_CHANGED")
+                config.update(arm_index=index, scale=scale, run_id=str(uuid4()),
+                    output_name=f"arm-{index}.json", lease_name=f"lease-{index}.json",
+                    identity_host_dir=str(Path(r["private"])/f"identity-{index}"),
+                    arm_started_monotonic=arm_started,
+                    arm_deadline_monotonic=arm_deadline,
+                    hard_deadline_epoch=wave["started_epoch"]+arm_deadline-started-1)
+                supervisor.DOCKER_DEADLINE.set(arm_deadline)
+                config.pop("app_id", None)
+                provision(host.arm_preflight, config, wave)
+                provision(host.seal, config)
+                config["unconfirmed_creation"] = "APP"
+                config["app_id"] = provision(host.create, config, "APP")
+                config.pop("unconfirmed_creation")
+                require(config["app_id"] != config["pg_id"], "F02_APP_IDENTITY")
+                provision(host.bind, config)  # create -> full ID -> seal -> inspect -> start.
+                # Both startup and full collect consume the unchanged arm clock.
+                provision(host.start, config, "APP")
+                result = provision(host.monitor, config)
+                require(result.get("status") == "COMPLETE" and result.get("cleanup")
+                        == "CONFIRMED_OWNED_DATABASE_ABSENT", "F02_ARM_FAILED_RETAINED")
+                report = host.result(config)
+                require(report["run_id"] == config["run_id"]
+                        and report["factor02"]["status"] == "COMPLETE"
+                        and report["factor02"]["commit"] == "CONFIRMED"
+                        and report["runs"][0]["job_status"] == "SUCCESS"
+                        and report["runs"][0]["publication_state"] == "PUBLISHED",
+                        "F02_TERMINAL_NOT_SUCCESS")
+                comparison = {k: report[k] for k in ("dataset_sha256", "raw_snapshot",
+                    "raw_daily_rows", "windows", "tables", "root_row_counts")}
+                require(scale not in comparable or comparable[scale] == comparison,
+                        "F02_OUTPUT_EQUIVALENCE")
+                comparable[scale] = comparison
+                results.append(dict(arm_index=index, run_id=config["run_id"],
+                                    status="COMPLETE"))
+                require(self.clock() < arm_deadline, "F02_DEADLINE")
+            exit_attempted = True
+            host.stop(config, ("APP", "PG"))
+            require(self.clock() < min(deadline, arm_deadline), "F02_EXIT_UNCONFIRMED")
+            exit_confirmed = True
+            self.persist("wave.complete.json", dict(status="COMPLETE", arms=results,
+                wave_id=r["wave_id"], elapsed_seconds=self.clock()-started))
+            require(self.clock() < min(deadline, arm_deadline), "F02_RECEIPT_UNCONFIRMED")
+            return dict(status="COMPLETE", arms=results)
         except Exception as exc:
             # No recovery, automatic retry, replacement resource or data deletion.
             failure = dict(status="UNCONFIRMED", cleanup="RETAINED", wave_id=r["wave_id"],
-                           error_class=type(exc).__name__, error_code="F02_LAUNCH_FAILED")
-            if config.get("app_id"):
+                           arms=results, error_class=supervisor.safe_failure(exc)["error_class"],
+                           error_code="F02_LAUNCH_FAILED")
+            if config.get("app_id") and not exit_confirmed:
                 try:
                     supervisor.renew_lease(Path(r["evidence"])/config["lease_name"],
                         dict(state="REVOKED", run_id=config["run_id"]))
@@ -395,19 +488,39 @@ class Launcher:
                 except Exception:
                     failure["lease_revocation"] = "UNCONFIRMED"
             try:
-                require(not exit_attempted, "F02_EXIT_UNCONFIRMED")
-                exit_attempted = True
-                host.stop(config, ("APP", "PG"))
+                if not exit_attempted:
+                    exit_attempted = True
+                    host.stop(config, ("APP", "PG"))
+                    require(not config.get("unconfirmed_creation"), "F02_EXIT_UNCONFIRMED")
+                    limit = supervisor.DOCKER_DEADLINE.get()
+                    require(limit is None or self.clock() < limit, "F02_EXIT_UNCONFIRMED")
+                    exit_confirmed = True
+                require(exit_confirmed, "F02_EXIT_UNCONFIRMED")
                 failure["exit"] = "CONFIRMED"
             except Exception:
                 failure["exit"] = "UNCONFIRMED"
             try:
-                host.persist("launcher.failure.json", failure)
-                if not (Path(r["evidence"])/"wave.blocked.json").exists():
-                    host.persist("wave.blocked.json", failure)
+                self.persist("launcher.failure.json", failure)
             except Exception:
                 failure["evidence"] = "UNCONFIRMED"
+            try:
+                blocked = Path(r["evidence"])/"wave.blocked.json"
+                if not blocked.exists():
+                    self.persist("wave.blocked.json", failure)
+                else:
+                    value = read_record(blocked)
+                    require(value.get("status") == "UNCONFIRMED" and (
+                        value.get("wave_id") == r["wave_id"] or (
+                            value.get("run_id") == config.get("run_id")
+                            and value.get("arm_index") == config.get("arm_index"))),
+                            "F02_RECEIPT_UNCONFIRMED")
+                failure["wave_closure"] = "CONFIRMED"
+            except Exception:
+                failure["wave_closure"] = "UNCONFIRMED"
             return failure
+        finally:
+            if token is not None:
+                supervisor.DOCKER_DEADLINE.reset(token)
 
 
 def main():

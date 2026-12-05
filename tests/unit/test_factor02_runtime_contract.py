@@ -215,14 +215,16 @@ class RuntimeContractTests(unittest.TestCase):
         app = dict(Id=self.config["app_id"], Image=self.config["app_image"], Platform="linux",
                    Config=dict(User="10001:10001", Cmd=contract.command(self.config),
                                WorkingDir="/workspace", Entrypoint=None,
-                               Env=[k+"="+v for k, v in contract.app_environment(self.config).items()]), Mounts=[
+                               Env=[k+"="+v for k, v in
+                                    contract.app_environment(self.config).items()]), Mounts=[
                        dict(Type="bind", Destination=dest, Source=self.config[key], RW=rw)
                        for dest, key, rw in (("/workspace", "source_host_dir", False),
                            ("/run/factor02-identity", "identity_host_dir", False),
                            ("/evidence", "evidence_host_dir", True),
                            ("/run/secrets", "secret_host_dir", False))])
         pg = dict(Id=self.config["pg_id"], Image=self.config["pg_image"], Platform="linux",
-                  Config=dict(Entrypoint=["docker-entrypoint.sh"], Cmd=contract.pg_command(self.config),
+                  Config=dict(Entrypoint=["docker-entrypoint.sh"],
+                              Cmd=contract.pg_command(self.config),
                     Env=[k+"="+v for k, v in contract.pg_environment().items()]),
                   Mounts=[dict(Name=self.config["pg_volume"], Type="volume",
                                Destination="/var/lib/postgresql/data"),

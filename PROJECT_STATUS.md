@@ -1,3 +1,27 @@
+<a id="cpd-final-admission-fix-03-current"></a>
+
+# CP-D正式启动器FIX-03：离线整改通过，当前工程CI待验证
+
+唯一任务：**BIZ-PERF-FACTOR-02**。当前子任务 **BIZ-PERF-FACTOR-02-CPD-FINAL-ADMISSION-FIX-03**；检查点 **CP-D / SOURCE_FIXED / CI_PENDING / INDEPENDENT_REVIEW_PENDING / WAVE_CLOSED**。
+
+上一基准2a19d9567b1a06e9232a2d849c586e65ad80100c的Main47383960680、A4-147383960682、A4-247383960731、Publication47383960877均attempt1 FAILURE；8858 passed/0 failed/0 errors/1原有skipped、覆盖率90.04%、2796.16秒只属于该旧SHA。四条失败均为运行合同夹具218/225两行E501，后续Compose/原子发布/前端/浏览器工程步骤未执行，原结论仍HOLD。原始安全JUnit SHA256为963b8fb0c903afe3cac89d4a5f01139dccdb9f19c14c0f83e1bd4e1e1254dc6a。
+
+本轮真实Launcher离线RED复现失败退出截止None、最终备用UNCONFIRMED却返回COMPLETE、未批准C盘主证据路径被接受。修复两行格式后整份22项运行合同模块AST等同原版；Wave截止上下文保留到全部异常保护结束，每arm开始前一次确定单调起点/截止及epoch截止，创建耗时不在monitor重计，正常工作预留原330秒退出预算，超限退出未证实则UNCONFIRMED。最终主证据必须返回完整匹配结果并读回，备用及未知结果不升级COMPLETE；保留真实完成arm且不重复停止、清库或补轮。
+
+正式授权增加独立部署的只读批准范围记录，入口路径由受控源码指定而非普通配置。摘要绑定实际Harness SHA、策略、业务、Wave、有效期、资源预算、五个规范化路径、VHDX稳定身份及物理磁盘身份；先验范围与新鲜物理检查分开。批准记录在激活源码最终SHA产生后独立部署，避免自身SHA循环，实际HEAD精确校验仍保留。父目录必须预先明确准备，启动器不自动创建父目录或回退C盘。APPROVED_POLICY_SHA256=None、APPROVED_WAVE_ID=None、APPROVED_SCOPE_PATH=None，真实运行默认拒绝。
+
+89项标准库unittest通过（原73项+新增16项），两个原失败函数体探针通过，均不是宿主pytest或真实Docker证明。当前新SHA四条完整工程CI=PENDING_AT_COMMIT，实际最终SHA、Run、步骤与结果记录于本轮执行回执；不提前宣称通过，不追填自身SHA重复触发CI。当前来源以[v4固定合同](docs/acceptance/factor02_measurement_sources_v4.json)接续，v1/v2/v3从原Git blob验证且原manifest不改。范围见[FIX-03任务书](docs/tasks/BIZ-PERF-FACTOR-02-CPD-FINAL-ADMISSION-FIX-03.md)。
+
+原FIX-02的37、FIX-01的39、B阶段174及上一CP-D54份证据哈希保持；原10停止容器/11卷、stash、backup ref和pytest缓存保留。冻结backend/config/migrations、RSS及ResourceGuard阈值不变。原始证据仍LOCAL_ONLY；旧波次封闭，不重置预算。
+
+EARLY_LEASE_BINDING=PASS_OFFLINE；ROOT_LEASE_PROTECTION=PASS_OFFLINE；FORMAL_LAUNCHER=PASS_OFFLINE（仅离线）；OWNER_POLICY_APPROVAL=PENDING；WAVE_AUTHORIZATION=PENDING；FULL_COLLECT_VERIFIED=NO；REAL_ADMITTED_LEASE_ISSUED=NO；LAUNCHER_RUNTIME_VERIFIED=NO；PERFORMANCE_BASELINE=NOT_MEASURED；BUSINESS_ROOT_RUNS=0；VALID_PERFORMANCE_SAMPLES=0/9；NEW_DOCKER_RESOURCES=0；FORMAL_PERFORMANCE_ADMISSION=HOLD。S3/S4 BLOCKED；W05 HOLD_REAL_EXECUTION；C2 NOT_ADMITTED；R1 V4 execution_authorized=false；PERFORMANCE_OPEN；FACTOR-03=NOT_STARTED。
+
+下一步仅同SHA完整CI及ChatGPT独立审阅，随后才提交BIZ-PERF-FACTOR-02-LIVE-BASELINE-WAVE-01批准申请。镜像完整构建/依赖来源及Registry manifest未完全验证；真实挂载/权限、首轮完整collect仍未实测。激活若产生新执行SHA，须其身份合同和实际工程验收后才能运行；本轮不申请即执行。
+
+---
+
+## 历史状态与接续记录（FIX-02原文保留）
+
 <a id="cpd-final-admission-fix-02-current"></a>
 
 # CP-D正式启动准备：FIX-02离线整改完成，工程CI待验证

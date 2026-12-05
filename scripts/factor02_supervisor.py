@@ -9,6 +9,7 @@ import argparse
 import ctypes
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -657,10 +658,12 @@ def verify_wave_inventory(config, evidence):
 
 
 def monitor(config, evidence, fallback, output):
-    wave = json.loads((Path(evidence)/"wave.json").read_text())
-    duration = {"Smoke": 1800, "Small": 2700, "Medium": 4500}[config["scale"]]
-    token = DOCKER_DEADLINE.set(min(time.monotonic()+duration,
-                                   wave["started_monotonic"]+8*3600))
+    wave = json.loads((Path(evidence)/"wave.json").read_text(encoding="utf-8"))
+    deadline = config.get("arm_deadline_monotonic")
+    limit = wave["started_monotonic"]+8*3600
+    if type(deadline) in (float, int) and math.isfinite(deadline):
+        limit = min(limit, deadline)
+    token = DOCKER_DEADLINE.set(min(DOCKER_DEADLINE.get() or float("inf"), limit))
     stage_token = ADMISSION_STAGE.set("UNKNOWN")
     targets_token = DOCKER_TARGETS.set({"APP": config.get("app_id"), "PG": config.get("pg_id")})
     failures_token = DOCKER_FAILURES.set([])
@@ -675,7 +678,7 @@ def monitor(config, evidence, fallback, output):
 
 def monitor_arm(config, evidence, fallback, output):
     """One arm only; provisioning stays an explicit normal Docker operation."""
-    wave = json.loads((Path(evidence)/"wave.json").read_text())
+    wave = json.loads((Path(evidence)/"wave.json").read_text(encoding="utf-8"))
     index = config["arm_index"]
     require(type(index) is int and 1 <= index <= 9, "F02_ARM_COUNT")
     expected = ("Smoke", "Small", "Medium")[(index-1)//3]
@@ -683,7 +686,7 @@ def monitor_arm(config, evidence, fallback, output):
             "F02_WAVE_BLOCKED")
     duration = {"Smoke": 1800, "Small": 2700, "Medium": 4500}[expected]
     canonical_output = Path(evidence)/f"supervisor-{index}.json"
-    started = time.monotonic()
+    started = config.get("arm_started_monotonic")
     samples = 0
     lease_path = Path(evidence)/config.get("lease_name", "lease.json")
     require(lease_path.parent == Path(evidence) and re.fullmatch(
@@ -707,7 +710,14 @@ def monitor_arm(config, evidence, fallback, output):
             prior = json.loads((Path(evidence)/f"supervisor-{previous}.json").read_text())
             require(prior["status"] == "COMPLETE" and prior["cleanup"]
                     == "CONFIRMED_OWNED_DATABASE_ABSENT", "F02_PREVIOUS_ARM_INCOMPLETE")
-        require(time.monotonic()+duration < wave["started_monotonic"]+8*3600,
+        end = config.get("arm_deadline_monotonic")
+        require(all(type(v) in (float, int) and math.isfinite(v) for v in (started, end))
+                and wave["started_monotonic"] <= started <= time.monotonic()
+                and end == started+duration and end < wave["started_monotonic"]+8*3600
+                and abs(config["hard_deadline_epoch"]
+                        -(wave["started_epoch"]+end-wave["started_monotonic"]-1)) < .01,
+                "F02_HARD_DEADLINE")
+        require(time.monotonic()+330 < end,
                 "F02_INSUFFICIENT_REMAINING_BUDGET")
         require(Path(output) == canonical_output, "F02_OUTPUT_PATH")
         ADMISSION_STAGE.set("CLAIM")
@@ -762,8 +772,7 @@ def monitor_arm(config, evidence, fallback, output):
     if result["status"] == "EXIT_REQUIRES_VERIFICATION":
         cleanup_started = time.monotonic()
         try:
-            result["cleanup"] = observer.cleanup(min(started+duration,
-                wave["started_monotonic"]+8*3600), guard)
+            result["cleanup"] = observer.cleanup(min(end, DOCKER_DEADLINE.get()), guard)
             result["status"] = "COMPLETE"
         except Exception as exc:
             result.update(status="UNCONFIRMED", cleanup="RETAINED", error_class=type(exc).__name__)
@@ -817,7 +826,7 @@ def observe_loop(guard, collect, emit, cancel, stop, *, clock=time.monotonic,
             except Exception:
                 error = "F02_OBSERVATION_FAILED"
                 break
-        if began >= deadline-20:
+        if began >= deadline-330:
             error = "F02_DEADLINE"
             break
         try:
