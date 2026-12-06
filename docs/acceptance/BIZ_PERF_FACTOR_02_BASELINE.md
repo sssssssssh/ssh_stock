@@ -1,4 +1,29 @@
+<a id="factor02-pg-readiness-fix-01-current"></a>
 <a id="factor02-live-baseline-wave-01-current"></a>
+
+# FACTOR-02：PG正式就绪及Launcher安全诊断整改，等待新SHA工程验收
+
+唯一任务：**BIZ-PERF-FACTOR-02**。当前子任务 **BIZ-PERF-FACTOR-02-PG-READINESS-FIX-01**；检查点 **SOURCE_FIXED / COLD_START_PASS / CI_PENDING / INDEPENDENT_REVIEW_PENDING / FORMAL_AUTHORIZATION_CLOSED**。
+
+基准555bfeab244326e70d2e33d9976be4c2e6ac6733的Main [47539349561](https://github.com/sssssssssh/ssh_stock/actions/runs/47539349561)、A4-1 [47539349565](https://github.com/sssssssssh/ssh_stock/actions/runs/47539349565)、A4-2 [47539349580](https://github.com/sssssssssh/ssh_stock/actions/runs/47539349580)、Publication [47539349681](https://github.com/sssssssssh/ssh_stock/actions/runs/47539349681)均attempt 1 SUCCESS；8905 passed/0 failed/0 errors/1原有skip、覆盖率90.04%仅属于该SHA。本轮新提交CI=PENDING_AT_COMMIT，最终SHA及四条实际结果由执行回执绑定，不追填自身SHA或自动重跑CI。
+
+原正式Wave f129cd9d-a474-42b8-9f35-1e25a6052583实际CP-C通过、CP-D失败，Launcher调用1次，PG1/卷1/App0、业务根任务0、有效样本0/9。原批准具体scope由负责人聊天确认并授权Codex代部署，不伪称负责人亲自独立部署。Wave已消费且封闭、退出CONFIRMED，原只读批准文件、期限、主备及私有证据和资源保留，不恢复或补跑。
+
+只读原PG日志确认临时初始化服务、控制库暂不存在、临时服务关闭及最终服务就绪；STARTUP_RACE=STRONGLY_SUPPORTED，原唯一精确异常语句仍UNCONFIRMED。固定镜像实际entrypoint确认临时服务禁用TCP、最终exec postgres。新Host.ready先验证同一运行容器/PID/启动身份、PID 1正式postgres可执行文件及容器内127.0.0.1 TCP，再沿用原安全控制SQL核验PG17、marker、system_identifier、全部原配置及精确数据库允许集。只有固定WAIT可继续；未知异常、Docker失败、身份或SQL失败立即关闭。就绪子预算min(开始+60秒, 原Wave截止-330秒)，单Docker默认最长5秒；取消、原绝对截止、330秒退出及业务预算不变。
+
+Launcher复用已有固定阶段、safe_failure及Docker安全诊断，保留首个具体错误、操作/角色/返回码/字节数/哈希分类；退出错误独立记录。首次失败和结束使用单调时钟快照，未知时钟UNCONFIRMED。新增上下文在正常及异常出口恢复，原输出Guard/主备持久化不变。
+
+两项旧实际函数RED均复现；135项标准库定向unittest通过，0失败/错误/跳过（不是宿主pytest）。唯一真实诊断PG冷启动PASS：实际Host.ready 4.140秒、总体6.906/600秒，至少330秒退出预留保持；实际通过时间晚于最终服务就绪，配置和数据库允许集全部核验。该次未重现历史失败，不将一次成功描述为原故障唯一根因已修复。新PG/卷及唯一独立Ruff容器均停止保留；Ruff0.16.4全目录无缓存PASS，总66.953/180秒，两类VHDX增长0。无新镜像/网络、无宿主依赖、无正式App或业务执行。
+
+APPROVED_POLICY_SHA256、APPROVED_WAVE_ID、APPROVED_SCOPE_PATH均关闭为None；CANDIDATE_POLICY不改，不绑定新正式Wave。来源以[v8固定来源合同](factor02_measurement_sources_v8.json)接续，v1-v7历史manifest、固定身份及真实Git对象保持；v7继续验证555bfeab，v8仅OFFLINE_INTEGRITY_ONLY，execution_authorized=false。原37份执行回执、7份Wave索引证据及14停止容器/12卷、stash/backup ref和pytest缓存保留。原始证据仍LOCAL_ONLY，不声称已跨电脑归档。
+
+FORMAL_WAVE_AUTHORIZATION=CLOSED；本轮FORMAL_LAUNCHER_INVOCATIONS=0；FULL_COLLECT_VERIFIED=NO；REAL_ADMITTED_LEASE_ISSUED=NO；BUSINESS_ROOT_RUNS=0；VALID_PERFORMANCE_SAMPLES=0/9；PERFORMANCE_BASELINE=NOT_MEASURED。S3/S4 BLOCKED；W05 HOLD_REAL_EXECUTION；C2 NOT_ADMITTED；R1 V4 execution_authorized=false；PERFORMANCE_OPEN；FACTOR-03=NOT_STARTED。
+
+下一步仅本轮新SHA四条完整工程CI及ChatGPT独立审阅。任何必要CI失败即停，不自动重跑或扩大整改；通过后仍需另行明确批准唯一新Wave，不能将冷启动验证当成正式CP-D完整准入或性能验收。范围见[正式任务书](../tasks/BIZ-PERF-FACTOR-02-PG-READINESS-FIX-01.md)。
+
+---
+
+## 历史性能基线及接续记录（LIVE-BASELINE-WAVE-01原文保留）
 
 # FACTOR-02正式合成基线：策略已激活，最终执行SHA待工程验收
 

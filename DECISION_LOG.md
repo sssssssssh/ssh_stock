@@ -852,3 +852,15 @@ S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、R1 V4 execution_auth
 本次源码激活不是运行信任根：新最终SHA四条CI和独立审阅通过后，核验新鲜现场，负责人独立批准/部署只读scope并明确≤8小时期限。Codex不自行生成批准和部署信任根；新Wave未创建、一次调用未消费，三个最终目录不预建。任一必需CI失败即停，不擅自重跑。原资源、Wave、预算和证据保留，不重置或补臂；原始证据LOCAL_ONLY。
 
 冻结业务、RSS、Guard阈值、Lease、CI及全部性能预算不变；不进行算法优化、生产访问或新辅助框架开发。停止全量历史归档和Native开发的既有决定保持。S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、R1 V4 execution_authorized=false和PERFORMANCE_OPEN保持；当前业务根0、样本0/9、性能NOT_MEASURED，FACTOR-03不启动。
+
+
+<a id="dec-20261206-factor02-pg-readiness-001"></a>
+
+## DEC-20261206-FACTOR02-PG-READINESS-001：关闭已消费Wave授权，限定修复PG就绪及安全诊断
+
+- 负责人明确批准PG-READINESS-FIX-01限定源码、回归、v8来源接续、一次PG冷启动及必要独立Ruff资源、一次集中master提交推送和新SHA四条完整CI；不批准新正式性能Wave或FACTOR-03。
+- 原555bfeab正式Wave f129cd9d-a474-42b8-9f35-1e25a6052583已消费封闭、CP-D失败、0业务/0样本，退出CONFIRMED。原批准、资源、日志事实及全部证据保持。临时初始化服务竞争STRONGLY_SUPPORTED，原唯一具体异常语句仍UNCONFIRMED，不能用新验证回填历史根因。
+- 采用固定镜像实际entrypoint可证明的PID 1最终进程与内部TCP，再进行原安全SQL身份及配置/数据库允许集检查；60秒就绪子预算受原绝对截止减330秒约束，不扩大Wave/arm/业务预算，不重试未知错误或Docker失败。Launcher复用原安全分类及上下文，保留首个阶段/具体码/Docker诊断和单调终止快照；主备证据与失败关闭不变。
+- 两项旧实际函数RED复现，135项标准库定向GREEN。唯一真实PG冷启动PASS：就绪4.140秒、总体6.906/600秒，实际通过晚于最终服务就绪，退出及资源保留确认；一次成功不证明历史竞争必然消失。独立Ruff0.16.4全目录无缓存PASS，总66.953/180秒，VHDX两类增长0。无宿主pytest/Ruff或依赖安装。
+- 三个正式运行授权常量关闭为None，镜像策略不改；v8只绑定当前源码且execution_authorized=false，v1-v7历史原身份和Git对象保留。新提交CI=PENDING_AT_COMMIT，由精确SHA执行回执记录真实结果，禁止自动重跑或追填自身SHA产生重复提交。
+- S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、R1 V4无执行权及PERFORMANCE_OPEN保持。下一步为本轮工程CI与ChatGPT独立审阅；新正式Wave需另批，不能恢复本次已关闭Wave。

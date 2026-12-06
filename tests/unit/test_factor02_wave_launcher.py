@@ -10,6 +10,7 @@ import time
 import types
 import unittest
 from contextlib import nullcontext
+from contextvars import ContextVar
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -336,13 +337,19 @@ class LauncherTests(unittest.TestCase):
             databases = "template0\ntemplate1\npostgres\nfactor02_control_test"
             if field == "databases":
                 databases += "\n"+value
-            with self.subTest(field=field), patch.object(supervisor, "docker",
-                side_effect=["", json.dumps(facts), databases]):
+            state = dict(State=dict(Running=True, Pid=123, StartedAt="fixed"), RestartCount=0)
+            host = launcher.Host(self.record)
+            with self.subTest(field=field), \
+                 patch.object(supervisor, "DOCKER_DEADLINE",
+                              ContextVar("offline_ready_deadline", default=time.monotonic()+400)), \
+                 patch.object(host, "inspect", return_value=state), \
+                 patch.object(supervisor, "docker",
+                              side_effect=["READY", json.dumps(facts), databases]):
                 if field:
                     with self.assertRaises(ValueError):
-                        launcher.Host(self.record).ready(config)
+                        host.ready(config)
                 else:
-                    self.assertEqual(launcher.Host(self.record).ready(config), "123456789")
+                    self.assertEqual(host.ready(config), "123456789")
 
     def test_physical_independence_is_not_inferred_from_drive_letters(self):
         values = [dict(drive=d, identity=identity, number=n, offline=False, readonly=False)
@@ -443,30 +450,55 @@ class LauncherTests(unittest.TestCase):
             self.assertEqual(hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest(), digest)
         v7 = json.loads(Path("docs/acceptance/factor02_measurement_sources_v7.json")
                         .read_text(encoding="utf-8"))
-        self.assertEqual(v7["sources"], admission.PINNED_SOURCES)
-        self.assertEqual(v7["schema"], admission.SOURCE_CONTRACT_VERSION)
+        self.assertEqual(v7["sources"], admission.HISTORICAL_V7_PINNED_SOURCES)
+        self.assertEqual(v7["schema"], "factor02.measurement-sources.v7")
         self.assertEqual(v7["historical_contracts"]["v6"],
                          "57abe299342345a65585ea91ef7cd9b48f712969")
         self.assertEqual(v7["purpose"], "OFFLINE_INTEGRITY_ONLY")
         self.assertIs(v7["execution_authorized"], False)
         for path, digest in v7["sources"].items():
-            raw = Path(path).read_bytes().replace(b"\r\n", b"\n")
-            self.assertEqual(hashlib.sha256(raw).hexdigest(), digest)
+            raw = subprocess.check_output([
+                "git", "show", "555bfeab244326e70d2e33d9976be4c2e6ac6733:"+path], timeout=5)
+            self.assertEqual(hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest(), digest)
+        v8 = json.loads(Path("docs/acceptance/factor02_measurement_sources_v8.json")
+                        .read_text(encoding="utf-8"))
+        self.assertEqual(v8["sources"], admission.PINNED_SOURCES)
+        self.assertEqual(v8["schema"], admission.SOURCE_CONTRACT_VERSION)
+        self.assertEqual(v8["historical_contracts"]["v7"],
+                         "555bfeab244326e70d2e33d9976be4c2e6ac6733")
+        self.assertEqual(v8["purpose"], "OFFLINE_INTEGRITY_ONLY")
+        self.assertIs(v8["execution_authorized"], False)
+        for path, digest in v8["sources"].items():
+            self.assertEqual(hashlib.sha256(Path(path).read_bytes().replace(b"\r\n", b"\n"))
+                             .hexdigest(), digest)
 
 
 class ActivationContractTests(unittest.TestCase):
     def test_reviewed_activation_still_rejects_missing_independent_owner_scope(self):
-        self.assertEqual(runtime.APPROVED_POLICY_SHA256,
-                         "14931b7c4b0012b7387eb8c1b0cccb6801dfd388f5441c32c943af6ea6ca694c")
-        self.assertEqual(runtime.require_policy(), runtime.APPROVED_POLICY_SHA256)
-        self.assertEqual(launcher.APPROVED_WAVE_ID, "f129cd9d-a474-42b8-9f35-1e25a6052583")
-        self.assertEqual(launcher.APPROVED_SCOPE_PATH,
+        historical = {}
+        for module in (runtime, launcher):
+            raw = subprocess.check_output(["git", "show",
+                "555bfeab244326e70d2e33d9976be4c2e6ac6733:scripts/"+
+                Path(module.__file__).name], timeout=5)
+            for node in ast.parse(raw).body:
+                if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name) \
+                        and node.targets[0].id.startswith("APPROVED_"):
+                    historical[node.targets[0].id] = ast.literal_eval(node.value)
+        self.assertEqual(historical["APPROVED_POLICY_SHA256"], runtime.policy_identity())
+        self.assertEqual(historical["APPROVED_WAVE_ID"], "f129cd9d-a474-42b8-9f35-1e25a6052583")
+        self.assertEqual(historical["APPROVED_SCOPE_PATH"],
                          "S:/work/project/ssh_stock.codex_tmp/factor02_approvals/"
                          "f129cd9d-a474-42b8-9f35-1e25a6052583.json")
+        self.assertIsNone(runtime.APPROVED_POLICY_SHA256)
+        self.assertIsNone(launcher.APPROVED_WAVE_ID)
+        self.assertIsNone(launcher.APPROVED_SCOPE_PATH)
         with tempfile.TemporaryDirectory() as directory:
             missing = Path(directory)/"not-deployed.json"
             host = Mock(spec=launcher.Host)
-            with patch.object(launcher, "APPROVED_SCOPE_PATH", str(missing)):
+            with patch.object(runtime, "APPROVED_POLICY_SHA256",
+                              historical["APPROVED_POLICY_SHA256"]), \
+                 patch.object(launcher, "APPROVED_WAVE_ID", historical["APPROVED_WAVE_ID"]), \
+                 patch.object(launcher, "APPROVED_SCOPE_PATH", str(missing)):
                 with self.assertRaises(FileNotFoundError):
                     launcher.Launcher(dict(wave_id=launcher.APPROVED_WAVE_ID), host).run()
             self.assertFalse(missing.exists())
@@ -1377,6 +1409,288 @@ class SupervisorPersistenceTests(unittest.TestCase):
         finally:
             supervisor.RESULT_WRITER.reset(wt)
             supervisor.OUTPUT_GUARD.reset(gt)
+
+
+class PgReadinessRegressionTests(unittest.TestCase):
+    setUp = LauncherTests.setUp
+
+    def good(self):
+        return dict(version=17, marker=fixtures.WAVE, system_identifier="123456789",
+            shared_buffers=measurement.GIB//2, work_mem=4*1024**2, max_connections=20,
+            autovacuum="on")
+
+    def readiness(self, states=("READY",), *, facts=None, databases=None, inspect=None,
+                  outer=400, cancelled=False, query_error=None):
+        host, clock, events = launcher.Host(self.record), [0.0], []
+        if cancelled:
+            p = Path(self.record["evidence"])
+            p.mkdir()
+            (p/"cancel.request").write_text("cancel", encoding="utf-8")
+        value = dict(State=dict(Running=True, Pid=123, StartedAt="fixed"), RestartCount=0)
+        states = iter(states)
+        last = ["WAIT"]
+        def docker(*args, **kwargs):
+            events.append(("probe", supervisor.DOCKER_DEADLINE.get(), args))
+            last[0] = next(states, last[0])
+            if isinstance(last[0], Exception):
+                raise last[0]
+            return last[0]
+        def query(*args):
+            events.append(("sql", supervisor.ADMISSION_STAGE.get()))
+            if query_error:
+                raise query_error
+            return (json.dumps(self.good() if facts is None else facts) if len(
+                [e for e in events if e[0] == "sql"]) == 1 else
+                ("template0\ntemplate1\npostgres\nfactor02_control_test"
+                 if databases is None else databases))
+        observer = Mock()
+        observer.query.side_effect = query
+        def sleep(seconds):
+            clock[0] += seconds
+        dt = supervisor.DOCKER_DEADLINE.set(outer)
+        st = supervisor.ADMISSION_STAGE.set("HOST_PREFLIGHT")
+        prior_targets = {"APP": "9"*64}
+        tt = supervisor.DOCKER_TARGETS.set(prior_targets)
+        try:
+            with patch.object(host, "inspect", side_effect=inspect,
+                              return_value=value if inspect is None else None), \
+                 patch.object(supervisor, "docker", side_effect=docker), \
+                 patch.object(supervisor, "LiveObservation", return_value=observer), \
+                 patch.object(launcher.time, "monotonic", side_effect=lambda: clock[0]), \
+                 patch.object(launcher.time, "sleep", side_effect=sleep):
+                try:
+                    result = host.ready(fixtures.config())
+                except Exception as exc:
+                    result = exc
+            self.assertEqual(supervisor.DOCKER_DEADLINE.get(), outer)
+            self.assertEqual(supervisor.ADMISSION_STAGE.get(), "HOST_PREFLIGHT")
+            self.assertIs(supervisor.DOCKER_TARGETS.get(), prior_targets)
+            return result, events, clock[0]
+        finally:
+            supervisor.DOCKER_TARGETS.reset(tt)
+            supervisor.ADMISSION_STAGE.reset(st)
+            supervisor.DOCKER_DEADLINE.reset(dt)
+
+    def test_only_final_ready_then_actual_control_sql_can_pass(self):
+        result, events, elapsed = self.readiness(("WAIT", "WAIT", "READY"))
+        self.assertEqual(result, "123456789")
+        self.assertEqual([e[0] for e in events], ["probe"]*3+["sql"]*2)
+        self.assertEqual(elapsed, 0.4)
+        self.assertTrue(all(e[1] == 60 for e in events if e[0] == "probe"))
+        self.assertTrue(all(e[2][-1] == supervisor.PG_READINESS_PROBE
+                            for e in events if e[0] == "probe"))
+
+    def test_readiness_keeps_original_sixty_seconds_and_exit_reserve(self):
+        for outer, duration in ((400, 60), (350, 20)):
+            with self.subTest(outer=outer):
+                result, events, elapsed = self.readiness(outer=outer, states=("WAIT",))
+                self.assertIsInstance(result, ValueError)
+                self.assertEqual(str(result), "F02_PG_READINESS_TIMEOUT")
+                self.assertAlmostEqual(elapsed, duration)
+                self.assertFalse(any(e[0] == "sql" for e in events))
+                self.assertTrue(all(e[1] == duration for e in events))
+
+    def test_insufficient_exit_budget_and_cancel_refuse_before_probe(self):
+        for outer, cancel, code in ((330, False, "F02_PG_READINESS_BUDGET"),
+                                     (400, True, "F02_USER_CANCEL")):
+            with self.subTest(code=code):
+                result, events, _ = self.readiness(outer=outer, cancelled=cancel)
+                self.assertEqual(str(result), code)
+                self.assertEqual(events, [])
+
+    def test_expired_owner_scope_refuses_before_probe(self):
+        self.record["expires_epoch"] = time.time()-1
+        result, events, _ = self.readiness()
+        self.assertEqual(str(result), "F02_DEADLINE")
+        self.assertEqual(events, [])
+
+    def test_unknown_probe_or_docker_failure_has_no_retry_or_sql(self):
+        for state in ("", "unknown secret token", ValueError("F02_DOCKER_UNAVAILABLE"),
+                      PermissionError("secret"), RuntimeError("credential")):
+            with self.subTest(kind=type(state).__name__):
+                result, events, _ = self.readiness((state, "READY"))
+                self.assertIsInstance(result, Exception)
+                self.assertEqual([e[0] for e in events], ["probe"])
+
+    def test_exited_restarted_or_changed_pg_fails_without_control_sql(self):
+        good = dict(State=dict(Running=True, Pid=123, StartedAt="fixed"), RestartCount=0)
+        cases = [dict(good, State=dict(Running=False, Pid=0, StartedAt="fixed")),
+                 dict(good, RestartCount=1), ValueError("F02_IMAGE_IDENTITY"),
+                 [good, dict(good, State=dict(Running=True, Pid=456, StartedAt="new"))]]
+        for value in cases:
+            with self.subTest(value_type=type(value).__name__):
+                inspect = value if isinstance(value, (Exception, list)) else lambda *a, v=value: v
+                result, events, _ = self.readiness(inspect=inspect)
+                self.assertIsInstance(result, ValueError)
+                self.assertFalse(any(e[0] == "sql" for e in events))
+
+    def test_every_configuration_and_database_mismatch_is_immediate(self):
+        for field, value in (("marker", fixtures.RUN), ("system_identifier", "bad"),
+                ("version", 16), ("shared_buffers", 1), ("work_mem", 1),
+                ("max_connections", 1), ("autovacuum", "off")):
+            with self.subTest(field=field):
+                result, events, _ = self.readiness(facts=dict(self.good(), **{field:value}))
+                self.assertEqual(str(result), "F02_PG_CONFIGURATION")
+                self.assertEqual(result.factor02_failure_stage, "PG_CONFIGURATION")
+                self.assertEqual(len([e for e in events if e[0] == "sql"]), 1)
+        result, _, _ = self.readiness(databases="stock_db")
+        self.assertEqual(str(result), "F02_UNEXPECTED_DATABASES")
+        self.assertEqual(result.factor02_failure_stage, "PG_DATABASE_ALLOWLIST")
+
+    def test_control_query_failure_is_not_replayed(self):
+        result, events, _ = self.readiness(query_error=ValueError("F02_DOCKER_UNAVAILABLE"))
+        self.assertEqual(result.factor02_failure_stage, "PG_IDENTITY_QUERY")
+        self.assertEqual([e[0] for e in events], ["probe", "sql"])
+
+    def test_real_launcher_calls_real_ready_before_any_app_create(self):
+        for ready, changed in ((False, False), (True, False), (True, True)):
+            with self.subTest(ready=ready, changed=changed), tempfile.TemporaryDirectory() as tmp:
+                r = dict(self.record, evidence=str(Path(tmp)/"p"/fixtures.WAVE),
+                    fallback=str(Path(tmp)/"f"/fixtures.WAVE), private=str(Path(tmp)/"private"))
+                Path(r["evidence"]).parent.mkdir()
+                Path(r["fallback"]).parent.mkdir()
+                host = OfflineHost(r)
+                host.ready = types.MethodType(launcher.Host.ready, host)
+                inspect = host.inspect
+                def actual(config, role, inspect=inspect):
+                    if role == "PG" and "app_id" not in config:
+                        fixture = fixtures.RuntimeContractTests()
+                        fixture.config = dict(fixtures.config(), **config)
+                        _, value = fixture.actual()
+                    else:
+                        value = inspect(config, role)
+                    if role == "PG":
+                        value.update(State=dict(Running=True, Pid=123, StartedAt="fixed"),
+                                     RestartCount=0)
+                    return value
+                host.inspect = actual
+                observer = Mock()
+                observer.query.side_effect = [json.dumps(dict(self.good(), marker=fixtures.RUN)
+                    if changed else self.good()),
+                    "template0\ntemplate1\npostgres\nfactor02_control_test"]
+                with patch.object(launcher, "approved_scope", return_value=offline_scope(r)), \
+                     patch.object(supervisor, "docker", return_value="READY" if ready else "bad"), \
+                     patch.object(supervisor, "LiveObservation", return_value=observer):
+                    result = launcher.Launcher(r, host).run()
+                if ready and not changed:
+                    self.assertIn("create-APP", host.events)
+                else:
+                    self.assertNotIn("create-APP", host.events)
+                    self.assertEqual(result["status"], "UNCONFIRMED")
+                    self.assertFalse(any(Path(r["evidence"]).glob("lease-*.json")))
+
+    def test_primary_error_survives_exit_failure_and_untrusted_text_is_hidden(self):
+        host = OfflineHost(self.record)
+        host.ready = Mock(side_effect=RuntimeError("postgresql://secret:password@external"))
+        host.stop = Mock(side_effect=PermissionError("private token"))
+        result = launcher.Launcher(self.record, host).run()
+        self.assertEqual(result["error_class"], "RuntimeError")
+        self.assertEqual(result["error_code"], "F02_PG_FINAL_READINESS_FAILED")
+        self.assertEqual(result["failure_stage"], "PG_FINAL_READINESS")
+        self.assertEqual(result["exit"], "UNCONFIRMED")
+        self.assertEqual(result["exit_failure"]["error_class"], "PermissionError")
+        self.assertNotIn("secret", json.dumps(result))
+        self.assertNotIn("password", json.dumps(result))
+        self.assertNotIn("private token", json.dumps(result))
+        self.assertGreaterEqual(result["termination"]["elapsed_seconds"],
+                                result["first_failure"]["elapsed_seconds"])
+
+    def test_launcher_restores_stage_targets_failure_list_and_deadline(self):
+        for fail in (None, "ready", "identity-diagnostic"):
+            with self.subTest(fail=fail), tempfile.TemporaryDirectory() as tmp:
+                r = dict(self.record, evidence=str(Path(tmp)/"p"/fixtures.WAVE),
+                    fallback=str(Path(tmp)/"f"/fixtures.WAVE), private=str(Path(tmp)/"private"))
+                Path(r["evidence"]).parent.mkdir()
+                Path(r["fallback"]).parent.mkdir()
+                contexts = [(supervisor.ADMISSION_STAGE, "CLAIM"),
+                            (supervisor.DOCKER_TARGETS, {"PG":"9"*64}),
+                            (supervisor.DOCKER_FAILURES, [{"old":"unchanged"}]),
+                            (supervisor.DOCKER_DEADLINE, 123)]
+                tokens = [(var, var.set(value)) for var, value in contexts]
+                try:
+                    host = OfflineHost(r, fail)
+                    def identity_failure():
+                        raise supervisor.record_docker_failure(ValueError("F02_DOCKER_UNAVAILABLE"),
+                            ("info",), code=1, started=time.monotonic(), timeout=5,
+                            stdout=b"", stderr=b"cannot connect to the docker daemon")
+                    if fail == "identity-diagnostic":
+                        host.identity = identity_failure
+                    with patch.object(launcher, "approved_scope", return_value=offline_scope(r)):
+                        if fail == "identity-diagnostic":
+                            with self.assertRaises(ValueError):
+                                launcher.Launcher(r, host).run()
+                        else:
+                            launcher.Launcher(r, host).run()
+                    for var, value in contexts:
+                        self.assertEqual(var.get(), value)
+                finally:
+                    for var, token in reversed(tokens):
+                        var.reset(token)
+
+    def test_current_closed_authorization_refuses_consumed_wave_without_mutation(self):
+        with patch.object(runtime, "APPROVED_POLICY_SHA256", None), \
+             patch.object(launcher, "APPROVED_WAVE_ID", None):
+            host = Mock(spec=launcher.Host)
+            with self.assertRaises(ValueError):
+                launcher.Launcher(self.record, host).run()
+            for operation in (host.prepare, host.volume, host.create, host.start):
+                operation.assert_not_called()
+
+    def test_readiness_diagnostic_operation_and_target_are_strictly_recognized(self):
+        token = supervisor.DOCKER_TARGETS.set({"PG": "3"*64})
+        stage = supervisor.ADMISSION_STAGE.set("PG_FINAL_READINESS")
+        try:
+            args = ("exec", "--user", "postgres", "3"*64, "sh", "-c", supervisor.PG_READINESS_PROBE)
+            value = supervisor.docker_diagnostic(args, code=1, started=time.monotonic(),
+                timeout=5, stdout=b"", stderr=b"cannot connect to the docker daemon SECRET")
+            self.assertEqual(value["docker_operation"], "exec_pg_readiness")
+            self.assertEqual(value["target_role"], "PG")
+            self.assertEqual(value["stderr_class"], "DAEMON_UNAVAILABLE")
+            self.assertNotIn("SECRET", json.dumps(value))
+            bad = dict(value, docker_operation="secret command")
+            self.assertIsNone(supervisor.safe_docker_diagnostic(bad))
+        finally:
+            supervisor.ADMISSION_STAGE.reset(stage)
+            supervisor.DOCKER_TARGETS.reset(token)
+
+    def test_temporary_unix_service_never_enters_control_query(self):
+        host = launcher.Host(self.record)
+        clock = [0.0]
+        def sleep(seconds):
+            clock[0] += seconds
+        observer = Mock()
+        observer.query.side_effect = AssertionError("control query before final service")
+        value = dict(State=dict(Running=True, Pid=123, StartedAt="fixed"), RestartCount=0)
+        token = supervisor.DOCKER_DEADLINE.set(400)
+        try:
+            with patch.object(host, "inspect", return_value=value), \
+                 patch.object(supervisor, "docker", return_value="WAIT"), \
+                 patch.object(supervisor, "LiveObservation", return_value=observer), \
+                 patch.object(launcher.time, "monotonic", side_effect=lambda: clock[0]), \
+                 patch.object(launcher.time, "sleep", side_effect=sleep):
+                with self.assertRaisesRegex(ValueError, "F02_PG_READINESS_TIMEOUT"):
+                    host.ready(fixtures.config())
+            observer.query.assert_not_called()
+        finally:
+            supervisor.DOCKER_DEADLINE.reset(token)
+
+    def test_launcher_preserves_primary_safe_code_stage_and_docker_diagnostic(self):
+        host = OfflineHost(self.record)
+        diagnostic = dict(failure_stage="PG_FINAL_READINESS", docker_operation="other",
+            target_role="PG", return_code=1, elapsed_ms=2, timeout_ms=5000,
+            stdout_bytes=0, stderr_bytes=20, stderr_sha256="a"*64,
+            stderr_class="DAEMON_UNAVAILABLE")
+        def ready(config):
+            error = ValueError("F02_DOCKER_UNAVAILABLE")
+            error.factor02_docker_diagnostic = diagnostic
+            raise error
+        host.ready = ready
+        result = launcher.Launcher(self.record, host).run()
+        self.assertEqual(result["error_code"], "F02_DOCKER_UNAVAILABLE")
+        self.assertEqual(result["failure_stage"], "PG_FINAL_READINESS")
+        self.assertEqual(result["docker_failure"], diagnostic)
+        self.assertNotIn("create-APP", host.events)
+        self.assertEqual(host.events.count("stop"), 1)
 
 
 class RootBoundaryTests(unittest.TestCase):

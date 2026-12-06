@@ -1,3 +1,19 @@
+<a id="factor02-pg-readiness-roadmap"></a>
+
+# 当前推进指针：FACTOR-02就绪整改，正式Wave授权关闭
+
+唯一主任务BIZ-PERF-FACTOR-02，当前PG-READINESS-FIX-01。原555bfeab四条工程CI通过，但正式Wave f129cd9d-a474-42b8-9f35-1e25a6052583在CP-D失败，已消费封闭；0业务/0样本，NOT_MEASURED。就绪竞争高度支持，原具体异常语句仍UNCONFIRMED。
+
+限定PG正式服务识别和Launcher安全诊断已完成两项RED及135项标准库GREEN；唯一PG冷启动实际4.140秒、6.906/600秒总体PASS，独立Ruff0.16.4 PASS，资源均停止保留。新提交四条完整工程CI与独立审阅仍待实际验收。三个正式授权常量关闭，v8仅离线身份接续，v1-v7历史原件保留；不创建或恢复正式Wave。
+
+下一步先完成本轮新SHA CI及独立审阅，再另批唯一新Wave进行CP-D至CP-H基线。冷启动不代表完整运行准入或性能目标通过；FACTOR-03不启动，百万级输入/1、3、12月配对及中位数至少30%改善目标仍PERFORMANCE_OPEN。S3/S4 BLOCKED；W05 HOLD_REAL_EXECUTION；C2 NOT_ADMITTED；R1 V4 execution_authorized=false保持。
+
+长期v1.1批准范围及能力分级不变；实际入口见[当前状态](PROJECT_STATUS.md#factor02-pg-readiness-fix-01-current)及[任务](docs/tasks/README.md#factor02-pg-readiness-fix-01-current)。
+
+---
+
+## 历史当前指针（LIVE-BASELINE-WAVE-01原文保留）
+
 <a id="factor02-current-roadmap"></a>
 
 # 当前推进指针：FACTOR-02合成基线，等待激活后最终SHA验收

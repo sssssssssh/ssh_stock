@@ -7,6 +7,7 @@ Offline tests replace Host methods; they issue no operational leases or resource
 
 import argparse
 import json
+import math
 import os
 import re
 import secrets
@@ -22,14 +23,10 @@ from scripts.factor02_measurement import GIB, require, write_new
 
 # A reviewed source activation binds one specific new Wave, independently of
 # ordinary CLI/config fields. None is not permission. No environment override.
-APPROVED_WAVE_ID = "f129cd9d-a474-42b8-9f35-1e25a6052583"
+APPROVED_WAVE_ID = None
 # Independently deployed, read-only owner approval. Never supplied by CLI/env.
 # Deploy after the activated Harness has its final SHA; no self-SHA cycle.
-APPROVED_SCOPE_PATH = (
-    "S:/work/project/ssh_stock.codex_tmp/"
-    "factor02_approvals/"
-    "f129cd9d-a474-42b8-9f35-1e25a6052583.json"
-)
+APPROVED_SCOPE_PATH = None
 SCALES = ("Smoke",)*3 + ("Small",)*3 + ("Medium",)*3
 
 
@@ -385,31 +382,83 @@ class Host:
         require(supervisor.docker("start", identity).strip() == identity, "F02_START_UNCONFIRMED")
 
     def ready(self, config):
-        # One bounded readiness operation; no App retry and no failed exec replay.
-        script = ('for i in 1 2 3 4 5 6 7 8 9 10; do '
-            'pg_isready -q -U factor02_owner -d factor02_control_test && exit 0; '
-            'sleep 0.2; done; exit 1')
-        supervisor.docker("exec", config["pg_id"], "sh", "-c", script)
-        observer = supervisor.LiveObservation(dict(config, run_id=str(uuid4()),
-            output_name="ready.json"), self.record["evidence"], self.record["fallback"])
-        value = json.loads(observer.query("SELECT json_build_object('version',"
-            "current_setting('server_version_num')::int/10000,'marker',"
-            "current_setting('v14.test_instance',true),'system_identifier',"
-            "(SELECT system_identifier::text FROM pg_control_system()),"
-            "'shared_buffers',pg_size_bytes(current_setting('shared_buffers')),"
-            "'work_mem',pg_size_bytes(current_setting('work_mem')),"
-            "'max_connections',current_setting('max_connections')::int,"
-            "'autovacuum',current_setting('autovacuum'))", "factor02_control_test"))
-        require(value.get("version") == 17 and value.get("marker") == config["marker"]
-                and re.fullmatch(r"[1-9][0-9]*", value.get("system_identifier", ""))
-                and value.get("shared_buffers") == GIB//2 and value.get("work_mem") == 4*1024**2
-                and value.get("max_connections") == 20 and value.get("autovacuum") == "on",
-                "F02_PG_CONFIGURATION")
-        databases = observer.query("SELECT datname FROM pg_database", "factor02_control_test")
-        require(set(databases.splitlines()) == {
-                    "template0", "template1", "postgres", "factor02_control_test"},
-                "F02_UNEXPECTED_DATABASES")
-        return value["system_identifier"]
+        began, outer = time.monotonic(), supervisor.DOCKER_DEADLINE.get()
+        require(outer is not None and math.isfinite(outer) and outer-330 > began,
+                "F02_PG_READINESS_BUDGET")
+        deadline = min(began+60, outer-330)
+        token = supervisor.DOCKER_DEADLINE.set(deadline)
+        stage_token = supervisor.ADMISSION_STAGE.set("PG_FINAL_READINESS")
+        target_token = supervisor.DOCKER_TARGETS.set({"PG": config["pg_id"]})
+        def guard():
+            now = time.monotonic()
+            require(math.isfinite(now) and began <= now < deadline,
+                    "F02_PG_READINESS_TIMEOUT")
+            require(self.record.get("expires_epoch", float("inf")) > time.time(),
+                    "F02_DEADLINE")
+            require(not any((Path(self.record[k])/"cancel.request").exists()
+                            for k in ("evidence", "fallback") if k in self.record),
+                    "F02_USER_CANCEL")
+        def inspected():
+            guard()
+            value = self.inspect(config, "PG")
+            require(value["State"]["Running"] and value["State"]["Pid"] > 0
+                    and value["RestartCount"] == 0, "F02_PG_STATE")
+            return value["State"]["Pid"], value["State"]["StartedAt"]
+        try:
+            identity = inspected()
+            # Only WAIT permits another observation, within one unchanging deadline.
+            # Docker failures and unknown probe results are never retried.
+            for _ in range(301):
+                require(inspected() == identity, "F02_PG_STATE")
+                state = supervisor.docker("exec", "--user", "postgres", config["pg_id"],
+                    "sh", "-c", supervisor.PG_READINESS_PROBE).strip()
+                guard()
+                require(state in {"WAIT", "READY"}, "F02_PG_READINESS_PROTOCOL")
+                if state == "READY":
+                    break
+                remaining = deadline-time.monotonic()
+                require(remaining > 0, "F02_PG_READINESS_TIMEOUT")
+                time.sleep(min(0.2, remaining))
+            else:
+                raise ValueError("F02_PG_READINESS_TIMEOUT")
+            require(inspected() == identity, "F02_PG_STATE")
+            observer = supervisor.LiveObservation(dict(config, run_id=str(uuid4()),
+                output_name="ready.json"), self.record["evidence"], self.record.get("fallback"))
+            supervisor.ADMISSION_STAGE.set("PG_IDENTITY_QUERY")
+            guard()
+            value = json.loads(observer.query("SELECT json_build_object('version',"
+                "current_setting('server_version_num')::int/10000,'marker',"
+                "current_setting('v14.test_instance',true),'system_identifier',"
+                "(SELECT system_identifier::text FROM pg_control_system()),"
+                "'shared_buffers',pg_size_bytes(current_setting('shared_buffers')),"
+                "'work_mem',pg_size_bytes(current_setting('work_mem')),"
+                "'max_connections',current_setting('max_connections')::int,"
+                "'autovacuum',current_setting('autovacuum'))", "factor02_control_test"))
+            guard()
+            supervisor.ADMISSION_STAGE.set("PG_CONFIGURATION")
+            require(value.get("version") == 17 and value.get("marker") == config["marker"]
+                    and re.fullmatch(r"[1-9][0-9]*", value.get("system_identifier", ""))
+                    and value.get("shared_buffers") == GIB//2 and value.get("work_mem") == 4*1024**2
+                    and value.get("max_connections") == 20 and value.get("autovacuum") == "on",
+                    "F02_PG_CONFIGURATION")
+            supervisor.ADMISSION_STAGE.set("PG_DATABASE_ALLOWLIST")
+            databases = observer.query("SELECT datname FROM pg_database", "factor02_control_test")
+            guard()
+            require(set(databases.splitlines()) == {
+                        "template0", "template1", "postgres", "factor02_control_test"},
+                    "F02_UNEXPECTED_DATABASES")
+            require(inspected() == identity, "F02_PG_STATE")
+            return value["system_identifier"]
+        except Exception as exc:
+            try:
+                exc.factor02_failure_stage = supervisor.ADMISSION_STAGE.get()
+            except Exception:
+                pass  # An invalid attachment cannot replace the original exception.
+            raise
+        finally:
+            supervisor.DOCKER_TARGETS.reset(target_token)
+            supervisor.ADMISSION_STAGE.reset(stage_token)
+            supervisor.DOCKER_DEADLINE.reset(token)
 
     def seal(self, config):
         key = f'private/identity-{config["arm_index"]}'
@@ -489,16 +538,31 @@ class Launcher:
         return returned
 
     def run(self):
+        # Include authorization and the first read-only identity operation: a Docker
+        # failure there must not append to a caller's previous diagnostic list.
+        stage_token = supervisor.ADMISSION_STAGE.set("UNKNOWN")
+        targets_token = supervisor.DOCKER_TARGETS.set({})
+        failures_token = supervisor.DOCKER_FAILURES.set([])
+        try:
+            return self._run()
+        finally:
+            supervisor.DOCKER_FAILURES.reset(failures_token)
+            supervisor.DOCKER_TARGETS.reset(targets_token)
+            supervisor.ADMISSION_STAGE.reset(stage_token)
+
+    def _run(self):
         r, host = self.record, self.host
         host.begin_invocation()
         authorize(r)  # Before any mutation, including evidence directory creation.
         host.identity()
         storage_token = supervisor.OUTPUT_GUARD.set(host.guard_output)
         writer_token = supervisor.RESULT_WRITER.set(host.write_output)
+        supervisor.ADMISSION_STAGE.set("HOST_PREPARE")
         config, started, wave, results, comparable = {}, None, None, [], {}
         exit_attempted, exit_confirmed, token = False, False, None
         try:
             secret = host.prepare()
+            supervisor.ADMISSION_STAGE.set("HOST_PREFLIGHT")
             initial = host.preflight()
             require({k: initial["identity"][k] for k in ("volume", "device", "inode")}
                     == r["vhdx_identity"] and initial["physical_disks"] == r["physical_disks"],
@@ -510,6 +574,7 @@ class Launcher:
             ids = initial["identity"]
             require(ids["fallback_volume"] not in (ids["volume"], ids["evidence_volume"]),
                     "F02_FALLBACK_VOLUME_NOT_INDEPENDENT")
+            supervisor.ADMISSION_STAGE.set("WAVE_RESERVE")
             wave = host.reserve(initial)
             started = wave["started_monotonic"]
             deadline = min(started+8*3600,
@@ -520,18 +585,22 @@ class Launcher:
                 source_host_dir=r["source"], evidence_host_dir=r["evidence"],
                 secret_host_dir=secret, vhdx=r["vhdx"], physical_disks=initial["physical_disks"])
             token = supervisor.DOCKER_DEADLINE.set(deadline)
-            def provision(operation, *args):
+            def provision(operation, *args, stage):
+                require(stage in supervisor.FAILURE_STAGES, "F02_UNKNOWN_EXCEPTION")
+                supervisor.ADMISSION_STAGE.set(stage)
+                supervisor.DOCKER_TARGETS.set({role: config.get(role.lower()+"_id")
+                                              for role in ("APP", "PG")})
                 require(self.clock()+330 < supervisor.DOCKER_DEADLINE.get(), "F02_EXIT_BUDGET")
                 require(abs((self.clock()-started)
                             -(self.epoch()-wave["started_epoch"])) <= 5,
                         "F02_WAVE_CLOCK_CHANGED")
                 return operation(*args)
-            provision(host.volume, config)
+            provision(host.volume, config, stage="PG_VOLUME_CREATE")
             config["unconfirmed_creation"] = "PG"
-            config["pg_id"] = provision(host.create, config, "PG")
+            config["pg_id"] = provision(host.create, config, "PG", stage="PG_CONTAINER_CREATE")
             config.pop("unconfirmed_creation")
-            provision(host.start, config, "PG")
-            config["system_identifier"] = provision(host.ready, config)
+            provision(host.start, config, "PG", stage="PG_CONTAINER_START")
+            config["system_identifier"] = provision(host.ready, config, stage="PG_FINAL_READINESS")
             for index, scale in enumerate(SCALES, 1):
                 require(not any((Path(r[k])/"cancel.request").exists()
                                 for k in ("evidence", "fallback")), "F02_USER_CANCEL")
@@ -550,16 +619,17 @@ class Launcher:
                     hard_deadline_epoch=wave["started_epoch"]+arm_deadline-started-1)
                 supervisor.DOCKER_DEADLINE.set(arm_deadline)
                 config.pop("app_id", None)
-                provision(host.arm_preflight, config, wave)
-                provision(host.seal, config)
+                provision(host.arm_preflight, config, wave, stage="FIRST_ARM_PREFLIGHT")
+                provision(host.seal, config, stage="APP_IDENTITY_SEAL")
                 config["unconfirmed_creation"] = "APP"
-                config["app_id"] = provision(host.create, config, "APP")
+                config["app_id"] = provision(host.create, config, "APP",
+                                             stage="APP_CONTAINER_CREATE")
                 config.pop("unconfirmed_creation")
                 require(config["app_id"] != config["pg_id"], "F02_APP_IDENTITY")
-                provision(host.bind, config)  # create -> full ID -> seal -> inspect -> start.
+                provision(host.bind, config, stage="APP_IDENTITY_SEAL")
                 # Both startup and full collect consume the unchanged arm clock.
-                provision(host.start, config, "APP")
-                result = provision(host.monitor, config)
+                provision(host.start, config, "APP", stage="APP_CONTAINER_START")
+                result = provision(host.monitor, config, stage="APP_MONITOR")
                 require(result.get("status") == "COMPLETE" and result.get("cleanup")
                         == "CONFIRMED_OWNED_DATABASE_ABSENT", "F02_ARM_FAILED_RETAINED")
                 report = host.result(config)
@@ -578,19 +648,50 @@ class Launcher:
                                     status="COMPLETE"))
                 require(self.clock() < arm_deadline, "F02_DEADLINE")
             exit_attempted = True
+            supervisor.ADMISSION_STAGE.set("FINAL_EXIT")
             host.stop(config, ("APP", "PG"))
             require(self.clock() < min(deadline, arm_deadline), "F02_EXIT_UNCONFIRMED")
             exit_confirmed = True
+            supervisor.ADMISSION_STAGE.set("FINAL_RECEIPT")
             self.persist("wave.complete.json", dict(status="COMPLETE", arms=results,
                 wave_id=r["wave_id"], elapsed_seconds=self.clock()-started))
             require(self.clock() < min(deadline, arm_deadline), "F02_RECEIPT_UNCONFIRMED")
             return dict(status="COMPLETE", arms=results)
         except Exception as exc:
             # No recovery, automatic retry, replacement resource or data deletion.
+            stage = supervisor.ADMISSION_STAGE.get()
+            try:
+                attached = getattr(exc, "factor02_failure_stage", None)
+                if attached in supervisor.FAILURE_STAGES:
+                    stage = attached
+            except Exception:
+                pass
+            stage = stage if stage in supervisor.FAILURE_STAGES else "UNKNOWN"
             failure = dict(status="UNCONFIRMED", cleanup="RETAINED", wave_id=r["wave_id"],
-                           arms=results, error_class=supervisor.safe_failure(exc)["error_class"],
-                           error_code="F02_LAUNCH_FAILED")
+                           arms=results, failure_stage=stage, **supervisor.safe_failure(exc, stage))
+            # A fixed snapshot, not file mtime. Untrusted clocks remain unconfirmed.
+            def terminal_timing():
+                try:
+                    now, epoch = self.clock(), self.epoch()
+                    valid = (started is not None and wave is not None
+                        and all(type(v) in (int, float) and math.isfinite(v)
+                                for v in (started, now, epoch))
+                        and now >= started
+                        and abs((now-started)-(epoch-wave["started_epoch"])) <= 5)
+                except Exception:
+                    valid = False
+                return dict(monotonic=now if valid else "UNCONFIRMED",
+                            epoch=epoch if valid else "UNCONFIRMED",
+                            elapsed_seconds=now-started if valid else "UNCONFIRMED")
+            trusted_start = (wave is not None and type(started) in (int, float)
+                and math.isfinite(started) and type(wave.get("started_epoch")) in (int, float)
+                and math.isfinite(wave["started_epoch"]))
+            failure["wave_started_epoch"] = (wave["started_epoch"] if trusted_start
+                                             else "UNCONFIRMED")
+            failure["wave_started_monotonic"] = started if trusted_start else "UNCONFIRMED"
+            failure["first_failure"] = terminal_timing()
             if not any(key in host.owned for key in ("evidence", "fallback")):
+                failure["termination"] = terminal_timing()
                 return dict(failure, evidence="UNCONFIRMED", wave_closure="UNCONFIRMED",
                             exit="NOT_CREATED")
             if config.get("app_id") and not exit_confirmed:
@@ -603,6 +704,7 @@ class Launcher:
             try:
                 if not exit_attempted:
                     exit_attempted = True
+                    supervisor.ADMISSION_STAGE.set("FINAL_EXIT")
                     host.stop(config, ("APP", "PG"))
                     require(not config.get("unconfirmed_creation"), "F02_EXIT_UNCONFIRMED")
                     limit = supervisor.DOCKER_DEADLINE.get()
@@ -610,8 +712,11 @@ class Launcher:
                     exit_confirmed = True
                 require(exit_confirmed, "F02_EXIT_UNCONFIRMED")
                 failure["exit"] = "CONFIRMED"
-            except Exception:
+            except Exception as exit_error:
                 failure["exit"] = "UNCONFIRMED"
+                failure["exit_failure"] = supervisor.safe_failure(exit_error, "FINAL_EXIT")
+            failure["termination"] = terminal_timing()
+            supervisor.ADMISSION_STAGE.set("FINAL_RECEIPT")
             try:
                 self.persist("launcher.failure.json", failure)
             except Exception:

@@ -53,7 +53,11 @@ OUTPUT_GUARD_ERRORS = {code: code for code in OUTPUT_ERROR_CODES} | {
 FAILURE_STAGES = frozenset({"UNKNOWN", "WAVE_INVENTORY", "OBSERVER_SETUP", "CLAIM",
     "CONTAINER_IDENTITY", "PG_IDENTITY", "HOST_VHDX", "CONTAINER_RESOURCES",
     "EXECUTOR_EVIDENCE", "RESOURCE_GUARD", "INITIAL_EVIDENCE", "INITIAL_LEASE",
-    "WAVE_VALIDATION"})
+    "WAVE_VALIDATION", "HOST_PREPARE", "HOST_PREFLIGHT", "WAVE_RESERVE",
+    "PG_VOLUME_CREATE", "PG_CONTAINER_CREATE", "PG_CONTAINER_START", "PG_FINAL_READINESS",
+    "PG_IDENTITY_QUERY", "PG_CONFIGURATION", "PG_DATABASE_ALLOWLIST", "FIRST_ARM_PREFLIGHT",
+    "APP_IDENTITY_SEAL", "APP_CONTAINER_CREATE", "APP_CONTAINER_START", "APP_MONITOR",
+    "FINAL_EXIT", "FINAL_RECEIPT"})
 STAGE_ERROR_CODES = {stage: "F02_"+stage+"_FAILED" for stage in FAILURE_STAGES
                      if stage != "UNKNOWN"}
 # Only exact literal codes are publishable, never an exception message/prefix.
@@ -88,8 +92,23 @@ SAFE_ERROR_CODES = frozenset({
     "F02_ENVIRONMENT", "F02_APP_TMPFS", "F02_LEASE_PATH", "F02_OUTPUT_EQUIVALENCE",
     "F02_PHYSICAL_DISK_CHANGED", "F02_PHYSICAL_DISK_IDENTITY"})
 
+SAFE_ERROR_CODES |= frozenset({"F02_PG_READINESS_TIMEOUT", "F02_PG_READINESS_BUDGET",
+    "F02_PG_READINESS_PROTOCOL", "F02_PG_STATE", "F02_IMAGE_IDENTITY",
+    "F02_PG_COMMAND", "F02_ENVIRONMENT"})
+# Fixed probe only: WAIT denotes documented entrypoint initialization or TCP not ready.
+# No credentials, SQL or dynamic shell arguments. Unexpected process/errors fail closed.
+PG_READINESS_PROBE = (
+    'set -eu; name=$(cat /proc/1/comm); '
+    'case "$name" in postgres) ;; '
+    'bash|docker-entrypoi|gosu) printf WAIT; exit 0;; *) exit 1;; esac; '
+    'expected=$(readlink -f "$(command -v postgres)"); actual=$(readlink /proc/1/exe); '
+    '[ "$actual" = "$expected" ] || exit 1; '
+    'if pg_isready -q -h 127.0.0.1 -p 5432 -t 1 -U factor02_owner '
+    '-d factor02_control_test; then printf READY; '
+    'else code=$?; case "$code" in 1|2) printf WAIT;; *) exit 1;; esac; fi'
+)
 DOCKER_OPERATIONS = frozenset({"stats", "exec_cgroup_cat", "top_rss", "exec_df",
-    "exec_psql", "inspect", "ps", "info", "other"})
+    "exec_psql", "exec_pg_readiness", "inspect", "ps", "info", "other"})
 STDERR_CLASSES = frozenset({"DAEMON_UNAVAILABLE", "CONTAINER_NOT_FOUND",
     "CONTAINER_NOT_RUNNING", "PERMISSION_DENIED", "RUNTIME_EXEC_ERROR",
     "RESOURCE_EXHAUSTED", "INVALID_REQUEST", "OTHER", "TIMEOUT", "CLIENT_UNAVAILABLE",
@@ -116,6 +135,8 @@ def docker_diagnostic(args, *, code, started, timeout, stdout, stderr, classific
             operation = "exec_df"
         elif command[:1] == ("psql",):
             operation = "exec_psql"
+        elif command == ("sh", "-c", PG_READINESS_PROBE):
+            operation = "exec_pg_readiness"
     if classification is None:
         text = stderr[:16384].lower() if type(stderr) is bytes else b""
         patterns = (
