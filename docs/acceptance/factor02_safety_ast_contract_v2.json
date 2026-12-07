@@ -4,7 +4,7 @@
   "execution_authorized": false,
   "baseline_commit": "ae162902d000099a2ff34a02099462f31fd13825",
   "previous_reviewed_commit": "88716b013fd17f3cfd25524bbb11da1d24e67d6a",
-  "historical_contract_sha256": "b5fcfd7618a9c0a7326f48e222b02faa6c43e21d5ebb67d33f555f4d0f79576d",
+  "historical_contract_sha256": "d6cb9d0a950a6ec5d87b13ac270fcbdea2480d77f44246955d0524a7e1ddc3f0",
   "protected_modules": [
     "scripts/factor02_measurement.py",
     "scripts/factor02_supervisor.py",

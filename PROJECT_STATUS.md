@@ -1,3 +1,25 @@
+<a id="factor02-app-startup-ci-fix-01-current"></a>
+
+# FACTOR-02：跨平台安全合同校验整改
+
+唯一任务：**BIZ-PERF-FACTOR-02**。当前子任务 **BIZ-PERF-FACTOR-02-APP-STARTUP-CI-FIX-01**；检查点 **CP-D / CI_HOLD_REMEDIATION / FINAL_SHA_CI_PENDING_AT_COMMIT / INDEPENDENT_REVIEW_PENDING**。
+
+基线5bb4505a4e85ac4e80c7dec82c7f79558570ad95上一轮Main [47797290011](https://github.com/sssssssssh/ssh_stock/actions/runs/47797290011)失败，其余A4-1、A4-2、Publication成功，均attempt1；完整pytest实际8955 passed、1 failed、0 errors、1原有skipped，覆盖率90.04%。唯一失败是新增v2历史合同原字节绑定错误，Main后续构建/前端等强制步骤没有完整执行，不能认定工程验收通过。
+
+App启动修复已完成真实匹配条件RED/GREEN：Git共享30秒预算、固定core.autocrlf及330秒退出预留、安全异常报告保持；GREEN仅通过checkout和准入前无Lease等待边界，不代表完整正式CP-D、PG身份或ADMITTED通过。原正式traceback未记录的局限保持。
+
+本轮仅修正[v2合同](docs/acceptance/factor02_safety_ast_contract_v2.json)的historical_contract_sha256：旧Windows CRLF原字节b5fcfd76…改为固定历史提交88716b013fd17f3cfd25524bbb11da1d24e67d6a中原ASTv1合同Git blob的SHA256 d6cb9d0a950a6ec5d87b13ac270fcbdea2480d77f44246955d0524a7e1ddc3f0。测试独立校验固定历史对象、当前HEAD对象及工作区字节；工作区只允许CRLF转LF，字符/空白/BOM/NUL/缺失对象/Git失败或超时均拒绝。不用当前文件生成历史信任，不修改旧合同或函数摘要。
+
+保护范围仍8模块187函数、5合法修改+1新增、181历史未修改节点；v1–v11及ASTv1原字节、全部正式执行源码不变。定向/静态结果及本次最终SHA完整pytest、四条CI由外部执行回执绑定；提交时CI_PENDING_AT_COMMIT，不继承旧SHA结果、不追填自身SHA提交。详见[当前任务](docs/tasks/BIZ-PERF-FACTOR-02-APP-STARTUP-CI-FIX-01.md)。
+
+两个原正式Wave均已消费封闭；三个源码入口APPROVED_WAVE_ID、APPROVED_SCOPE_PATH、APPROVED_POLICY_SHA256保持None。本轮不调用Launcher、不部署批准、不创建/启动/停止本地Docker资源、不访问用户数据库。Docker不可访问只记DOCKER_LIVE_VERIFICATION_UNAVAILABLE，不推断资源为0。PERFORMANCE_BASELINE=NOT_MEASURED、有效样本0/9；S3/S4 BLOCKED；W05 HOLD_REAL_EXECUTION；C2 NOT_ADMITTED；R1 V4 execution_authorized=false；PERFORMANCE_OPEN。
+
+完成新SHA完整工程验收后停止交ChatGPT独立审阅；通过后才另行规划第三次正式合成Wave及新鲜现场/具体授权，不恢复旧Wave、不自动进入FACTOR-03。
+
+提交前验证：181项标准库定向测试通过（原171项保留、新增10项）；81项治理/历史冻结测试通过，无失败/错误/跳过。语法、diff、路径与689文件保护检查通过，v11来源保持；本次最终SHA完整pytest及Ruff/四条CI仍PENDING，不引用旧结果代替。
+
+## 历史状态与接续记录（APP-STARTUP-FIX-01原文保留）
+
 <a id="factor02-app-startup-fix-01-current"></a>
 
 # FACTOR-02：App启动检出校验修复与安全失败证据接续

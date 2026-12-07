@@ -903,3 +903,14 @@ S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、R1 V4 execution_auth
 - PERFORMANCE_BASELINE仍NOT_MEASURED，S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、R1 V4 execution_authorized=false和PERFORMANCE_OPEN保持；本轮只交工程修复审阅，不自动开始新正式Wave或FACTOR-03。
 
 - 定向回归进一步确认repository_facts的同型5秒Git采样超时，最小接续保留真实字段、输出边界和有限拒绝，不转移或弱化原source-integrity测试。171项标准库定向含25项新增负例通过，全目录Ruff通过；Linux扩大回归受64MiB /tmp容量ENOSPC影响的实际失败结果保留，不扩容/清理历史资源/跳过断言，交最终SHA完整CI验证。
+
+
+<a id="dec-20261208-factor02-app-startup-ci-fix-001"></a>
+
+## DEC-20261208-FACTOR02-APP-STARTUP-CI-FIX-001：固定历史Git对象绑定及跨平台严格字节校验
+
+- 负责人批准本轮仅修正当前未验收v2历史对象绑定、对应测试、治理及普通master提交/四条工程CI。5bb4505a原Main失败，实际8955 passed/1 failed/1原有skip、90.04%，三条辅助CI成功；后置工程步骤未完整执行。该结论不改写前轮PENDING_AT_COMMIT的历史语境。
+- 根因已独立确认：Windows工作区原ASTv1合同58个CRLF，原字节哈希b5fcfd76…；固定88716b013fd17f3cfd25524bbb11da1d24e67d6a的Git对象为LF，哈希d6cb9d0a950a6ec5d87b13ac270fcbdea2480d77f44246955d0524a7e1ddc3f0。规范化后字节相同，历史对象没有篡改。本轮仅改v2该字段，不更新旧pin或以当前工作区动态生成信任。
+- 测试分别验证固定历史对象哈希、当前HEAD同对象原字节、工作区只作CRLF转LF的完整字节比较；新增跨平台正例及真实内容/非换行字节/Git失败超时/错误哈希负例，不以JSON语义比较替代完整性。8模块187函数、5获准修改+1新增及181历史不变节点的摘要/范围保持；正式源码、历史v1–v11及ASTv1不改，不增加v12或修改CI。
+- 原启动修复、共享30秒预算及330秒退出预留、安全报告和已消费两Wave封闭保持；本轮无新增Docker资源、无启动停止/删除历史资源、无Launcher/批准部署/数据库访问。原始资源当前不可访问时注明限制，不以空列表伪报资源清零。
+- 新提交结果由外部回执绑定，提交时CI_PENDING_AT_COMMIT；最终SHA完整pytest、后续强制工程步骤及四条CI成功后仍交独立审阅。失败则保存实际证据并停止，不重跑刷绿。本轮性能NOT_MEASURED、样本0/9，S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、R1 V4 execution_authorized=false、PERFORMANCE_OPEN；不激活新Wave或进入FACTOR-03。

@@ -1,3 +1,19 @@
+<a id="factor02-app-startup-ci-fix-01-current"></a>
+
+# FACTOR-02跨平台安全合同当前接续
+
+唯一任务：**BIZ-PERF-FACTOR-02**。当前子任务 **BIZ-PERF-FACTOR-02-APP-STARTUP-CI-FIX-01**；CP-D / CI_HOLD_REMEDIATION / FINAL_SHA_CI_PENDING_AT_COMMIT / INDEPENDENT_REVIEW_PENDING。
+
+[当前任务](BIZ-PERF-FACTOR-02-APP-STARTUP-CI-FIX-01.md)仅修正未验收v2的历史Git对象绑定及测试。5bb4505a原Main唯一失败来自Windows CRLF原字节哈希与Linux LF Git对象不同；实际8955 passed/1 failed/0 errors/1原有skipped、90.04%，其余三条CI成功。原App启动RED/GREEN已经完成，但不是正式CP-D通过。
+
+固定历史提交88716b013fd17f3cfd25524bbb11da1d24e67d6a的原ASTv1 Git对象SHA256为d6cb9d0a950a6ec5d87b13ac270fcbdea2480d77f44246955d0524a7e1ddc3f0；当前HEAD同对象须原字节相同，工作区只允许CRLF转LF。新增LF/CRLF正例和内容篡改/缺失/Git失败超时/错误哈希负例；旧171项及187函数保护保留。历史v1–v11、ASTv1、正式源码、工作流、依赖和原证据不改，不新增v12。最终定向/完整pytest/Ruff和同SHA四条CI由外部执行回执绑定，CI失败停止，不重跑。
+
+旧两Wave封闭，三个授权入口None。新增本地Docker资源0、Launcher0、业务根任务0、有效样本0/9，PERFORMANCE_BASELINE=NOT_MEASURED。S3/S4 BLOCKED；W05 HOLD_REAL_EXECUTION；C2 NOT_ADMITTED；R1 V4 execution_authorized=false；PERFORMANCE_OPEN。完成后仅独立审阅，下一正式Wave另行批准，不启动FACTOR-03。
+
+提交前验证：181项标准库定向测试通过（原171项保留、新增10项）；81项治理/历史冻结测试通过，无失败/错误/跳过。语法、diff、路径与689文件保护检查通过，v11来源保持；本次最终SHA完整pytest及Ruff/四条CI仍PENDING，不引用旧结果代替。
+
+## 历史任务与接续原文（APP-STARTUP-FIX-01原文保留）
+
 <a id="factor02-app-startup-fix-01-current"></a>
 
 # FACTOR-02 App启动修复当前接续

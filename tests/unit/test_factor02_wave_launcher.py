@@ -13,7 +13,7 @@ from contextlib import nullcontext
 from contextvars import ContextVar
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 from uuid import UUID
 
 from scripts import business_recalc_measure as driver
@@ -126,13 +126,102 @@ class SafetyAstContractTests(unittest.TestCase):
         for name, tree in trees.items():
             self.assert_module(name, tree)
 
+    def assert_historical_contract(self):
+        commit = "88716b013fd17f3cfd25524bbb11da1d24e67d6a"
+        path = "docs/acceptance/factor02_safety_ast_contract.json"
+        self.assertEqual(self.continuation["previous_reviewed_commit"], commit)
+        historical = subprocess.check_output(["git", "show", commit+":"+path], timeout=5)
+        self.assertEqual(hashlib.sha256(historical).hexdigest(),
+                         self.continuation["historical_contract_sha256"])
+        current = subprocess.check_output(["git", "show", "HEAD:"+path], timeout=5)
+        self.assertEqual(current, historical)
+        # Only CRLF -> LF is equivalent; all other bytes remain significant.
+        self.assertEqual(Path(path).read_bytes().replace(b"\r\n", b"\n"), historical)
+
+    def assert_binding_with_bytes(self, worktree, *, historical=None, head=None):
+        path = "docs/acceptance/factor02_safety_ast_contract.json"
+        commit = "88716b013fd17f3cfd25524bbb11da1d24e67d6a"
+        original = subprocess.check_output(["git", "show", commit+":"+path], timeout=5)
+        with patch.object(subprocess, "check_output", side_effect=[
+                original if historical is None else historical,
+                original if head is None else head]) as git, \
+                patch.object(Path, "read_bytes", return_value=worktree):
+            self.assert_historical_contract()
+        self.assertEqual(git.call_args_list, [
+            call(["git", "show", commit+":"+path], timeout=5),
+            call(["git", "show", "HEAD:"+path], timeout=5)])
+
+    def historical_contract_bytes(self):
+        return subprocess.check_output(["git", "show",
+            "88716b013fd17f3cfd25524bbb11da1d24e67d6a:"
+            "docs/acceptance/factor02_safety_ast_contract.json"], timeout=5)
+
+    def test_historical_contract_accepts_linux_lf(self):
+        self.assert_binding_with_bytes(self.historical_contract_bytes())
+
+    def test_historical_contract_accepts_windows_crlf(self):
+        self.assert_binding_with_bytes(self.historical_contract_bytes().replace(b"\n", b"\r\n"))
+
+    def test_historical_contract_rejects_wrong_historical_blob(self):
+        original = self.historical_contract_bytes()
+        with self.assertRaises(AssertionError):
+            self.assert_binding_with_bytes(original, historical=original+b" ")
+
+    def test_historical_contract_rejects_missing_git_object(self):
+        with patch.object(subprocess, "check_output", side_effect=
+                subprocess.CalledProcessError(128, ["git", "show"])), \
+                self.assertRaises(subprocess.CalledProcessError):
+            self.assert_historical_contract()
+
+    def test_historical_contract_rejects_changed_head(self):
+        original = self.historical_contract_bytes()
+        with self.assertRaises(AssertionError):
+            self.assert_binding_with_bytes(original, head=original+b" ")
+
+    def test_historical_contract_rejects_worktree_content_change(self):
+        original = self.historical_contract_bytes()
+        changed = original.replace(b"false", b"true", 1)
+        self.assertNotEqual(original, changed)
+        with self.assertRaises(AssertionError):
+            self.assert_binding_with_bytes(changed)
+
+    def test_historical_contract_rejects_other_byte_changes(self):
+        original = self.historical_contract_bytes()
+        for changed in (original+b" ", original.replace(b" ", b"", 1), original[:-1],
+                        b"\xef\xbb\xbf"+original,
+                        original.replace(b"\n", b"\r", 1), original+b"\0"):
+            with self.subTest(digest=hashlib.sha256(changed).hexdigest()), \
+                    self.assertRaises(AssertionError):
+                self.assert_binding_with_bytes(changed)
+
+    def test_historical_contract_rejects_nonzero_git(self):
+        original = self.historical_contract_bytes()
+        with patch.object(subprocess, "check_output", side_effect=[original,
+                subprocess.CalledProcessError(1, ["git", "show"])]), \
+                self.assertRaises(subprocess.CalledProcessError):
+            self.assert_historical_contract()
+
+    def test_historical_contract_rejects_git_timeout(self):
+        with patch.object(subprocess, "check_output", side_effect=
+                subprocess.TimeoutExpired(["git", "show"], 5)), \
+                self.assertRaises(subprocess.TimeoutExpired):
+            self.assert_historical_contract()
+
+    def test_historical_contract_rejects_replaced_expected_hash(self):
+        original = self.historical_contract_bytes()
+        for wrong in ("0"*64,
+                "b5fcfd7618a9c0a7326f48e222b02faa6c43e21d5ebb67d33f555f4d0f79576d"):
+            with self.subTest(expected_hash=wrong), \
+                    patch.dict(self.continuation, historical_contract_sha256=wrong), \
+                    self.assertRaises(AssertionError):
+                self.assert_binding_with_bytes(original)
+
     def test_declared_and_tested_protection_modules_are_identical(self):
         self.assertEqual(set(self.contract["modules"]), set(PROTECTED_SAFETY_MODULES))
         self.assertEqual(self.contract["baseline_commit"], SAFETY_AST_BASELINE)
         self.assertEqual(len(PROTECTED_SAFETY_MODULES), 8)
         self.assertEqual(set(self.continuation["protected_modules"]), set(PROTECTED_SAFETY_MODULES))
-        self.assertEqual(self.continuation["historical_contract_sha256"], hashlib.sha256(
-            Path("docs/acceptance/factor02_safety_ast_contract.json").read_bytes()).hexdigest())
+        self.assert_historical_contract()
         self.assertIs(self.continuation["execution_authorized"], False)
         self.assertEqual(self.continuation["current_function_nodes"], 187)
         self.assertEqual({module: set(functions) for module, functions in

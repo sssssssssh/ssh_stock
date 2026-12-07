@@ -1,3 +1,15 @@
+<a id="factor02-app-startup-ci-fix-01-progress"></a>
+
+# 当前能力与性能验收接续（跨平台合同整改）
+
+当前只执行BIZ-PERF-FACTOR-02-APP-STARTUP-CI-FIX-01，见[唯一任务状态](PROJECT_STATUS.md#factor02-app-startup-ci-fix-01-current)。原App启动匹配条件RED/GREEN通过，但5bb4505a的Main因新v2绑定Windows CRLF原字节哈希而失败；8955 passed/1 failed/1原有skip、90.04%，三条辅助CI成功，不代表完整工程通过。
+
+本轮将当前未验收v2绑定到固定88716b0历史Git对象原字节，HEAD与工作区分别严格验证；仅CRLF转LF等价，不忽略其他字节。正式源码、历史v1–v11/ASTv1、8模块187函数保护及原证据保持。最终SHA完整工程CI和独立审阅仍是下一步门禁，不将旧CI归于新提交。
+
+两次正式Wave已消费封闭；当前三个授权入口关闭，NOT_MEASURED、0/9、PERFORMANCE_OPEN。S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、R1 V4 execution_authorized=false保持。本轮无新增本地Docker资源、数据库访问或正式Launcher。审阅通过后才另行规划第三次合成Wave，沿用已验证的聊天委托方式，不重建授权工具，不自动开始性能实验或FACTOR-03。长期能力分级、性能验收后再部署及产品功能单独按需推进的路线不变。
+
+## 历史路线图原文（APP-STARTUP-FIX-01原文保留）
+
 <a id="factor02-app-startup-fix-01-progress"></a>
 
 # 当前能力与性能验收接续（App启动修复）
