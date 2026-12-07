@@ -42,7 +42,9 @@ CANDIDATE_POLICY = {
     "lease_lifecycle": "unique-immutable-arm-path-never-reuse-revoked-file",
 }
 # Only a reviewed source change can approve a policy. No CLI/env/config override.
-APPROVED_POLICY_SHA256 = None
+APPROVED_POLICY_SHA256 = (
+    "14931b7c4b0012b7387eb8c1b0cccb6801dfd388f5441c32c943af6ea6ca694c"
+)
 CONFIG_FIELDS = ("wave_id", "run_id", "harness_sha", "app_id", "pg_id",
                  "app_image", "pg_image", "scale", "output_name", "marker",
                  "system_identifier", "identity_host_dir", "source_host_dir",

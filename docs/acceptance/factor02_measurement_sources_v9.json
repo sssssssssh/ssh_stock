@@ -1,0 +1,27 @@
+{
+  "schema": "factor02.measurement-sources.v9",
+  "purpose": "OFFLINE_INTEGRITY_ONLY",
+  "execution_authorized": false,
+  "prepared_against_commit": "ae162902d000099a2ff34a02099462f31fd13825",
+  "business_sha": "4f78d02035c55c33bba5f46cbf16a154c1b2ff87",
+  "sources": {
+    "scripts/factor02_measurement.py": "c8ae6bf59f73fed976e6fb512cec1c9706583f446d2bd670f67d54dbd220ae18",
+    "scripts/factor02_supervisor.py": "a5c107dcad0ee55a1476f06f29acce4af44d1e4aac25382d4a3c23497f44f4bd",
+    "scripts/business_recalc_measure.py": "57df892f77eae2794b60aff2a973f50260701d87f1d86e61d7f0c67b896bca61",
+    "scripts/factor02_runtime_contract.py": "ef5b56a81c630aa461226f088b5acbb39198e4026fd6c6d3a75125426cb916c6",
+    "scripts/business_sql_snapshot.py": "04c2807b8de90f862df15b6db740b9c13e4c0f6c6427c89778fe562528af2593",
+    "scripts/v14_test_database.py": "5a7edc5707b5b21a97e711d043dbcff082739699376be88955f74c6c3625f1ca",
+    "scripts/factor02_wave_launcher.py": "82a8f54757d42d45945a837e6a9c319f7b323aff19faeacd5bc2985744694da0"
+  },
+  "historical_contracts": {
+    "v1": "25e01c806f591f2e84bb5b96a39466128b6724ab",
+    "v2": "6a31756d1509767272011e5bc2ae2580fdfda563",
+    "v3": "2a19d9567b1a06e9232a2d849c586e65ad80100c",
+    "v4": "3b69b5e08a986d3afe93e4896fbe3c6bcbf1894c",
+    "v5": "83dd3a588bc0953f45db52de5919989be77b159b",
+    "v6": "57abe299342345a65585ea91ef7cd9b48f712969",
+    "v7": "555bfeab244326e70d2e33d9976be4c2e6ac6733",
+    "v8": "ae162902d000099a2ff34a02099462f31fd13825"
+  },
+  "final_commit_identity": "Execution receipt and exact-SHA CI; prepared_against_commit is not the final source commit"
+}

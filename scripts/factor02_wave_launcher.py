@@ -23,10 +23,13 @@ from scripts.factor02_measurement import GIB, require, write_new
 
 # A reviewed source activation binds one specific new Wave, independently of
 # ordinary CLI/config fields. None is not permission. No environment override.
-APPROVED_WAVE_ID = None
+APPROVED_WAVE_ID = "d12a4e4f-974b-4ba8-8eb1-abb64bc1f743"
 # Independently deployed, read-only owner approval. Never supplied by CLI/env.
 # Deploy after the activated Harness has its final SHA; no self-SHA cycle.
-APPROVED_SCOPE_PATH = None
+APPROVED_SCOPE_PATH = (
+    "S:/work/project/ssh_stock.codex_tmp/factor02_approvals/"
+    "d12a4e4f-974b-4ba8-8eb1-abb64bc1f743.json"
+)
 SCALES = ("Smoke",)*3 + ("Small",)*3 + ("Medium",)*3
 
 

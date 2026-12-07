@@ -462,13 +462,25 @@ class LauncherTests(unittest.TestCase):
             self.assertEqual(hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest(), digest)
         v8 = json.loads(Path("docs/acceptance/factor02_measurement_sources_v8.json")
                         .read_text(encoding="utf-8"))
-        self.assertEqual(v8["sources"], admission.PINNED_SOURCES)
-        self.assertEqual(v8["schema"], admission.SOURCE_CONTRACT_VERSION)
+        self.assertEqual(v8["sources"], admission.HISTORICAL_V8_PINNED_SOURCES)
+        self.assertEqual(v8["schema"], "factor02.measurement-sources.v8")
         self.assertEqual(v8["historical_contracts"]["v7"],
                          "555bfeab244326e70d2e33d9976be4c2e6ac6733")
         self.assertEqual(v8["purpose"], "OFFLINE_INTEGRITY_ONLY")
         self.assertIs(v8["execution_authorized"], False)
         for path, digest in v8["sources"].items():
+            raw = subprocess.check_output([
+                "git", "show", "ae162902d000099a2ff34a02099462f31fd13825:"+path], timeout=5)
+            self.assertEqual(hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest(), digest)
+        v9 = json.loads(Path("docs/acceptance/factor02_measurement_sources_v9.json")
+                        .read_text(encoding="utf-8"))
+        self.assertEqual(v9["sources"], admission.PINNED_SOURCES)
+        self.assertEqual(v9["schema"], admission.SOURCE_CONTRACT_VERSION)
+        self.assertEqual(v9["historical_contracts"], dict(v8["historical_contracts"],
+                         v8="ae162902d000099a2ff34a02099462f31fd13825"))
+        self.assertEqual(v9["purpose"], "OFFLINE_INTEGRITY_ONLY")
+        self.assertIs(v9["execution_authorized"], False)
+        for path, digest in v9["sources"].items():
             self.assertEqual(hashlib.sha256(Path(path).read_bytes().replace(b"\r\n", b"\n"))
                              .hexdigest(), digest)
 
@@ -489,21 +501,53 @@ class ActivationContractTests(unittest.TestCase):
         self.assertEqual(historical["APPROVED_SCOPE_PATH"],
                          "S:/work/project/ssh_stock.codex_tmp/factor02_approvals/"
                          "f129cd9d-a474-42b8-9f35-1e25a6052583.json")
-        self.assertIsNone(runtime.APPROVED_POLICY_SHA256)
-        self.assertIsNone(launcher.APPROVED_WAVE_ID)
-        self.assertIsNone(launcher.APPROVED_SCOPE_PATH)
+        self.assertEqual(runtime.APPROVED_POLICY_SHA256, runtime.policy_identity())
+        self.assertEqual(launcher.APPROVED_WAVE_ID, "d12a4e4f-974b-4ba8-8eb1-abb64bc1f743")
+        self.assertEqual(launcher.APPROVED_SCOPE_PATH,
+                         "S:/work/project/ssh_stock.codex_tmp/factor02_approvals/"
+                         "d12a4e4f-974b-4ba8-8eb1-abb64bc1f743.json")
         with tempfile.TemporaryDirectory() as directory:
             missing = Path(directory)/"not-deployed.json"
             host = Mock(spec=launcher.Host)
-            with patch.object(runtime, "APPROVED_POLICY_SHA256",
-                              historical["APPROVED_POLICY_SHA256"]), \
-                 patch.object(launcher, "APPROVED_WAVE_ID", historical["APPROVED_WAVE_ID"]), \
-                 patch.object(launcher, "APPROVED_SCOPE_PATH", str(missing)):
+            with patch.object(launcher, "APPROVED_SCOPE_PATH", str(missing)):
                 with self.assertRaises(FileNotFoundError):
                     launcher.Launcher(dict(wave_id=launcher.APPROVED_WAVE_ID), host).run()
             self.assertFalse(missing.exists())
             for operation in (host.prepare, host.volume, host.create, host.start, host.persist):
                 operation.assert_not_called()
+
+    def test_wave02_preserves_ae162902_closed_historical_authority(self):
+        for module, names in ((runtime, ("APPROVED_POLICY_SHA256",)),
+                              (launcher, ("APPROVED_WAVE_ID", "APPROVED_SCOPE_PATH"))):
+            raw = subprocess.check_output(["git", "show",
+                "ae162902d000099a2ff34a02099462f31fd13825:scripts/"+
+                Path(module.__file__).name], timeout=5)
+            values = {n.targets[0].id: ast.literal_eval(n.value) for n in ast.parse(raw).body
+                      if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name)
+                      and n.targets[0].id in names}
+            self.assertEqual(values, dict.fromkeys(names))
+
+    def test_wave02_rejects_consumed_prior_wave_before_owner_scope_or_mutation(self):
+        host = Mock(spec=launcher.Host)
+        with patch.object(launcher, "approved_scope") as scope, self.assertRaisesRegex(
+                ValueError, "^F02_WAVE_NOT_AUTHORIZED$"):
+            launcher.Launcher(dict(wave_id="f129cd9d-a474-42b8-9f35-1e25a6052583"),
+                              host).run()
+        scope.assert_not_called()
+        for operation in (host.identity, host.prepare, host.volume, host.create, host.start,
+                          host.persist):
+            operation.assert_not_called()
+
+    def test_wave02_all_executable_safety_functions_match_reviewed_baseline(self):
+        for module in (runtime, launcher, supervisor, measurement):
+            relative = "scripts/"+Path(module.__file__).name
+            old = ast.parse(subprocess.check_output(["git", "show",
+                "ae162902d000099a2ff34a02099462f31fd13825:"+relative], timeout=5))
+            current = ast.parse(Path(relative).read_text(encoding="utf-8"))
+            def functions(tree):
+                return [ast.dump(n, include_attributes=False) for n in ast.walk(tree)
+                        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+            self.assertEqual(functions(old), functions(current), relative)
 
     def test_v7_current_source_integrity_rejects_each_unapproved_source_change(self):
         from scripts import factor02_cpd_admission as admission

@@ -864,3 +864,15 @@ S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、R1 V4 execution_auth
 - 两项旧实际函数RED复现，135项标准库定向GREEN。唯一真实PG冷启动PASS：就绪4.140秒、总体6.906/600秒，实际通过晚于最终服务就绪，退出及资源保留确认；一次成功不证明历史竞争必然消失。独立Ruff0.16.4全目录无缓存PASS，总66.953/180秒，VHDX两类增长0。无宿主pytest/Ruff或依赖安装。
 - 三个正式运行授权常量关闭为None，镜像策略不改；v8只绑定当前源码且execution_authorized=false，v1-v7历史原身份和Git对象保留。新提交CI=PENDING_AT_COMMIT，由精确SHA执行回执记录真实结果，禁止自动重跑或追填自身SHA产生重复提交。
 - S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、R1 V4无执行权及PERFORMANCE_OPEN保持。下一步为本轮工程CI与ChatGPT独立审阅；新正式Wave需另批，不能恢复本次已关闭Wave。
+
+
+<a id="dec-20261207-factor02-live-baseline-wave-02"></a>
+
+## DEC-20261207-FACTOR02-LIVE-BASELINE-WAVE-02：新Wave源码激活与最终独立运行批准分离
+
+- 负责人确认ae162902d000099a2ff34a02099462f31fd13825的PG_READINESS_FIX_REVIEW_PASS；四条CI均attempt 1 SUCCESS，8920 passed/1原有skip/90.04%、真实就绪4.140秒及原证据核验仅属于该基准。原失败Wave f129cd9d-a474-42b8-9f35-1e25a6052583已消费封闭，0业务/0样本；启动竞争强支持但原唯一精确根因UNCONFIRMED，原批准/预算/资源/证据保留。
+- 负责人接受两个固定本地镜像来源及Windows完整运行域待实测的限定风险，仅批准合成baseline策略14931b7c4b0012b7387eb8c1b0cccb6801dfd388f5441c32c943af6ea6ca694c继续使用。一次分配新UUID d12a4e4f-974b-4ba8-8eb1-abb64bc1f743，确认无历史冲突及既有最终目录；仅激活三个入口、v9固定来源及必要测试适配，安全函数、冻结业务、配置/迁移、阈值、工作流和已验证PG就绪/诊断行为不改，v1-v8原身份保留，sidecar无执行权。
+- 源码激活不是正式信任根。先集中一次提交推送并以新最终SHA四条CI和ChatGPT独立审阅验收，任何必要CI失败停止、不自动重跑；不追填自身SHA提交。其后新鲜CP-C与固定解释器核验、必要上级目录准备完成，再由负责人对具体scope/摘要/确切期限独立确认并只读部署，≤8小时且调用前剩余≥28200秒；不在等待CI期间提前消费批准窗口。
+- 138项标准库定向unittest通过，0失败/错误/跳过；原135项全部保留，新增3项覆盖ae162902关闭历史、旧Wave在批准读取前拒绝及全部安全函数AST不变。18份历史冻结文件LF/CRLF、当前入口及链接/锚点检查通过。唯一获批Ruff容器实际0.16.4全目录无缓存PASS，6.578/180秒，两类VHDX观测增长0，退出0并停止保留；无新PG/卷/镜像/网络，不启动历史资源。这些是提交前验证，不代替新最终SHA的完整pytest及工程CI。
+- 正式方案一个新PG17/一个卷/最多九个串行App、同时≤2容器，原28800秒及全部arm/root/退出预算不变；仅一次Launcher，失败不补轮/替换Wave。当前新Wave未消费、正式资源0、调用0、业务0、样本0/9、NOT_MEASURED。本轮仅允许必要时一个另批隔离Ruff容器，不再PG专项诊断或工具开发。原始证据LOCAL_ONLY，不公开批准/执行身份/凭据/磁盘唯一身份。
+- 停止全量历史归档和Native开发的既有决定保持；S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、R1 V4 execution_authorized=false、PERFORMANCE_OPEN。不自动进入FACTOR-03；后续正式性能目标与本轮合成基线分别验收。

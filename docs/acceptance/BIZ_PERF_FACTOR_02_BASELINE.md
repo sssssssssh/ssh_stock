@@ -1,3 +1,27 @@
+<a id="factor02-live-baseline-wave-02-current"></a>
+
+# FACTOR-02第二次正式合成基线：源码激活，等待最终SHA工程验收及独立运行批准
+
+唯一任务：**BIZ-PERF-FACTOR-02**。当前子任务 **BIZ-PERF-FACTOR-02-LIVE-BASELINE-WAVE-02**；检查点 **CP-B / SOURCE_ACTIVATED / CI_PENDING / FINAL_SHA_REVIEW_PENDING / OWNER_SCOPE_NOT_DEPLOYED / WAVE_NOT_CONSUMED**。
+
+负责人于2026-12-07确认PG_READINESS_FIX_REVIEW_PASS，接受两个固定本地镜像完整构建、依赖供应链及Registry来源未完整核验的限定风险，仅用于隔离合成baseline；批准策略14931b7c4b0012b7387eb8c1b0cccb6801dfd388f5441c32c943af6ea6ca694c继续使用。ae162902d000099a2ff34a02099462f31fd13825四条CI均attempt 1 SUCCESS：Main [47655729704](https://github.com/sssssssssh/ssh_stock/actions/runs/47655729704)、A4-1 [47655729648](https://github.com/sssssssssh/ssh_stock/actions/runs/47655729648)、A4-2 [47655729608](https://github.com/sssssssssh/ssh_stock/actions/runs/47655729608)、Publication [47655729617](https://github.com/sssssssssh/ssh_stock/actions/runs/47655729617)。8920 passed/0 failed/0 errors/1原有skip、90.04%、3163.84秒、63项Main test步骤及聚合146121904911通过仅属于ae162902；本轮新SHA CI=PENDING_AT_COMMIT，真实最终结果由执行回执绑定，不追填自身SHA重复提交。
+
+唯一新Wave **d12a4e4f-974b-4ba8-8eb1-abb64bc1f743**，已核验未消费、无相关历史资源/批准文件及三个最终目录。仅激活APPROVED_POLICY_SHA256、APPROVED_WAVE_ID、APPROVED_SCOPE_PATH，并以v9固定来源合同接续；v1-v8原manifest及原Git对象保持，v8继续验证ae162902。静态sidecar保持OFFLINE_INTEGRITY_ONLY、execution_authorized=false、APPROVED_IMAGE_ALLOWLIST=None。原已验证PG正式PID 1/TCP/控制SQL、60秒子预算、5秒单Docker、330秒退出预留、诊断、主备持久化、Lease及ResourceGuard函数不改，安全函数AST须与ae162902一致。此前真实PG就绪4.140秒、总体6.906秒的冷启动通过不代表本轮完整collect或性能准入。
+
+138项标准库定向unittest通过，0失败/错误/跳过；原135项全部保留，新增3项覆盖ae162902关闭历史、旧Wave在批准读取前拒绝及全部安全函数AST不变。18份历史冻结文件LF/CRLF、当前入口及链接/锚点检查通过。唯一获批Ruff容器实际0.16.4全目录无缓存PASS，6.578/180秒，两类VHDX观测增长0，退出0并停止保留；无新PG/卷/镜像/网络，不启动历史资源。这些是提交前验证，不代替新最终SHA的完整pytest及工程CI。
+
+原Wave f129cd9d-a474-42b8-9f35-1e25a6052583已消费封闭、CP-D失败、PG1/卷1/App0、0业务/0样本，原批准、预算、资源及证据保留；PG启动竞争STRONGLY_SUPPORTED，原唯一精确根因仍UNCONFIRMED，不回填历史成功、不恢复、不补轮。停止全量历史归档与Native开发的既有决定保持。
+
+下一步依次为本轮最终执行SHA四条完整CI、ChatGPT独立审阅、新鲜CP-C及负责人对具体scope/摘要/确切期限的独立确认部署。三个入口激活不替代正式批准；正式期限仅在即将实际启动时确定，≤8小时，调用前实际剩余窗口≥28200秒。仅一个新PG17/一个独占卷/最多九个串行App，同时≤2容器，无新镜像/网络、原九臂及28800秒预算；最多一次正式Launcher调用。三处最终Wave目录由Launcher排他创建，当前不预建、不部署批准文件、不调用Launcher。任一必需CI失败停止，不重跑。
+
+FORMAL_LAUNCHER_INVOCATIONS=0；WAVE_AUTHORIZATION_CONSUMED=NO；OWNER_SCOPE_DEPLOYMENT=PENDING；FULL_COLLECT_VERIFIED=NO；REAL_ADMITTED_LEASE_ISSUED=NO；BUSINESS_ROOT_RUNS=0；VALID_PERFORMANCE_SAMPLES=0/9；PERFORMANCE_BASELINE=NOT_MEASURED。S3/S4 BLOCKED；W05 HOLD_REAL_EXECUTION；C2 NOT_ADMITTED；R1 V4 execution_authorized=false；PERFORMANCE_OPEN；FACTOR-03=NOT_STARTED。原始证据仍LOCAL_ONLY，不公开批准、执行身份、凭据或物理磁盘唯一标识。
+
+范围见[正式任务书](../tasks/BIZ-PERF-FACTOR-02-LIVE-BASELINE-WAVE-02.md)，固定当前来源见[v9合同](factor02_measurement_sources_v9.json)。
+
+---
+
+## 历史接续原文（PG-READINESS-FIX-01原文保留；旧CI_PENDING不再是当前执行指针）
+
 <a id="factor02-pg-readiness-fix-01-current"></a>
 <a id="factor02-live-baseline-wave-01-current"></a>
 

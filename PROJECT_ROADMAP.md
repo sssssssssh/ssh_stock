@@ -1,3 +1,17 @@
+<a id="factor02-wave02-roadmap"></a>
+
+# 当前推进指针：FACTOR-02第二次合成基线，等待最终SHA验收及正式批准
+
+唯一主任务BIZ-PERF-FACTOR-02，当前LIVE-BASELINE-WAVE-02处于CP-B。负责人确认ae162902的PG_READINESS_FIX_REVIEW_PASS；该SHA四条CI成功、8920 passed/1原有skip/90.04%，真实PG就绪4.140秒通过。原Wave已消费封闭、0业务/0样本，历史精确根因仍UNCONFIRMED；不得恢复或重新分配其预算。
+
+本轮仅最小激活唯一新Wave d12a4e4f-974b-4ba8-8eb1-abb64bc1f743 的三个源码入口及v9来源合同，v1-v8历史身份保持，安全函数沿用ae162902。新SHA四条CI及独立审阅尚待完成，不继承旧SHA验收。随后进行新鲜CP-C，负责人在即将实际启动时独立确认具体scope、摘要及≤8小时期限并部署只读批准，调用前剩余≥7小时50分，才可一次连续完成CP-D至CP-H。当前正式调用0、样本0/9、NOT_MEASURED，无新正式资源。
+
+长期v1.1能力分级不变；S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、R1 V4 execution_authorized=false、PERFORMANCE_OPEN，FACTOR-03不自动启动。百万行/1、3、12月配对及中位数至少30%目标不由本轮小规模合成基线替代。见[当前状态](PROJECT_STATUS.md#factor02-live-baseline-wave-02-current)及[任务](docs/tasks/README.md#factor02-live-baseline-wave-02-current)。
+
+---
+
+## 历史当前指针（PG-READINESS-FIX-01原文保留）
+
 <a id="factor02-pg-readiness-roadmap"></a>
 
 # 当前推进指针：FACTOR-02就绪整改，正式Wave授权关闭
