@@ -26,10 +26,9 @@ from scripts.factor02_measurement import GIB, require, write_new
 APPROVED_WAVE_ID = "d12a4e4f-974b-4ba8-8eb1-abb64bc1f743"
 # Independently deployed, read-only owner approval. Never supplied by CLI/env.
 # Deploy after the activated Harness has its final SHA; no self-SHA cycle.
-APPROVED_SCOPE_PATH = (
-    "S:/work/project/ssh_stock.codex_tmp/factor02_approvals/"
-    "d12a4e4f-974b-4ba8-8eb1-abb64bc1f743.json"
-)
+REPO_ROOT = Path(__file__).absolute().parents[1]
+APPROVAL_ROOT = REPO_ROOT.parent / (REPO_ROOT.name+".codex_tmp") / "factor02_approvals"
+APPROVED_SCOPE_PATH = APPROVAL_ROOT / (APPROVED_WAVE_ID+".json")
 SCALES = ("Smoke",)*3 + ("Small",)*3 + ("Medium",)*3
 
 

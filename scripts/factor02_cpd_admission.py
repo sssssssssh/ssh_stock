@@ -28,7 +28,7 @@ HISTORICAL_PINNED_SOURCES = {
         "c3c0e620825c8cdd0e0ab822687f89b6be65044e97166adf05eb2d60b61319e2",
     "scripts/business_recalc_measure.py": HISTORICAL_EXECUTOR_SHA256,
 }
-SOURCE_CONTRACT_VERSION = "factor02.measurement-sources.v9"
+SOURCE_CONTRACT_VERSION = "factor02.measurement-sources.v10"
 EXECUTOR_SHA256 = '57df892f77eae2794b60aff2a973f50260701d87f1d86e61d7f0c67b896bca61'
 HISTORICAL_V2_PINNED_SOURCES = {
     "scripts/factor02_measurement.py":
@@ -143,7 +143,7 @@ HISTORICAL_V8_PINNED_SOURCES = {
         '18394ec00c0fc0d19ab1108b7f757b3703a94b6df67286e825c26cb5157cd7c8',
 }
 
-PINNED_SOURCES = {
+HISTORICAL_V9_PINNED_SOURCES = {
     'scripts/factor02_measurement.py':
         'c8ae6bf59f73fed976e6fb512cec1c9706583f446d2bd670f67d54dbd220ae18',
     'scripts/factor02_supervisor.py':
@@ -158,6 +158,23 @@ PINNED_SOURCES = {
         '5a7edc5707b5b21a97e711d043dbcff082739699376be88955f74c6c3625f1ca',
     'scripts/factor02_wave_launcher.py':
         '82a8f54757d42d45945a837e6a9c319f7b323aff19faeacd5bc2985744694da0',
+}
+
+PINNED_SOURCES = {
+    'scripts/factor02_measurement.py':
+        'c8ae6bf59f73fed976e6fb512cec1c9706583f446d2bd670f67d54dbd220ae18',
+    'scripts/factor02_supervisor.py':
+        'a5c107dcad0ee55a1476f06f29acce4af44d1e4aac25382d4a3c23497f44f4bd',
+    'scripts/business_recalc_measure.py':
+        '57df892f77eae2794b60aff2a973f50260701d87f1d86e61d7f0c67b896bca61',
+    'scripts/factor02_runtime_contract.py':
+        'ef5b56a81c630aa461226f088b5acbb39198e4026fd6c6d3a75125426cb916c6',
+    'scripts/business_sql_snapshot.py':
+        '04c2807b8de90f862df15b6db740b9c13e4c0f6c6427c89778fe562528af2593',
+    'scripts/v14_test_database.py':
+        '5a7edc5707b5b21a97e711d043dbcff082739699376be88955f74c6c3625f1ca',
+    'scripts/factor02_wave_launcher.py':
+        '5fb811db12751ba0740017df9d3ca107fb8e17713e0f29ba2a8a0ea531793a54',
 }
 
 

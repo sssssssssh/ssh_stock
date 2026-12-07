@@ -1,3 +1,25 @@
+<a id="factor02-path-ast-hardening-current"></a>
+
+# FACTOR-02：授权路径治理与安全AST覆盖整改
+
+唯一任务：**BIZ-PERF-FACTOR-02**。当前子任务 **FACTOR-02-CP-C-PATH-AST-HARDENING-01**；检查点 **CP-C / SOURCE_FIXED / TARGETED_PASS / CI_PENDING_AT_COMMIT / INDEPENDENT_REVIEW_PENDING**。
+
+基线f5b8974fba0f3f2b1e6a2dbe1a8c6cd099434a78四条工程CI均SUCCESS：Main [47731520608](https://github.com/sssssssssh/ssh_stock/actions/runs/47731520608)、A4-1 [47731520539](https://github.com/sssssssssh/ssh_stock/actions/runs/47731520539)、A4-2 [47731520655](https://github.com/sssssssssh/ssh_stock/actions/runs/47731520655)、Publication [47731520606](https://github.com/sssssssssh/ssh_stock/actions/runs/47731520606)。8923 passed、0 failed、1原有skipped、覆盖率90.04%仅属于该基线，不代表本次新提交验证结果。
+
+根因：授权路径把单台电脑工作区写入源码；原安全AST测试只覆盖4模块，而原保护证据声明8模块/186函数节点，遗漏准入、业务测量、SQL快照及数据库测试适配模块。路径现在从模块文件定位仓库根目录，批准文件仍在仓库同级独立临时证据目录、同名固定Wave文件；无环境或CLI覆盖，原授权校验、文件身份、链接拒绝、原子发布和禁止覆盖保持。跨工作区路径计算通过不授予其他现场正式运行资格，既有运行布局及资源门禁未放宽。
+
+新增固定[AST保护合同](docs/acceptance/factor02_safety_ast_contract.json)与8模块测试清单一致性断言，全部186函数及非白名单模块语句与ae162902历史Git对象比较；逐函数违规修改、模块遗漏/新增及非授权常量负例必须拒绝。只允许明确列出的源码身份/授权路径模块级绑定变化，不豁免函数。v1–v9原manifest不改，v9继续绑定f5b8974f；[v10合同](docs/acceptance/factor02_measurement_sources_v10.json)承接本次实际路径源码，OFFLINE_INTEGRITY_ONLY、execution_authorized=false。
+
+定向标准库unittest：146 passed、0失败/错误/跳过；原138项保留，新增8项；路径RED为3项失败，旧AST测试对模拟准入函数变更漏检已复现。完整pytest及Ruff通过新提交的既有工程CI执行，不安装宿主依赖、不新增测试容器。新提交完整CI=PENDING_AT_COMMIT；最终SHA、四条工作流及原始测试结果由本轮外置执行回执绑定，不追填自身SHA重复触发CI。
+
+旧CP-C所有候选和历史证据完整保留，旧期限不可续用。Wave d12a4e4f-974b-4ba8-8eb1-abb64bc1f743和策略身份不变，但本轮未生成/部署正式批准、未输入APPROVE、未调用Launcher、未创建性能容器/卷、未访问用户数据库、未启动CP-D至CP-H。性能基线NOT_MEASURED；S3/S4 BLOCKED；W05 HOLD_REAL_EXECUTION；C2 NOT_ADMITTED；R1 V4 execution_authorized=false；PERFORMANCE_OPEN；FACTOR-03未启动。
+
+下一步仅本次最终SHA完整CI及ChatGPT独立审阅；通过后另行规划CP-C新鲜现场与新授权，不自动启动。范围见[当前整改任务](docs/tasks/FACTOR-02-CP-C-PATH-AST-HARDENING-01.md)。
+
+---
+
+## 历史状态与接续记录（LIVE-BASELINE-WAVE-02原文保留）
+
 <a id="factor02-live-baseline-wave-02-current"></a>
 
 # FACTOR-02第二次正式合成基线：源码激活，等待最终SHA工程验收及独立运行批准

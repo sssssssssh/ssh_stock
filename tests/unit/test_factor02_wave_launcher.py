@@ -24,6 +24,150 @@ from scripts import factor02_wave_launcher as launcher
 from tests.unit import test_factor02_runtime_contract as fixtures
 
 REAL_SCOPE_PATHS = launcher.scope_paths
+SAFETY_AST_BASELINE = "ae162902d000099a2ff34a02099462f31fd13825"
+# Exact module set declared in the original SOURCE_AND_TEST_PROTECTION record.
+PROTECTED_SAFETY_MODULES = (
+    "scripts/factor02_measurement.py",
+    "scripts/factor02_supervisor.py",
+    "scripts/business_recalc_measure.py",
+    "scripts/factor02_runtime_contract.py",
+    "scripts/business_sql_snapshot.py",
+    "scripts/v14_test_database.py",
+    "scripts/factor02_wave_launcher.py",
+    "scripts/factor02_cpd_admission.py",
+)
+
+
+def safety_functions(tree):
+    return [ast.dump(n, include_attributes=False) for n in ast.walk(tree)
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+
+
+class SafetyAstContractTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.contract = json.loads(Path("docs/acceptance/factor02_safety_ast_contract.json")
+                                  .read_text(encoding="utf-8"))
+        cls.historical = {name: ast.parse(subprocess.check_output(
+            ["git", "show", SAFETY_AST_BASELINE+":"+name], timeout=5))
+            for name in PROTECTED_SAFETY_MODULES}
+        cls.current = {name: ast.parse(Path(name).read_text(encoding="utf-8"))
+                       for name in PROTECTED_SAFETY_MODULES}
+
+    def assert_module(self, name, tree):
+        old = self.historical[name]
+        # Every function, including nested functions and class methods, is checked
+        # before any explicitly permitted module-level binding is filtered out.
+        self.assertEqual(safety_functions(old), safety_functions(tree), name)
+        allowed = self.contract["allowed_module_assignments"].get(name, [])
+        def fixed_statements(value):
+            value = copy.deepcopy(value)
+            value.body = [n for n in value.body if not (
+                isinstance(n, ast.Assign) and len(n.targets) == 1
+                and isinstance(n.targets[0], ast.Name) and n.targets[0].id in allowed)]
+            return ast.dump(value, include_attributes=False)
+        self.assertEqual(fixed_statements(old), fixed_statements(tree), name)
+
+    def assert_modules(self, trees):
+        self.assertEqual(set(trees), set(self.contract["modules"]))
+        for name, tree in trees.items():
+            self.assert_module(name, tree)
+
+    def test_declared_and_tested_protection_modules_are_identical(self):
+        self.assertEqual(set(self.contract["modules"]), set(PROTECTED_SAFETY_MODULES))
+        self.assertEqual(self.contract["baseline_commit"], SAFETY_AST_BASELINE)
+        self.assertEqual(len(PROTECTED_SAFETY_MODULES), 8)
+        self.assertIs(self.contract["execution_authorized"], False)
+        self.assertEqual(self.contract["allowed_module_assignments"], {
+            "scripts/factor02_runtime_contract.py": ["APPROVED_POLICY_SHA256"],
+            "scripts/factor02_wave_launcher.py": ["APPROVED_WAVE_ID", "APPROVED_SCOPE_PATH",
+                                                 "REPO_ROOT", "APPROVAL_ROOT"],
+            "scripts/factor02_cpd_admission.py": ["SOURCE_CONTRACT_VERSION",
+                "HISTORICAL_V8_PINNED_SOURCES", "HISTORICAL_V9_PINNED_SOURCES", "PINNED_SOURCES"],
+        })
+
+    def test_all_protected_function_baselines_match_historical_git(self):
+        for name, tree in self.historical.items():
+            nodes = safety_functions(tree)
+            expected = self.contract["modules"][name]
+            with self.subTest(module=name):
+                self.assertEqual(len(nodes), expected["function_nodes"])
+                self.assertEqual(hashlib.sha256(json.dumps(nodes, separators=(",", ":"))
+                    .encode()).hexdigest(), expected["function_ast_sha256"])
+        self.assertEqual(sum(v["function_nodes"] for v in self.contract["modules"].values()), 186)
+        self.assert_modules(self.current)
+
+    def test_every_protected_function_mutation_is_rejected(self):
+        checked = 0
+        for name, tree in self.current.items():
+            count = len(safety_functions(tree))
+            for index in range(count):
+                changed = copy.deepcopy(tree)
+                functions = [n for n in ast.walk(changed)
+                             if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+                functions[index].body.insert(0, ast.Raise(exc=ast.Call(
+                    func=ast.Name(id="RuntimeError", ctx=ast.Load()),
+                    args=[ast.Constant(value="OFFLINE_UNAUTHORIZED_MUTATION")], keywords=[])))
+                with self.subTest(module=name, function_index=index), \
+                     self.assertRaises(AssertionError):
+                    self.assert_module(name, changed)
+                checked += 1
+        self.assertEqual(checked, 186)
+
+    def test_missing_or_extra_module_is_rejected(self):
+        for name in PROTECTED_SAFETY_MODULES:
+            incomplete = dict(self.current)
+            incomplete.pop(name)
+            with self.subTest(missing=name), self.assertRaises(AssertionError):
+                self.assert_modules(incomplete)
+        with self.assertRaises(AssertionError):
+            self.assert_modules(dict(self.current, unapproved=ast.parse("")))
+
+    def test_unapproved_module_level_assignment_is_rejected(self):
+        for name, tree in self.current.items():
+            changed = copy.deepcopy(tree)
+            changed.body.append(ast.parse("UNAPPROVED_AUTHORITY = True").body[0])
+            with self.subTest(module=name), self.assertRaises(AssertionError):
+                self.assert_module(name, changed)
+
+
+class ApprovalPathTests(unittest.TestCase):
+    def test_scope_path_is_derived_from_repository_not_current_directory(self):
+        root = Path(launcher.__file__).absolute().parents[1]
+        self.assertEqual(launcher.APPROVED_SCOPE_PATH,
+            root.parent/(root.name+".codex_tmp")/"factor02_approvals"/
+            (launcher.APPROVED_WAVE_ID+".json"))
+
+    def test_scope_path_moves_with_each_checkout_without_io(self):
+        tree = ast.parse(Path(launcher.__file__).read_text(encoding="utf-8"))
+        names = {"REPO_ROOT", "APPROVAL_ROOT", "APPROVED_SCOPE_PATH"}
+        assignments = [n for n in tree.body if isinstance(n, ast.Assign)
+                       and isinstance(n.targets[0], ast.Name) and n.targets[0].id in names]
+        self.assertEqual({n.targets[0].id for n in assignments}, names)
+        with tempfile.TemporaryDirectory() as directory:
+            locations = []
+            for name in ("checkout alpha", "独立项目"):
+                root = Path(directory)/name
+                namespace = dict(Path=Path, __file__=str(
+                    root/"scripts"/"factor02_wave_launcher.py"),
+                                 APPROVED_WAVE_ID=launcher.APPROVED_WAVE_ID)
+                executable = ast.Module(body=assignments, type_ignores=[])
+                exec(compile(executable, "offline-path-bindings", "exec"), namespace)
+                expected = root.parent/(root.name+".codex_tmp")/"factor02_approvals"/(
+                    launcher.APPROVED_WAVE_ID+".json")
+                self.assertEqual(namespace["APPROVED_SCOPE_PATH"], expected)
+                self.assertFalse(expected.exists())
+                locations.append(expected)
+            self.assertNotEqual(*locations)
+
+    def test_path_binding_has_no_environment_or_cli_override(self):
+        tree = ast.parse(Path(launcher.__file__).read_text(encoding="utf-8"))
+        assignments = [n for n in tree.body if isinstance(n, ast.Assign)
+                       and isinstance(n.targets[0], ast.Name)
+                       and n.targets[0].id in {"REPO_ROOT", "APPROVAL_ROOT", "APPROVED_SCOPE_PATH"}]
+        calls = {ast.unparse(n.func) for assignment in assignments
+                 for n in ast.walk(assignment) if isinstance(n, ast.Call)}
+        self.assertEqual(calls, {"Path", "Path(__file__).absolute"})
 
 
 def offline_scope(record):
@@ -474,13 +618,25 @@ class LauncherTests(unittest.TestCase):
             self.assertEqual(hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest(), digest)
         v9 = json.loads(Path("docs/acceptance/factor02_measurement_sources_v9.json")
                         .read_text(encoding="utf-8"))
-        self.assertEqual(v9["sources"], admission.PINNED_SOURCES)
-        self.assertEqual(v9["schema"], admission.SOURCE_CONTRACT_VERSION)
+        self.assertEqual(v9["sources"], admission.HISTORICAL_V9_PINNED_SOURCES)
+        self.assertEqual(v9["schema"], "factor02.measurement-sources.v9")
         self.assertEqual(v9["historical_contracts"], dict(v8["historical_contracts"],
                          v8="ae162902d000099a2ff34a02099462f31fd13825"))
         self.assertEqual(v9["purpose"], "OFFLINE_INTEGRITY_ONLY")
         self.assertIs(v9["execution_authorized"], False)
         for path, digest in v9["sources"].items():
+            raw = subprocess.check_output([
+                "git", "show", "f5b8974fba0f3f2b1e6a2dbe1a8c6cd099434a78:"+path], timeout=5)
+            self.assertEqual(hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest(), digest)
+        v10 = json.loads(Path("docs/acceptance/factor02_measurement_sources_v10.json")
+                         .read_text(encoding="utf-8"))
+        self.assertEqual(v10["sources"], admission.PINNED_SOURCES)
+        self.assertEqual(v10["schema"], admission.SOURCE_CONTRACT_VERSION)
+        self.assertEqual(v10["historical_contracts"], dict(v9["historical_contracts"],
+                         v9="f5b8974fba0f3f2b1e6a2dbe1a8c6cd099434a78"))
+        self.assertEqual(v10["purpose"], "OFFLINE_INTEGRITY_ONLY")
+        self.assertIs(v10["execution_authorized"], False)
+        for path, digest in v10["sources"].items():
             self.assertEqual(hashlib.sha256(Path(path).read_bytes().replace(b"\r\n", b"\n"))
                              .hexdigest(), digest)
 
@@ -498,14 +654,12 @@ class ActivationContractTests(unittest.TestCase):
                     historical[node.targets[0].id] = ast.literal_eval(node.value)
         self.assertEqual(historical["APPROVED_POLICY_SHA256"], runtime.policy_identity())
         self.assertEqual(historical["APPROVED_WAVE_ID"], "f129cd9d-a474-42b8-9f35-1e25a6052583")
-        self.assertEqual(historical["APPROVED_SCOPE_PATH"],
-                         "S:/work/project/ssh_stock.codex_tmp/factor02_approvals/"
-                         "f129cd9d-a474-42b8-9f35-1e25a6052583.json")
+        self.assertEqual(hashlib.sha256(historical["APPROVED_SCOPE_PATH"].encode()).hexdigest(),
+                         "22774ab04be0d37245cf96abde813eb4209296f5633fd6a72f956cc9dafbf933")
         self.assertEqual(runtime.APPROVED_POLICY_SHA256, runtime.policy_identity())
         self.assertEqual(launcher.APPROVED_WAVE_ID, "d12a4e4f-974b-4ba8-8eb1-abb64bc1f743")
         self.assertEqual(launcher.APPROVED_SCOPE_PATH,
-                         "S:/work/project/ssh_stock.codex_tmp/factor02_approvals/"
-                         "d12a4e4f-974b-4ba8-8eb1-abb64bc1f743.json")
+                         launcher.APPROVAL_ROOT / (launcher.APPROVED_WAVE_ID+".json"))
         with tempfile.TemporaryDirectory() as directory:
             missing = Path(directory)/"not-deployed.json"
             host = Mock(spec=launcher.Host)
@@ -539,15 +693,11 @@ class ActivationContractTests(unittest.TestCase):
             operation.assert_not_called()
 
     def test_wave02_all_executable_safety_functions_match_reviewed_baseline(self):
-        for module in (runtime, launcher, supervisor, measurement):
-            relative = "scripts/"+Path(module.__file__).name
+        for relative in PROTECTED_SAFETY_MODULES:
             old = ast.parse(subprocess.check_output(["git", "show",
                 "ae162902d000099a2ff34a02099462f31fd13825:"+relative], timeout=5))
             current = ast.parse(Path(relative).read_text(encoding="utf-8"))
-            def functions(tree):
-                return [ast.dump(n, include_attributes=False) for n in ast.walk(tree)
-                        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
-            self.assertEqual(functions(old), functions(current), relative)
+            self.assertEqual(safety_functions(old), safety_functions(current), relative)
 
     def test_v7_current_source_integrity_rejects_each_unapproved_source_change(self):
         from scripts import factor02_cpd_admission as admission

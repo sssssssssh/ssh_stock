@@ -1,0 +1,58 @@
+{
+  "schema": "factor02.safety-ast.v1",
+  "baseline_commit": "ae162902d000099a2ff34a02099462f31fd13825",
+  "source_protection_record_sha256": "ae5fae96508f3c5f9bb14f9200d33bf526840183f02f92248707c4ad3c7c05fc",
+  "purpose": "OFFLINE_INTEGRITY_ONLY",
+  "execution_authorized": false,
+  "modules": {
+    "scripts/factor02_measurement.py": {
+      "function_nodes": 46,
+      "function_ast_sha256": "dd6541d95aeb3f74cea67ca86dad5db42e1d9d3b4877978738871b415c2f4741"
+    },
+    "scripts/factor02_supervisor.py": {
+      "function_nodes": 32,
+      "function_ast_sha256": "82c2fd12f09073d54f97911110a9ffe2806a2c762f297588bae74a792bc0c00e"
+    },
+    "scripts/business_recalc_measure.py": {
+      "function_nodes": 12,
+      "function_ast_sha256": "7973bedbec0b98f0d8d14e0f9cab7c06706e5cbf5d9821cc1ec9d46b3b666368"
+    },
+    "scripts/factor02_runtime_contract.py": {
+      "function_nodes": 28,
+      "function_ast_sha256": "f08f2f03cac798fd75e7767c808b5c7c7741f55d5d5c731b3ad85ac62d527335"
+    },
+    "scripts/business_sql_snapshot.py": {
+      "function_nodes": 10,
+      "function_ast_sha256": "514d7c54388e3db01bec1a07767c3830b90004e365d9619cd225af6c929e52b0"
+    },
+    "scripts/v14_test_database.py": {
+      "function_nodes": 2,
+      "function_ast_sha256": "574418261dc2ff84b92b732c37de1d18ebf77a89267b67fa7cbe5fac62c37c97"
+    },
+    "scripts/factor02_wave_launcher.py": {
+      "function_nodes": 44,
+      "function_ast_sha256": "2781a91489e72e121484d3db1033b97e067d4ef4154dec9a08e0033d2872b31e"
+    },
+    "scripts/factor02_cpd_admission.py": {
+      "function_nodes": 12,
+      "function_ast_sha256": "66140732affc04175ddd3117d83107aa4fb3c348d4ddb035c4845fca8dbc5eee"
+    }
+  },
+  "allowed_module_assignments": {
+    "scripts/factor02_runtime_contract.py": [
+      "APPROVED_POLICY_SHA256"
+    ],
+    "scripts/factor02_wave_launcher.py": [
+      "APPROVED_WAVE_ID",
+      "APPROVED_SCOPE_PATH",
+      "REPO_ROOT",
+      "APPROVAL_ROOT"
+    ],
+    "scripts/factor02_cpd_admission.py": [
+      "SOURCE_CONTRACT_VERSION",
+      "HISTORICAL_V8_PINNED_SOURCES",
+      "HISTORICAL_V9_PINNED_SOURCES",
+      "PINNED_SOURCES"
+    ]
+  }
+}

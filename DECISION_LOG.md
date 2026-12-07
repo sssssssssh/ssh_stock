@@ -876,3 +876,15 @@ S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、R1 V4 execution_auth
 - 138项标准库定向unittest通过，0失败/错误/跳过；原135项全部保留，新增3项覆盖ae162902关闭历史、旧Wave在批准读取前拒绝及全部安全函数AST不变。18份历史冻结文件LF/CRLF、当前入口及链接/锚点检查通过。唯一获批Ruff容器实际0.16.4全目录无缓存PASS，6.578/180秒，两类VHDX观测增长0，退出0并停止保留；无新PG/卷/镜像/网络，不启动历史资源。这些是提交前验证，不代替新最终SHA的完整pytest及工程CI。
 - 正式方案一个新PG17/一个卷/最多九个串行App、同时≤2容器，原28800秒及全部arm/root/退出预算不变；仅一次Launcher，失败不补轮/替换Wave。当前新Wave未消费、正式资源0、调用0、业务0、样本0/9、NOT_MEASURED。本轮仅允许必要时一个另批隔离Ruff容器，不再PG专项诊断或工具开发。原始证据LOCAL_ONLY，不公开批准/执行身份/凭据/磁盘唯一身份。
 - 停止全量历史归档和Native开发的既有决定保持；S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、R1 V4 execution_authorized=false、PERFORMANCE_OPEN。不自动进入FACTOR-03；后续正式性能目标与本轮合成基线分别验收。
+
+
+<a id="dec-20261207-factor02-path-ast-001"></a>
+
+## DEC-20261207-FACTOR02-PATH-AST-001：授权路径可迁移与完整安全AST保护
+
+- 负责人批准FACTOR-02-CP-C-PATH-AST-HARDENING-01，仅整改路径、保护测试、工程验证及文档；基线f5b8974fba0f3f2b1e6a2dbe1a8c6cd099434a78四条CI成功，8923 passed/0 failed/1原有skipped、90.04%仅适用原SHA。
+- 根因分别为模块级批准路径含机器工作区，以及原AST循环4模块与保护记录8模块/186函数声明不一致。批准路径复用Path模块文件定位方式，独立证据目录和固定Wave文件名保持，无外部覆盖；不改变正式授权、链接、身份或发布语义。
+- 以ae162902历史对象建立8模块显式AST合同，186函数全部比较并逐一注入违规变化验证拒绝；模块缺失/新增和非白名单模块语句亦拒绝。白名单只包含必要的身份及路径绑定，不允许豁免任何函数。原CP-C保护记录和全部历史证据不回写。
+- 路径变更需新源码身份：v1–v9固定哈希保持，v9验证原f5b8974f；新增v10固定当前实际源码且execution_authorized=false。准入模块仅接续常量，函数AST保持，避免用改旧pin消除冲突。
+- 定向146项标准库测试通过，路径旧实现3项RED及AST漏检证据保留。完整pytest、Ruff及最终同SHA四条CI为本次提交后的必要门禁，提交时PENDING；最终结果由执行回执绑定，不为追填自身SHA反复提交。
+- 本轮不部署批准、不执行旧授权命令、不调用Launcher或启动性能阶段，不访问用户数据库、不创建/清理Docker资源。旧候选过期事实及全部证据保留。性能基线NOT_MEASURED；S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、R1 V4 execution_authorized=false、PERFORMANCE_OPEN保持。交ChatGPT独立审阅后才另行规划CP-C。

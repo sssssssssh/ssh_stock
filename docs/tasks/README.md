@@ -1,3 +1,17 @@
+<a id="factor02-path-ast-hardening-current"></a>
+
+# FACTOR-02授权路径治理与安全AST覆盖整改接续
+
+唯一任务：**BIZ-PERF-FACTOR-02**。当前子任务 **FACTOR-02-CP-C-PATH-AST-HARDENING-01**；CP-C / SOURCE_FIXED / TARGETED_PASS / CI_PENDING_AT_COMMIT / INDEPENDENT_REVIEW_PENDING。
+
+[当前任务](FACTOR-02-CP-C-PATH-AST-HARDENING-01.md)仅修复授权路径硬编码及安全AST覆盖4/8模块缺口。批准路径按模块所在仓库计算、固定Wave文件名，无CLI/env覆盖；8模块/186函数保护与正式清单一致，所有逐函数违规变更及遗漏模块均拒绝。v1–v9历史身份保留、v10承接当前路径源码，不修改业务算法和原安全函数。146项标准库定向测试通过；完整pytest/Ruff和四条工程CI结果待最终SHA实际执行，不将基线f5b8974f的8923 passed/90.04%归于新提交。实际SHA和CI结论由执行回执绑定。
+
+旧候选保留但不可续期/复用；没有新正式批准、Launcher调用、性能容器/卷或用户数据库访问；Wave仍未消费，PERFORMANCE_BASELINE=NOT_MEASURED。S3/S4 BLOCKED；W05 HOLD_REAL_EXECUTION；C2 NOT_ADMITTED；R1 V4 execution_authorized=false；PERFORMANCE_OPEN。交付后停止等待独立审阅，不自动恢复CP-C或启动CP-D/FACTOR-03。
+
+---
+
+## 历史任务与接续原文（LIVE-BASELINE-WAVE-02原文保留）
+
 <a id="factor02-live-baseline-wave-02-current"></a>
 
 # FACTOR-02第二次正式合成基线：源码激活，等待最终SHA工程验收及独立运行批准
