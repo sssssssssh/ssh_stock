@@ -109,12 +109,11 @@ class CheckoutStartupTests(unittest.TestCase):
         self.assertEqual(run.call_count, 1)
 
     def test_consumed_wave_is_closed_before_any_resource_or_approval_read(self):
-        self.assertIsNone(runtime.APPROVED_POLICY_SHA256)
-        self.assertIsNone(launcher.APPROVED_WAVE_ID)
-        self.assertIsNone(launcher.APPROVED_SCOPE_PATH)
+        self.assertEqual(runtime.APPROVED_POLICY_SHA256, runtime.policy_identity())
+        self.assertNotEqual(launcher.APPROVED_WAVE_ID, "d12a4e4f-974b-4ba8-8eb1-abb64bc1f743")
         host = Mock(spec=launcher.Host)
         with patch.object(launcher, "approved_scope") as approved:
-            with self.assertRaisesRegex(ValueError, "^F02_IMAGE_POLICY_HOLD$"):
+            with self.assertRaisesRegex(ValueError, "^F02_WAVE_NOT_AUTHORIZED$"):
                 launcher.Launcher(dict(wave_id="d12a4e4f-974b-4ba8-8eb1-abb64bc1f743"), host).run()
         approved.assert_not_called()
         for method in (host.identity, host.prepare, host.volume, host.create, host.start):

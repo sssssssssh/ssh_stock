@@ -1,3 +1,15 @@
+<a id="factor02-live-baseline-wave-03-progress"></a>
+
+# 当前能力与性能验收接续（第三次合成Wave阶段A）
+
+当前执行[第三次Wave激活](docs/tasks/BIZ-PERF-FACTOR-02-LIVE-BASELINE-WAVE-03.md)，唯一任务仍BIZ-PERF-FACTOR-02，见[当前状态](PROJECT_STATUS.md#factor02-live-baseline-wave-03-current)。91acc701完整工程CI四条成功、8966 passed/1原skip、90.04%已独立审阅通过；本次新激活SHA工程CI及独立审阅尚待实际验收，不继承旧结果。
+
+新Wave 16e42bfe-b412-4e0b-b6fc-501fefcb8606 仅接续固定身份常量及v12七项来源，187安全函数、历史合同及冻结业务保持。阶段A不生成最终期限、不部署批准、不调用正式Launcher；阶段A独立审阅和负责人对新Wave/最终SHA/固定范围批准后，才沿用既有聊天委托部署完成阶段B连续九臂。Docker清单当前不可访问，须新鲜核验，未启停或创建资源。
+
+NOT_MEASURED、0/9、PERFORMANCE_OPEN保持；两旧Wave封闭，不恢复/补轮。S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、R1 V4 execution_authorized=false。长期业务能力分级、现有模块复用、性能验收后才部署及产品功能按需推进的路线不变，不自动进入FACTOR-03。
+
+## 历史路线图原文（APP-STARTUP-CI-FIX-01原文保留）
+
 <a id="factor02-app-startup-ci-fix-01-progress"></a>
 
 # 当前能力与性能验收接续（跨平台合同整改）

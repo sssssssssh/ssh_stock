@@ -914,3 +914,14 @@ S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、R1 V4 execution_auth
 - 测试分别验证固定历史对象哈希、当前HEAD同对象原字节、工作区只作CRLF转LF的完整字节比较；新增跨平台正例及真实内容/非换行字节/Git失败超时/错误哈希负例，不以JSON语义比较替代完整性。8模块187函数、5获准修改+1新增及181历史不变节点的摘要/范围保持；正式源码、历史v1–v11及ASTv1不改，不增加v12或修改CI。
 - 原启动修复、共享30秒预算及330秒退出预留、安全报告和已消费两Wave封闭保持；本轮无新增Docker资源、无启动停止/删除历史资源、无Launcher/批准部署/数据库访问。原始资源当前不可访问时注明限制，不以空列表伪报资源清零。
 - 新提交结果由外部回执绑定，提交时CI_PENDING_AT_COMMIT；最终SHA完整pytest、后续强制工程步骤及四条CI成功后仍交独立审阅。失败则保存实际证据并停止，不重跑刷绿。本轮性能NOT_MEASURED、样本0/9，S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、R1 V4 execution_authorized=false、PERFORMANCE_OPEN；不激活新Wave或进入FACTOR-03。
+
+
+<a id="dec-20261208-factor02-live-baseline-wave03-001"></a>
+
+## DEC-20261208-FACTOR02-LIVE-BASELINE-WAVE03-001：第三次合成Wave最小激活与分阶段运行批准
+
+- 负责人提供LIVE-BASELINE-WAVE-03任务书，确认91acc701的APP_STARTUP_FIX_INDEPENDENT_REVIEW_PASS，四条CI成功、8966 passed/0 failed/1原skip、90.04%及181定向/81治理的既有结果，仅归于原SHA。本轮允许分配UUIDv4、最小身份激活、v12、必要测试/治理及一次集中master提交推送/新SHA四条工程CI。
+- 新Wave 16e42bfe-b412-4e0b-b6fc-501fefcb8606，固定策略14931b7c4b0012b7387eb8c1b0cccb6801dfd388f5441c32c943af6ea6ca694c不变；动态仓库同级批准路径无机器绝对路径/CLI/env覆盖。仅接续模块级授权及来源常量，8模块187安全函数、v1–v11及ASTv1/v2原件保持，v11历史固定91acc701，v12仍OFFLINE_INTEGRITY_ONLY、execution_authorized=false。旧关闭状态以固定历史提交验证，负向授权保护不删除。
+- 两个已消费正式Wave封闭及原资源/证据/备份保留。Docker清单本次只读失败，实时容器/卷身份未验证，阶段B需重新核验；不以查询失败推断资源为0，不擅自重启。新批准文件及最终目录未创建；本阶段不生成8小时候选、不部署批准、不调用Launcher、无业务执行或性能样本。
+- 阶段A完整工程CI和独立审阅通过后，还须负责人明确批准具体新Wave、最终SHA及固定实验范围，才进入新鲜现场、OWNER_CHAT/CODEX_DELEGATED部署及唯一一次正式Launcher。保留28320秒部署/28200秒启动门禁、28800秒总预算、330秒退出、1PG/1卷/9串行App/同时2容器，任何必要失败即停，不补轮或恢复旧Wave。
+- 原30秒Git共享预算、core.autocrlf、PG正式就绪、安全错误报告、真实collect/ResourceGuard/Lease均不修改。最终SHA及实际CI由外置回执绑定，提交时CI_PENDING_AT_COMMIT，不重跑刷绿。NOT_MEASURED、0/9、PERFORMANCE_OPEN及S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、R1 V4 execution_authorized=false保持；不重启Native/全量归档，不进入FACTOR-03。

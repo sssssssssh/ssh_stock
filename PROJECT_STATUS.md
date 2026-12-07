@@ -1,3 +1,25 @@
+<a id="factor02-live-baseline-wave-03-current"></a>
+
+# FACTOR-02第三次正式合成基线：阶段A激活及工程验收
+
+唯一任务：**BIZ-PERF-FACTOR-02**。当前子任务 **BIZ-PERF-FACTOR-02-LIVE-BASELINE-WAVE-03**；阶段A / CP-C / SOURCE_ACTIVATED / FINAL_SHA_CI_PENDING_AT_COMMIT / INDEPENDENT_ACTIVATION_REVIEW_PENDING。
+
+ChatGPT已确认APP_STARTUP_FIX_INDEPENDENT_REVIEW_PASS。已审阅基线91acc701273c9cb6b32bd078263ca7a2857ba8ea的Main [47863845289](https://github.com/sssssssssh/ssh_stock/actions/runs/47863845289)、A4-1 [47863845332](https://github.com/sssssssssh/ssh_stock/actions/runs/47863845332)、A4-2 [47863845320](https://github.com/sssssssssh/ssh_stock/actions/runs/47863845320)、Publication [47863845442](https://github.com/sssssssssh/ssh_stock/actions/runs/47863845442)均attempt1 SUCCESS；8966 passed、0 failed、0 errors、1原有skipped、覆盖率90.04%，181项定向/81项治理、Main test 63/63步骤及聚合通过仅属于该基线，不归于本次激活提交。
+
+唯一新Wave **16e42bfe-b412-4e0b-b6fc-501fefcb8606**；固定策略14931b7c4b0012b7387eb8c1b0cccb6801dfd388f5441c32c943af6ea6ca694c内容未变。仅接续APPROVED_WAVE_ID、仓库同级动态APPROVED_SCOPE_PATH及APPROVED_POLICY_SHA256；[v12来源](docs/acceptance/factor02_measurement_sources_v12.json)绑定本次七项源码，v11在固定91acc701历史提交验证。v1–v11、ASTv1/v2原字节及全部8模块187安全函数保持，不重算历史函数摘要；静态execution_authorized=false，APPROVED_IMAGE_ALLOWLIST=None。原30秒共享Git预算、core.autocrlf、330秒退出、PG正式就绪、collect、ResourceGuard及Lease保护保持；冻结业务源码不变。
+
+两个旧正式Wave均已消费封闭，不恢复、补轮或重新授权。新Wave批准/运行/主备/私有目录尚不存在；Docker只读清单查询返回失败，当前容器/卷身份未能实时复核，不能据此称资源为0；阶段B须重新核验Engine和完整历史清单。本阶段无资源创建或启停，无正式Launcher调用、无批准部署、无8小时候选，业务根任务0、有效样本0/9、PERFORMANCE_BASELINE=NOT_MEASURED。
+
+本次最终SHA完整pytest、Ruff、原8967去重节点保留、四条CI及保护结果由外置阶段A回执绑定，提交时如实PENDING_AT_COMMIT，不重跑基线CI，不为回填自身SHA重复提交。阶段A完成即停止交ChatGPT独立审阅；通过并获负责人对具体新Wave、最终SHA及固定范围明确聊天批准后，才进行阶段B新鲜现场、最终候选、委托部署和唯一一次正式Launcher。阶段B不逐臂重复申请，但任何必要失败立即停止，不补轮。
+
+S3/S4 BLOCKED；W05 HOLD_REAL_EXECUTION；C2 NOT_ADMITTED；R1 V4 execution_authorized=false；PERFORMANCE_OPEN。停止全量历史归档及Native继续开发的决定保持。因子计算性能尚未验收，不进入FACTOR-03；合成9/9也不代表百万行/1、3、12月配对整链中位数改善30%或生产许可。
+
+范围见[当前任务](docs/tasks/BIZ-PERF-FACTOR-02-LIVE-BASELINE-WAVE-03.md)。
+
+提交前验证：187项标准库定向通过（原181保留、新增6）；FACTOR-02离线pytest 239通过；治理/历史冻结81通过，保留原警告及全部负例。8模块187函数与91acc701 AST逐项相同，1723份非修改tracked文件及425份上轮证据原字节匹配，路径/语法/diff检查通过。宿主无Ruff且Docker当前不可访问，不安装依赖或创建检查容器；Ruff与完整pytest由本次新SHA既有CI完成，当前仍PENDING。初次治理误用无conftest入口及unittest收集pytest函数为0的结果保留，已按原fixture/安全插件和正确pytest入口验证，不修改测试规避。
+
+## 历史状态与接续记录（APP-STARTUP-CI-FIX-01原文保留）
+
 <a id="factor02-app-startup-ci-fix-01-current"></a>
 
 # FACTOR-02：跨平台安全合同校验整改

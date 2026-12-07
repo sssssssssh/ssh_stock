@@ -28,7 +28,7 @@ HISTORICAL_PINNED_SOURCES = {
         "c3c0e620825c8cdd0e0ab822687f89b6be65044e97166adf05eb2d60b61319e2",
     "scripts/business_recalc_measure.py": HISTORICAL_EXECUTOR_SHA256,
 }
-SOURCE_CONTRACT_VERSION = "factor02.measurement-sources.v11"
+SOURCE_CONTRACT_VERSION = "factor02.measurement-sources.v12"
 EXECUTOR_SHA256 = '57df892f77eae2794b60aff2a973f50260701d87f1d86e61d7f0c67b896bca61'
 HISTORICAL_V2_PINNED_SOURCES = {
     "scripts/factor02_measurement.py":
@@ -185,13 +185,13 @@ PINNED_SOURCES = {
     'scripts/business_recalc_measure.py':
         '57df892f77eae2794b60aff2a973f50260701d87f1d86e61d7f0c67b896bca61',
     'scripts/factor02_runtime_contract.py':
-        '7c460d8e062f13f0ecdf7791508030c93a072c7c0b81822b4366d734a4c5d9c6',
+        'eda4655cb7bfa097125154de9c17edde5e8d4c9a4ea25377479eb07c83794633',
     'scripts/business_sql_snapshot.py':
         '04c2807b8de90f862df15b6db740b9c13e4c0f6c6427c89778fe562528af2593',
     'scripts/v14_test_database.py':
         '5a7edc5707b5b21a97e711d043dbcff082739699376be88955f74c6c3625f1ca',
     'scripts/factor02_wave_launcher.py':
-        '83f25659d3c43cde343edc898d3ab3652538398af7181be1dcc43301552ad12a',
+        'c7f75b52cf17e823749411aba832cde07cf25bb724acc9a4881386ceb304127b',
 }
 
 
