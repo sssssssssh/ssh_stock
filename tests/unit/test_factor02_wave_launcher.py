@@ -43,6 +43,19 @@ def safety_functions(tree):
             if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
 
 
+def qualified_safety_functions(tree, prefix=""):
+    found = {}
+    for node in ast.iter_child_nodes(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            name = prefix+node.name
+            if not isinstance(node, ast.ClassDef):
+                found[name] = node
+            found.update(qualified_safety_functions(node, name+"."))
+        else:
+            found.update(qualified_safety_functions(node, prefix))
+    return found
+
+
 class SafetyAstContractTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -53,20 +66,60 @@ class SafetyAstContractTests(unittest.TestCase):
             for name in PROTECTED_SAFETY_MODULES}
         cls.current = {name: ast.parse(Path(name).read_text(encoding="utf-8"))
                        for name in PROTECTED_SAFETY_MODULES}
+        cls.continuation = json.loads(Path("docs/acceptance/factor02_safety_ast_contract_v2.json")
+                                      .read_text(encoding="utf-8"))
 
     def assert_module(self, name, tree):
         old = self.historical[name]
-        # Every function, including nested functions and class methods, is checked
-        # before any explicitly permitted module-level binding is filtered out.
-        self.assertEqual(safety_functions(old), safety_functions(tree), name)
-        allowed = self.contract["allowed_module_assignments"].get(name, [])
-        def fixed_statements(value):
+        previous = qualified_safety_functions(old)
+        current = qualified_safety_functions(tree)
+        authorized = self.continuation["authorized_function_changes"].get(name, {})
+        self.assertEqual(set(current), set(previous) | {
+            key for key, value in authorized.items() if value["kind"] == "NEW"}, name)
+        for key, node in current.items():
+            if key in authorized:
+                self.assertEqual(hashlib.sha256(ast.dump(node, include_attributes=False)
+                    .encode()).hexdigest(), authorized[key]["current_ast_sha256"], (name, key))
+                if key in previous:
+                    self.assertEqual(hashlib.sha256(ast.dump(previous[key],
+                        include_attributes=False).encode()).hexdigest(),
+                        authorized[key]["previous_ast_sha256"], (name, key))
+            else:
+                self.assertEqual(ast.dump(node, include_attributes=False),
+                                 ast.dump(previous[key], include_attributes=False), (name, key))
+
+        def normalize(node, prefix=""):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                key = prefix+node.name
+                if key in authorized:
+                    return copy.deepcopy(previous[key]) if key in previous else None
+                prefix = key+"."
+            for field, value in ast.iter_fields(node):
+                if isinstance(value, list):
+                    items = []
+                    for item in value:
+                        if isinstance(item, ast.AST):
+                            changed = normalize(item, prefix)
+                            if changed is not None:
+                                items.append(changed)
+                        else:
+                            items.append(item)  # None is significant in kw_defaults.
+                    setattr(node, field, items)
+                elif isinstance(value, ast.AST):
+                    setattr(node, field, normalize(value, prefix))
+            return node
+
+        allowed = self.contract["allowed_module_assignments"].get(name, []) + \
+            self.continuation["additional_allowed_module_assignments"].get(name, [])
+        def fixed_statements(value, *, changed=False):
             value = copy.deepcopy(value)
+            if changed:
+                value = normalize(value)
             value.body = [n for n in value.body if not (
                 isinstance(n, ast.Assign) and len(n.targets) == 1
                 and isinstance(n.targets[0], ast.Name) and n.targets[0].id in allowed)]
             return ast.dump(value, include_attributes=False)
-        self.assertEqual(fixed_statements(old), fixed_statements(tree), name)
+        self.assertEqual(fixed_statements(old), fixed_statements(tree, changed=True), name)
 
     def assert_modules(self, trees):
         self.assertEqual(set(trees), set(self.contract["modules"]))
@@ -77,6 +130,19 @@ class SafetyAstContractTests(unittest.TestCase):
         self.assertEqual(set(self.contract["modules"]), set(PROTECTED_SAFETY_MODULES))
         self.assertEqual(self.contract["baseline_commit"], SAFETY_AST_BASELINE)
         self.assertEqual(len(PROTECTED_SAFETY_MODULES), 8)
+        self.assertEqual(set(self.continuation["protected_modules"]), set(PROTECTED_SAFETY_MODULES))
+        self.assertEqual(self.continuation["historical_contract_sha256"], hashlib.sha256(
+            Path("docs/acceptance/factor02_safety_ast_contract.json").read_bytes()).hexdigest())
+        self.assertIs(self.continuation["execution_authorized"], False)
+        self.assertEqual(self.continuation["current_function_nodes"], 187)
+        self.assertEqual({module: set(functions) for module, functions in
+            self.continuation["authorized_function_changes"].items()}, {
+                "scripts/factor02_runtime_contract.py": {"verify_checkout", "verify_checkout.git"},
+                "scripts/factor02_measurement.py": {
+                    "record_executor_failure", "executor_failure_details"},
+                "scripts/factor02_cpd_admission.py": {"repository_facts", "repository_facts.git"}})
+        self.assertEqual(self.continuation["additional_allowed_module_assignments"], {
+            "scripts/factor02_cpd_admission.py": ["HISTORICAL_V10_PINNED_SOURCES"]})
         self.assertIs(self.contract["execution_authorized"], False)
         self.assertEqual(self.contract["allowed_module_assignments"], {
             "scripts/factor02_runtime_contract.py": ["APPROVED_POLICY_SHA256"],
@@ -112,7 +178,7 @@ class SafetyAstContractTests(unittest.TestCase):
                      self.assertRaises(AssertionError):
                     self.assert_module(name, changed)
                 checked += 1
-        self.assertEqual(checked, 186)
+        self.assertEqual(checked, 187)
 
     def test_missing_or_extra_module_is_rejected(self):
         for name in PROTECTED_SAFETY_MODULES:
@@ -134,9 +200,10 @@ class SafetyAstContractTests(unittest.TestCase):
 class ApprovalPathTests(unittest.TestCase):
     def test_scope_path_is_derived_from_repository_not_current_directory(self):
         root = Path(launcher.__file__).absolute().parents[1]
-        self.assertEqual(launcher.APPROVED_SCOPE_PATH,
-            root.parent/(root.name+".codex_tmp")/"factor02_approvals"/
-            (launcher.APPROVED_WAVE_ID+".json"))
+        self.assertEqual(launcher.APPROVAL_ROOT,
+                         root.parent/(root.name+".codex_tmp")/"factor02_approvals")
+        self.assertIsNone(launcher.APPROVED_WAVE_ID)
+        self.assertIsNone(launcher.APPROVED_SCOPE_PATH)
 
     def test_scope_path_moves_with_each_checkout_without_io(self):
         tree = ast.parse(Path(launcher.__file__).read_text(encoding="utf-8"))
@@ -153,9 +220,9 @@ class ApprovalPathTests(unittest.TestCase):
                                  APPROVED_WAVE_ID=launcher.APPROVED_WAVE_ID)
                 executable = ast.Module(body=assignments, type_ignores=[])
                 exec(compile(executable, "offline-path-bindings", "exec"), namespace)
-                expected = root.parent/(root.name+".codex_tmp")/"factor02_approvals"/(
-                    launcher.APPROVED_WAVE_ID+".json")
-                self.assertEqual(namespace["APPROVED_SCOPE_PATH"], expected)
+                expected = root.parent/(root.name+".codex_tmp")/"factor02_approvals"
+                self.assertEqual(namespace["APPROVAL_ROOT"], expected)
+                self.assertIsNone(namespace["APPROVED_SCOPE_PATH"])
                 self.assertFalse(expected.exists())
                 locations.append(expected)
             self.assertNotEqual(*locations)
@@ -630,13 +697,25 @@ class LauncherTests(unittest.TestCase):
             self.assertEqual(hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest(), digest)
         v10 = json.loads(Path("docs/acceptance/factor02_measurement_sources_v10.json")
                          .read_text(encoding="utf-8"))
-        self.assertEqual(v10["sources"], admission.PINNED_SOURCES)
-        self.assertEqual(v10["schema"], admission.SOURCE_CONTRACT_VERSION)
+        self.assertEqual(v10["sources"], admission.HISTORICAL_V10_PINNED_SOURCES)
+        self.assertEqual(v10["schema"], "factor02.measurement-sources.v10")
         self.assertEqual(v10["historical_contracts"], dict(v9["historical_contracts"],
                          v9="f5b8974fba0f3f2b1e6a2dbe1a8c6cd099434a78"))
         self.assertEqual(v10["purpose"], "OFFLINE_INTEGRITY_ONLY")
         self.assertIs(v10["execution_authorized"], False)
         for path, digest in v10["sources"].items():
+            raw = subprocess.check_output([
+                "git", "show", "88716b013fd17f3cfd25524bbb11da1d24e67d6a:"+path], timeout=5)
+            self.assertEqual(hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest(), digest)
+        v11 = json.loads(Path("docs/acceptance/factor02_measurement_sources_v11.json")
+                         .read_text(encoding="utf-8"))
+        self.assertEqual(v11["sources"], admission.PINNED_SOURCES)
+        self.assertEqual(v11["schema"], admission.SOURCE_CONTRACT_VERSION)
+        self.assertIs(v11["execution_authorized"], False)
+        self.assertEqual(v11["purpose"], "OFFLINE_INTEGRITY_ONLY")
+        self.assertEqual(v11["historical_contracts"], dict(v10["historical_contracts"],
+                         v10="88716b013fd17f3cfd25524bbb11da1d24e67d6a"))
+        for path, digest in v11["sources"].items():
             self.assertEqual(hashlib.sha256(Path(path).read_bytes().replace(b"\r\n", b"\n"))
                              .hexdigest(), digest)
 
@@ -656,16 +735,17 @@ class ActivationContractTests(unittest.TestCase):
         self.assertEqual(historical["APPROVED_WAVE_ID"], "f129cd9d-a474-42b8-9f35-1e25a6052583")
         self.assertEqual(hashlib.sha256(historical["APPROVED_SCOPE_PATH"].encode()).hexdigest(),
                          "22774ab04be0d37245cf96abde813eb4209296f5633fd6a72f956cc9dafbf933")
-        self.assertEqual(runtime.APPROVED_POLICY_SHA256, runtime.policy_identity())
-        self.assertEqual(launcher.APPROVED_WAVE_ID, "d12a4e4f-974b-4ba8-8eb1-abb64bc1f743")
-        self.assertEqual(launcher.APPROVED_SCOPE_PATH,
-                         launcher.APPROVAL_ROOT / (launcher.APPROVED_WAVE_ID+".json"))
+        self.assertIsNone(runtime.APPROVED_POLICY_SHA256)
+        self.assertIsNone(launcher.APPROVED_WAVE_ID)
+        self.assertIsNone(launcher.APPROVED_SCOPE_PATH)
         with tempfile.TemporaryDirectory() as directory:
             missing = Path(directory)/"not-deployed.json"
             host = Mock(spec=launcher.Host)
-            with patch.object(launcher, "APPROVED_SCOPE_PATH", str(missing)):
+            with patch.object(runtime, "APPROVED_POLICY_SHA256", runtime.policy_identity()), \
+                 patch.object(launcher, "APPROVED_WAVE_ID", fixtures.WAVE), \
+                 patch.object(launcher, "APPROVED_SCOPE_PATH", str(missing)):
                 with self.assertRaises(FileNotFoundError):
-                    launcher.Launcher(dict(wave_id=launcher.APPROVED_WAVE_ID), host).run()
+                    launcher.Launcher(dict(wave_id=fixtures.WAVE), host).run()
             self.assertFalse(missing.exists())
             for operation in (host.prepare, host.volume, host.create, host.start, host.persist):
                 operation.assert_not_called()
@@ -683,7 +763,8 @@ class ActivationContractTests(unittest.TestCase):
 
     def test_wave02_rejects_consumed_prior_wave_before_owner_scope_or_mutation(self):
         host = Mock(spec=launcher.Host)
-        with patch.object(launcher, "approved_scope") as scope, self.assertRaisesRegex(
+        with patch.object(runtime, "APPROVED_POLICY_SHA256", runtime.policy_identity()), \
+             patch.object(launcher, "approved_scope") as scope, self.assertRaisesRegex(
                 ValueError, "^F02_WAVE_NOT_AUTHORIZED$"):
             launcher.Launcher(dict(wave_id="f129cd9d-a474-42b8-9f35-1e25a6052583"),
                               host).run()
@@ -693,11 +774,9 @@ class ActivationContractTests(unittest.TestCase):
             operation.assert_not_called()
 
     def test_wave02_all_executable_safety_functions_match_reviewed_baseline(self):
-        for relative in PROTECTED_SAFETY_MODULES:
-            old = ast.parse(subprocess.check_output(["git", "show",
-                "ae162902d000099a2ff34a02099462f31fd13825:"+relative], timeout=5))
-            current = ast.parse(Path(relative).read_text(encoding="utf-8"))
-            self.assertEqual(safety_functions(old), safety_functions(current), relative)
+        verifier = SafetyAstContractTests()
+        verifier.setUpClass()
+        verifier.assert_modules(verifier.current)
 
     def test_v7_current_source_integrity_rejects_each_unapproved_source_change(self):
         from scripts import factor02_cpd_admission as admission

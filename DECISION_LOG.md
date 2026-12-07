@@ -888,3 +888,18 @@ S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、R1 V4 execution_auth
 - 路径变更需新源码身份：v1–v9固定哈希保持，v9验证原f5b8974f；新增v10固定当前实际源码且execution_authorized=false。准入模块仅接续常量，函数AST保持，避免用改旧pin消除冲突。
 - 定向146项标准库测试通过，路径旧实现3项RED及AST漏检证据保留。完整pytest、Ruff及最终同SHA四条CI为本次提交后的必要门禁，提交时PENDING；最终结果由执行回执绑定，不为追填自身SHA反复提交。
 - 本轮不部署批准、不执行旧授权命令、不调用Launcher或启动性能阶段，不访问用户数据库、不创建/清理Docker资源。旧候选过期事实及全部证据保留。性能基线NOT_MEASURED；S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、R1 V4 execution_authorized=false、PERFORMANCE_OPEN保持。交ChatGPT独立审阅后才另行规划CP-C。
+
+
+<a id="dec-20261207-factor02-app-startup-001"></a>
+
+## DEC-20261207-FACTOR02-APP-STARTUP-001：委托授权正式登记及启动校验限定修复
+
+- 负责人最新决定：在明确任务、具体范围、资源和期限内，可通过OWNER_CHAT批准并委托Codex执行已审阅部署程序及APPROVE确认；实际部署执行者为CODEX_DELEGATED，manual_owner_terminal_input=false。上一轮真实只读授权已成功部署并通过正式authorize，不伪称负责人亲自操作终端。该决定不取消凭证、原子不覆盖、身份、资源、期限或独立审阅门禁，也不授权Codex自行批准其他任务；不修改已验证部署工具。
+- 原Wave d12a4e4f-974b-4ba8-8eb1-abb64bc1f743仅调用一次Launcher后安全封闭，App启动ValueError/退出1造成后续top_rss/CONTAINER_NOT_RUNNING，监督器和Launcher分别保留F02_DOCKER_UNAVAILABLE与F02_APP_MONITOR_FAILED；Lease撤销、App/PG停止确认，1次准入、0业务、0/9样本。原批准、资源、预算及证据保留，不恢复、补轮、重部署或以剩余预算授权重跑。
+- 本任务有限诊断在相同固定镜像及Windows只读工作区重现verify_checkout的5秒git status超时；首个仅延长有界校验的候选又暴露Linux未继承宿主系统core.autocrlf=true，1540个路径被误判修改，失败候选保留。最终固定Git规范化口径，共享30秒启动检查并受实际臂截止/330秒退出预留约束，HEAD/全量洁净/业务diff/.env等要求不减、无重试、无总体或业务预算延长。GREEN检出12.15秒通过，进入真实无Lease等待10.09秒后正确拒绝继续，无数据库或业务调用。原历史异常全文不可恢复，因果依据来自匹配条件复现，不伪造历史诊断字段。
+- 原失败回执抹平安全错误码和位置；现以固定码白名单及真实注册代码对象来源保留必要阶段/仓库相对模块/函数/行号，未知异常继续通用，保留FAILED/UNCONFIRMED/RETAINED及排他写入，不输出异常字符串、SQL、路径、locals或秘密。
+- 历史v1–v10及原AST合同不改。v11固定来源和v2保护只接续verify_checkout及其git子函数、record_executor_failure、repository_facts及其git子函数，以及新增executor_failure_details；原181个其余函数不变，8模块187函数均检查且逐函数篡改拒绝。静态execution_authorized=false，当前策略、Wave、批准源码入口均关闭为None，不绑定新正式Wave。
+- 实际资源累计2App/0PG/0卷；修复前后共享3600秒，最终GREEN复用本任务第二个App，未启动19个历史容器。171项标准库定向unittest通过；最终SHA、Ruff、完整pytest及四条实际工程CI由外部回执绑定，提交时CI_PENDING_AT_COMMIT，不追填自身SHA。工程验收及独立审阅不代表性能验收。
+- PERFORMANCE_BASELINE仍NOT_MEASURED，S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、R1 V4 execution_authorized=false和PERFORMANCE_OPEN保持；本轮只交工程修复审阅，不自动开始新正式Wave或FACTOR-03。
+
+- 定向回归进一步确认repository_facts的同型5秒Git采样超时，最小接续保留真实字段、输出边界和有限拒绝，不转移或弱化原source-integrity测试。171项标准库定向含25项新增负例通过，全目录Ruff通过；Linux扩大回归受64MiB /tmp容量ENOSPC影响的实际失败结果保留，不扩容/清理历史资源/跳过断言，交最终SHA完整CI验证。

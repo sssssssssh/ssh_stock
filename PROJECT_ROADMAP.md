@@ -1,3 +1,19 @@
+<a id="factor02-app-startup-fix-01-progress"></a>
+
+# 当前能力与性能验收接续（App启动修复）
+
+当前只执行BIZ-PERF-FACTOR-02-APP-STARTUP-FIX-01工程整改，详见[唯一任务状态](PROJECT_STATUS.md#factor02-app-startup-fix-01-current)。第二次正式Wave已消费封闭，0业务、0/9有效样本；PERFORMANCE_BASELINE=NOT_MEASURED、PERFORMANCE_OPEN，尚无因子计算性能验收结论。
+
+负责人OWNER_CHAT明确批准固定范围并委托CODEX_DELEGATED部署，真实只读凭证及authorize已验证成功，负责人没有亲自终端输入；其他门禁保持。此次匹配条件诊断确认Git状态扫描5秒超时和跨宿主/容器换行规范差异；最小修复后检出检查及无Lease等待边界通过，只属于启动诊断GREEN，不等于正式CP-D或业务运行通过。171项标准库定向测试通过，新SHA完整工程CI仍待实际验收及独立审阅。
+
+原18份冻结材料、历史v1–v10与原AST合同保持；v11/v2明确接续获准函数，源码授权入口关闭。现有业务模块不重复开发，历史全量归档与Native开发停止决定保持。后续先独立审阅本修复，再另行规划新鲜现场及新Wave授权、获取实际九臂基线；性能验收后才进入获准部署/现场验证，产品功能另按需求推进。S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、R1 V4 execution_authorized=false；不自动进入FACTOR-03。
+
+---
+
+定向扩大验证还发现repository_facts内同型5秒Git状态扫描，已按相同有界/规范化规则接续其函数及git子函数；字段和拒绝条件保持。Linux扩大回归第二次受原64MiB临时文件系统ENOSPC阻塞，原日志保留，不把该次运行标为通过，不扩大tmpfs或跳过测试；完整工程结果以最终SHA CI为准。
+
+## 历史路线图原文（保留时间语境）
+
 <a id="factor02-wave02-roadmap"></a>
 
 # 当前推进指针：FACTOR-02第二次合成基线，等待最终SHA验收及正式批准

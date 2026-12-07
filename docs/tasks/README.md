@@ -1,3 +1,21 @@
+<a id="factor02-app-startup-fix-01-current"></a>
+
+# FACTOR-02 App启动修复当前接续
+
+唯一任务：**BIZ-PERF-FACTOR-02**。当前子任务 **BIZ-PERF-FACTOR-02-APP-STARTUP-FIX-01**；CP-D / STARTUP_FIX_GREEN_DIAGNOSTIC_ONLY / FINAL_SHA_CI_PENDING_AT_COMMIT / INDEPENDENT_REVIEW_PENDING。
+
+[当前任务](BIZ-PERF-FACTOR-02-APP-STARTUP-FIX-01.md)只修复实际App检出校验问题及安全失败证据，使用已获批的有限隔离诊断，不启动正式Launcher或性能实验。旧Wave已消费封闭、0业务/0样本，负责人委托部署成功的治理决定已追加；真实只读凭证、原安全检查及历史证据保留。
+
+原Git status的5秒超时和容器缺失宿主core.autocrlf口径已实际复现；最小修复保留全部Git完整性要求，在原绝对截止和退出预留内使用共享30秒启动校验，不增加总体/业务预算。安全回执显式白名单加代码对象来源，不导出异常原文或秘密。实际GREEN检出12.15秒通过并到达10.09秒无Lease等待后正确拒绝；该诊断不授予ADMITTED、数据库或完整CP-D资格。171项标准库定向测试通过；最终SHA完整pytest/Ruff和四条CI待实际验收。
+
+[v11来源](../acceptance/factor02_measurement_sources_v11.json)及[v2保护](../acceptance/factor02_safety_ast_contract_v2.json)保留全部历史合同，仅列明5个改动函数和1个新增函数，181个原函数不变、8模块/187函数均保护。策略/Wave/批准源码入口均关闭，不激活新Wave。PERFORMANCE_BASELINE=NOT_MEASURED；S3/S4 BLOCKED；W05 HOLD_REAL_EXECUTION；C2 NOT_ADMITTED；R1 V4 execution_authorized=false；PERFORMANCE_OPEN。交付后交独立审阅，不恢复旧Wave、不进入FACTOR-03。
+
+---
+
+定向扩大验证还发现repository_facts内同型5秒Git状态扫描，已按相同有界/规范化规则接续其函数及git子函数；字段和拒绝条件保持。Linux扩大回归第二次受原64MiB临时文件系统ENOSPC阻塞，原日志保留，不把该次运行标为通过，不扩大tmpfs或跳过测试；完整工程结果以最终SHA CI为准。
+
+## 历史任务与接续原文（PATH-AST-HARDENING原文保留）
+
 <a id="factor02-path-ast-hardening-current"></a>
 
 # FACTOR-02授权路径治理与安全AST覆盖整改接续

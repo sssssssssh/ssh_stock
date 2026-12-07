@@ -42,9 +42,7 @@ CANDIDATE_POLICY = {
     "lease_lifecycle": "unique-immutable-arm-path-never-reuse-revoked-file",
 }
 # Only a reviewed source change can approve a policy. No CLI/env/config override.
-APPROVED_POLICY_SHA256 = (
-    "14931b7c4b0012b7387eb8c1b0cccb6801dfd388f5441c32c943af6ea6ca694c"
-)
+APPROVED_POLICY_SHA256 = None  # Consumed Wave closed; no new execution authorized.
 CONFIG_FIELDS = ("wave_id", "run_id", "harness_sha", "app_id", "pg_id",
                  "app_image", "pg_image", "scale", "output_name", "marker",
                  "system_identifier", "identity_host_dir", "source_host_dir",
@@ -185,16 +183,30 @@ def verify_identity_mount(path):
 
 
 def verify_checkout(expected, root):
-    """Before any DB/business import: actual HEAD, clean source and frozen business."""
+    """Full checkout checks share a finite pre-connection startup budget."""
+    import time
+
     value = expected.values()
+    deadline = time.monotonic()+30
+    if "hard_deadline_epoch" in value:
+        remaining = value["hard_deadline_epoch"]-time.time()-330
+        require(finite(remaining) and remaining > 0, "F02_CHECKOUT_BUDGET")
+        deadline = min(deadline, time.monotonic()+remaining)
+
     def git(*args):
+        remaining = deadline-time.monotonic()
+        require(remaining > 0, "F02_CHECKOUT_TIMEOUT")
         try:
-            result = subprocess.run(["git", "-c", "safe.directory="+str(root), *args],
+            result = subprocess.run(["git", "-c", "safe.directory="+str(root),
+                                     "-c", "core.autocrlf=true", *args],
                                     cwd=root, capture_output=True,
-                                    timeout=5, check=False)
+                                    timeout=remaining, check=False)
+        except subprocess.TimeoutExpired:
+            raise ValueError("F02_CHECKOUT_TIMEOUT") from None
         except (OSError, subprocess.SubprocessError):
             raise ValueError("F02_CHECKOUT_IDENTITY") from None
         require(result.returncode == 0, "F02_CHECKOUT_IDENTITY")
+        require(time.monotonic() < deadline, "F02_CHECKOUT_TIMEOUT")
         return result.stdout.decode("utf-8").strip()
 
     require(git("rev-parse", "HEAD") == value["harness_sha"], "F02_HARNESS_MISMATCH")

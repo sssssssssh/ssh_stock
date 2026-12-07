@@ -1,0 +1,71 @@
+{
+  "schema": "factor02.safety-ast.v2",
+  "purpose": "OFFLINE_INTEGRITY_ONLY",
+  "execution_authorized": false,
+  "baseline_commit": "ae162902d000099a2ff34a02099462f31fd13825",
+  "previous_reviewed_commit": "88716b013fd17f3cfd25524bbb11da1d24e67d6a",
+  "historical_contract_sha256": "b5fcfd7618a9c0a7326f48e222b02faa6c43e21d5ebb67d33f555f4d0f79576d",
+  "protected_modules": [
+    "scripts/factor02_measurement.py",
+    "scripts/factor02_supervisor.py",
+    "scripts/business_recalc_measure.py",
+    "scripts/factor02_runtime_contract.py",
+    "scripts/business_sql_snapshot.py",
+    "scripts/v14_test_database.py",
+    "scripts/factor02_wave_launcher.py",
+    "scripts/factor02_cpd_admission.py"
+  ],
+  "historical_function_nodes": 186,
+  "current_function_nodes": 187,
+  "unchanged_historical_function_nodes": 181,
+  "authorized_function_changes": {
+    "scripts/factor02_measurement.py": {
+      "executor_failure_details": {
+        "previous_ast_sha256": null,
+        "current_ast_sha256": "aabe97175d7349f8b9d321698cacc88a2025ecb13e417402e177b91952c35011",
+        "kind": "NEW",
+        "reason": "Safe startup failure evidence"
+      },
+      "record_executor_failure": {
+        "previous_ast_sha256": "7a18ecbac3d4d61979f1b54c41e9b2bdf4110c9b32be8b24f8d50d5f484371b7",
+        "current_ast_sha256": "eff7adf1ba40ae5ba3d073e1f7399b838b439edbd3893fc75d1b7c79a29420d0",
+        "kind": "CHANGED",
+        "reason": "Safe startup failure evidence"
+      }
+    },
+    "scripts/factor02_runtime_contract.py": {
+      "verify_checkout": {
+        "previous_ast_sha256": "101694c184be87b25e738f4ecafecb1e2d07c6e8ac8fde100d649b6fe0d51ef5",
+        "current_ast_sha256": "9df018c5569e135cd78089ebf34a6a89ac933b9332e551a069965d8a85ba9d01",
+        "kind": "CHANGED",
+        "reason": "Bounded cross-platform checkout identity; actual Linux failure evidence retained"
+      },
+      "verify_checkout.git": {
+        "previous_ast_sha256": "ab4cebd125b84c692ab2c27f4838773fbd34ebe2bb097b34234058e48fbdfcd5",
+        "current_ast_sha256": "efe110bc4c6b6055cf882b378eecacb7da24d5d67c6b18de97390bd90686bd39",
+        "kind": "CHANGED",
+        "reason": "Bounded cross-platform checkout identity; actual Linux failure evidence retained"
+      }
+    },
+    "scripts/factor02_cpd_admission.py": {
+      "repository_facts": {
+        "previous_ast_sha256": "e92a2afb7c401a3a9d9da6914ad0aaff8264494c861764c3e9901046592183e9",
+        "current_ast_sha256": "5597f74130ed820c3e4f2b878bdb8f51c6a15444f9148ad0dd3d3386ced648c6",
+        "kind": "CHANGED",
+        "reason": "Bounded cross-platform checkout identity; actual Linux failure evidence retained"
+      },
+      "repository_facts.git": {
+        "previous_ast_sha256": "b8ba588e904c53ad4549452d0fd5dc585c12121b8beefdc30e926b20cbe04950",
+        "current_ast_sha256": "54f6d1fce0eb4ca0f8840e96fdf4ac9fc62d22f40b452bd1339bcf53945e71f6",
+        "kind": "CHANGED",
+        "reason": "Bounded cross-platform checkout identity; actual Linux failure evidence retained"
+      }
+    }
+  },
+  "additional_allowed_module_assignments": {
+    "scripts/factor02_cpd_admission.py": [
+      "HISTORICAL_V10_PINNED_SOURCES"
+    ]
+  },
+  "current_authorization_state": "CLOSED_NO_FORMAL_WAVE"
+}

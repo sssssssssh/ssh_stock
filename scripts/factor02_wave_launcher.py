@@ -23,12 +23,12 @@ from scripts.factor02_measurement import GIB, require, write_new
 
 # A reviewed source activation binds one specific new Wave, independently of
 # ordinary CLI/config fields. None is not permission. No environment override.
-APPROVED_WAVE_ID = "d12a4e4f-974b-4ba8-8eb1-abb64bc1f743"
+APPROVED_WAVE_ID = None  # The consumed Wave is closed; no successor is activated.
 # Independently deployed, read-only owner approval. Never supplied by CLI/env.
 # Deploy after the activated Harness has its final SHA; no self-SHA cycle.
 REPO_ROOT = Path(__file__).absolute().parents[1]
 APPROVAL_ROOT = REPO_ROOT.parent / (REPO_ROOT.name+".codex_tmp") / "factor02_approvals"
-APPROVED_SCOPE_PATH = APPROVAL_ROOT / (APPROVED_WAVE_ID+".json")
+APPROVED_SCOPE_PATH = None  # Historical owner credential is retained outside this checkout.
 SCALES = ("Smoke",)*3 + ("Small",)*3 + ("Medium",)*3
 
 

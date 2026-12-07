@@ -53,6 +53,71 @@ def write_new(path, value):
         os.fsync(stream.fileno())
 
 
+def executor_failure_details(error):
+    """Fixed startup diagnostics; never serialize exception text or frame locals."""
+    from types import CodeType
+
+    from scripts import factor02_runtime_contract as runtime
+
+    classes = {"ValueError", "RuntimeError", "OSError", "ConnectionError", "TimeoutError",
+               "FileNotFoundError", "PermissionError", "TypeError", "KeyError",
+               "AssertionError", "SystemExit", "KeyboardInterrupt", "JSONDecodeError",
+               "UnicodeDecodeError"}
+    codes = {"F02_CONFLICTING_MODE", "F02_BUSINESS_BASE", "F02_SCALE", "F02_ARM",
+             "F02_RUN_ID", "F02_SUPERVISOR_REQUIRED", "F02_COMPARISON_NOT_AUTHORIZED",
+             "F02_ENV_FILE_FORBIDDEN", "F02_IDENTITY_PATH", "F02_IDENTITY_LINK",
+             "F02_IDENTITY_FILE", "F02_IDENTITY_REPLACED", "F02_IDENTITY_JSON",
+             "F02_IDENTITY_MOUNT", "F02_IDENTITY_WRITABLE_ALIAS", "F02_EXECUTION_IDENTITY",
+             "F02_IMAGE_IDENTITY", "F02_IMAGE_POLICY_IDENTITY", "F02_IMAGE_POLICY_HOLD",
+             "F02_CHECKOUT_IDENTITY", "F02_CHECKOUT_TIMEOUT", "F02_CHECKOUT_BUDGET",
+             "F02_HARNESS_MISMATCH", "F02_DIRTY_CHECKOUT", "F02_BUSINESS_SOURCE",
+             "F02_CONTROL_INSTANCE_IDENTITY", "F02_CREDENTIAL_FILE",
+             "F02_EVIDENCE_PERMISSIONS", "F02_APP_USER", "F02_TRUSTED_IDENTITY_REQUIRED",
+             "F02_SUPERVISOR_LEASE", "F02_SUPERVISOR_STALE", "F02_SUPERVISOR_IDENTITY",
+             "F02_HARD_DEADLINE"}
+    locations = {}
+    raisers = {require.__code__, runtime.require.__code__}
+    for namespace, module, functions in (
+        (globals(), "scripts/factor02_measurement.py", {
+            "configure": "ARGUMENTS", "verify_lease": "LEASE_WAIT",
+            "wait_for_supervisor": "LEASE_WAIT"}),
+        (vars(runtime), "scripts/factor02_runtime_contract.py", {
+            "validate_identity": "EXECUTION_IDENTITY", "read_identity": "EXECUTION_IDENTITY",
+            "_pairs": "EXECUTION_IDENTITY", "verify_identity_mount": "IDENTITY_MOUNT",
+            "verify_checkout": "CHECKOUT", "executor_identity": "EXECUTION_IDENTITY",
+            "prepare_app_environment": "ENVIRONMENT", "require_policy": "IMAGE_POLICY"}),
+    ):
+        for name, stage in functions.items():
+            code = getattr(namespace.get(name), "__code__", None)
+            if code is not None:
+                locations[code] = (module, name, stage)
+                if name == "verify_checkout":
+                    for nested in code.co_consts:
+                        if isinstance(nested, CodeType) and nested.co_name == "git":
+                            locations[nested] = (module, "git", stage)
+                            raisers.add(nested)
+    detail = dict(error_class=(type(error).__name__ if type(error).__name__ in classes
+                               else "Exception"), error_code="F02_STARTUP_OR_EXECUTOR_FAILURE",
+                  failure_stage="UNKNOWN", source_module=None,
+                  source_function=None, source_line=None)
+    frame = error.__traceback__
+    origin = None
+    while frame is not None:
+        origin = frame.tb_frame.f_code
+        location = locations.get(origin)
+        if location is not None:
+            module, function, stage = location
+            detail.update(source_module=module, source_function=function,
+                          source_line=frame.tb_lineno, failure_stage=stage)
+        frame = frame.tb_next
+    # A matching prefix or even a forged known code from an untrusted caller
+    # is insufficient: provenance must be an actual registered safety code object.
+    if origin in raisers and detail["source_module"] is not None and type(error) is ValueError \
+            and len(error.args) == 1 and type(error.args[0]) is str and error.args[0] in codes:
+        detail["error_code"] = error.args[0]
+    return detail
+
+
 def record_executor_failure(argv, error):
     """Also retain pre-connection failures, before main's normal report exists."""
     parser = argparse.ArgumentParser(add_help=False, exit_on_error=False)
@@ -63,8 +128,7 @@ def record_executor_failure(argv, error):
         require(str(UUID(args.run_id)) == args.run_id, "F02_RUN_ID")
         write_new(args.output.with_suffix(".failure.json"), dict(
             schema="factor02.executor-failure.v1", run_id=args.run_id,
-            status="FAILED", error_class=type(error).__name__,
-            error_code="F02_STARTUP_OR_EXECUTOR_FAILURE", commit="UNCONFIRMED",
+            status="FAILED", **executor_failure_details(error), commit="UNCONFIRMED",
             cleanup="RETAINED"))
         return True
     except (Exception, SystemExit):

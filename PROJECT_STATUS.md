@@ -1,3 +1,29 @@
+<a id="factor02-app-startup-fix-01-current"></a>
+
+# FACTOR-02：App启动检出校验修复与安全失败证据接续
+
+唯一任务：**BIZ-PERF-FACTOR-02**。当前子任务 **BIZ-PERF-FACTOR-02-APP-STARTUP-FIX-01**；检查点 **CP-D / STARTUP_FIX_GREEN_DIAGNOSTIC_ONLY / FINAL_SHA_CI_PENDING_AT_COMMIT / INDEPENDENT_REVIEW_PENDING**。
+
+基线88716b013fd17f3cfd25524bbb11da1d24e67d6a的四条工程CI均SUCCESS、8931 passed、0 failed、1原有skipped、覆盖率90.03%已经独立审阅；这些结果不归于本次新源码。当前源码定向标准库unittest为171 passed、0失败/错误/跳过；完整pytest、Ruff及最终SHA四条CI结果由外置执行回执绑定，不为追填自身SHA重复提交。
+
+第二次正式Wave d12a4e4f-974b-4ba8-8eb1-abb64bc1f743已消费封闭。负责人聊天明确批准具体范围并委托Codex通过已审阅程序提交APPROVE、部署真实只读凭证，实际authorize通过；authorization_source=OWNER_CHAT、deployment_executor=CODEX_DELEGATED、manual_owner_terminal_input=false。不把此前未发生的负责人终端操作写为已发生，不取消正式凭证或其他门禁。随后App退出1、PG退出0，初始资源采样top_rss收到CONTAINER_NOT_RUNNING，监督器F02_DOCKER_UNAVAILABLE、Launcher F02_APP_MONITOR_FAILED；Lease已撤销、安全退出确认。1次准入、0业务执行、0/9有效样本，原容器/卷、批准及证据保持。
+
+实际诊断在相同固定镜像、UID10001、只读工作区下复现：原verify_checkout的git status在5.04秒超时；延长有限校验后暴露容器未继承宿主系统级core.autocrlf=true，1540个CRLF路径被误判修改。原通用失败回执未保留错误码/位置，历史原始traceback不可恢复；根因依据是实际匹配条件复现及Git规范化字节/配置差异，不伪称从旧回执读出具体异常。
+
+最小修复固定Git的core.autocrlf=true，保留HEAD、全量tracked/untracked洁净检查、冻结业务diff及.env拒绝；三条Git命令共享30秒启动上限，并服从实际臂截止及330秒退出预留，不重试、不延长Wave或业务预算，Docker命令上限不变。失败回执保留v1既有字段，以显式安全码白名单加实际代码对象来源校验追加阶段/相对模块/函数/行号；未知异常不导出字符串、traceback、locals、SQL或凭据。相同条件GREEN完整检出检查12.15秒通过，随后真实等待10.09秒并因无Lease正确拒绝继续，DB/业务调用0；不等于完整正式CP-D通过。
+
+历史v1–v10及原AST合同保持，[v11来源](docs/acceptance/factor02_measurement_sources_v11.json)和[v2函数保护](docs/acceptance/factor02_safety_ast_contract_v2.json)仅接续5个改动函数节点及1个新增函数，原181个其余函数不变；全部8模块/187函数逐项保护。当前策略、Wave和批准入口均关闭为None，不激活新Wave；静态execution_authorized=false。诊断累计2个App、0PG、0卷，共享原3600秒预算；首个仅修复超时的候选失败结果保留，最终GREEN在本任务同一第二个App内复验，未启动任何历史容器。
+
+PERFORMANCE_BASELINE=NOT_MEASURED；S3/S4 BLOCKED；W05 HOLD_REAL_EXECUTION；C2 NOT_ADMITTED；R1 V4 execution_authorized=false；PERFORMANCE_OPEN；FACTOR-03未启动。下一步仅完成本次工程CI和独立审阅；后续新正式Wave须另行规划和批准，不能恢复旧Wave或用诊断代替性能样本。
+
+范围见[当前任务](docs/tasks/BIZ-PERF-FACTOR-02-APP-STARTUP-FIX-01.md)，授权治理决定见[本次追加决策](DECISION_LOG.md#dec-20261207-factor02-app-startup-001)。
+
+---
+
+定向扩大验证还发现repository_facts内同型5秒Git状态扫描，已按相同有界/规范化规则接续其函数及git子函数；字段和拒绝条件保持。Linux扩大回归第二次受原64MiB临时文件系统ENOSPC阻塞，原日志保留，不把该次运行标为通过，不扩大tmpfs或跳过测试；完整工程结果以最终SHA CI为准。
+
+## 历史状态与接续记录（PATH-AST-HARDENING原文保留）
+
 <a id="factor02-path-ast-hardening-current"></a>
 
 # FACTOR-02：授权路径治理与安全AST覆盖整改
