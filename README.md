@@ -1,3 +1,11 @@
+# 空间：开发与接续入口
+
+当前代码版本以本仓库 `git rev-parse HEAD` 和GitHub master为准；当前唯一任务及最新已验收结果见[PROJECT_STATUS](PROJECT_STATUS.md#factor02-execution-auth-simplification-current)。新电脑按[环境恢复](docs/DEVELOPMENT_ENVIRONMENT_SETUP.md)准备，Agent按[交接说明](docs/NEW_AGENT_HANDOFF.md)接续，不需要复制旧容器或临时目录。
+
+FACTOR-02合成验证统一使用 `python -m scripts.factor02_runner smoke` 或 `baseline`，并显式提供实际Docker `--vhdx` 与独立物理卷 `--fallback`；完整前提和命令见环境恢复。任务书代表执行意图，不要求Owner Approval文件；程序自动检查身份、隔离、锁、资源和期限。本轮只授权一次Smoke，正式九轮Baseline尚未执行、NOT_MEASURED、0/9、PERFORMANCE_OPEN；不访问生产或TuShare。
+
+## 历史说明与现有产品运行文档（生产操作仍需明确授权）
+
 # A 股机会发现与趋势研究系统
 
 <a id="current-operation-entry"></a>

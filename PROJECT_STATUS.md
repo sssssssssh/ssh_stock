@@ -1,3 +1,29 @@
+<a id="factor02-execution-auth-simplification-current"></a>
+
+# 空间：执行架构简化与跨电脑交接
+
+唯一任务：**BIZ-PERF-FACTOR-02**。当前子任务 **BIZ-PERF-EXECUTION-AUTH-SIMPLIFICATION-01**。分支 master；阶段为工程整改与一次独立合成Smoke，尚未进入正式九轮性能测量。
+
+最新已验收工程基准 `fc164e1f08028498d76fade256b2f128888b3af5`：四条CI attempt 1 SUCCESS，9001 passed、0 failed、0 errors、1原有skipped，覆盖率90.04%；Main test 63/63步骤成功。新会话以 `git rev-parse HEAD`、GitHub master和该SHA Actions确定当前版本及工作区，不将基准结果归属于后续提交。本节为本轮提交时快照，最终提交及四条CI须按本节引入提交在GitHub Actions核对；不以父SHA代替当前源码，不依赖原电脑回执。
+
+已实现：单次JSON序列化及候选复合主键等值查询；PG17正式就绪、资源采集与监督、原事务/原像/Publication保护；历史冻结与当前版本解耦。股票因子及13计算块、PIT、250交易日预热和430自然日支撑不改。
+
+本轮采用 OWNER_COMMAND = EXECUTION_INTENT。负责人明确任务即执行意图，程序仅验证技术条件，不读取聊天、不要求Owner Approval、APPROVE文件或委托部署。当前入口 `python -m scripts.factor02_runner smoke|baseline`；两个计划复用原Launcher、Supervisor、Lease、ResourceGuard、PG与业务引擎。旧批准读取接口只服务历史合同，三个已消费Wave永久封闭。Lease是实际身份绑定的锁/心跳/期限，不是负责人凭证。
+
+Smoke允许有记录的开发工作区：固定HEAD、两类diff摘要、未跟踪清单和实际规范化源码指纹绑定只读App身份并由App复核；Baseline要求固定已提交SHA、洁净工作区及v14固定来源。历史v13与ASTv1–v3不改；当前v14/ASTv4独立接续，静态合同不授生产权限。
+
+本轮已知问题：历史App ValueError准确语句仍UNCONFIRMED；安全报告遗留按异常文本接受任意F02码已改用可信来源/固定白名单。当前定向与历史合同通过；真实Smoke失败及修复证据见下，最终提交CI待实际验收，不能宣称Publication或事务提交通过。最近失败/阻塞任务是APP-FULL-ADMISSION-FIX-02，其独立授权阻塞由本次负责人决策替代；历史实际失败和0样本结论不改写。
+
+正式性能基线 **NOT_MEASURED**；正式样本 **0/9**；PERFORMANCE_OPEN。S3/S4 BLOCKED；W05 HOLD_REAL_EXECUTION；C2 NOT_ADMITTED；R1 V4 execution_authorized=false。下一步完成本轮工程CI和干净检出文档核验，携带Smoke失败与修复证据交ChatGPT独立审阅；正式Baseline需要后续明确执行任务，不自动开始，不进入FACTOR-03。
+
+接续入口：[当前任务](docs/tasks/BIZ-PERF-EXECUTION-AUTH-SIMPLIFICATION-01.md)、[环境恢复](docs/DEVELOPMENT_ENVIRONMENT_SETUP.md)、[新Agent交接](docs/NEW_AGENT_HANDOFF.md)。原电脑历史Docker资源与临时证据不是继续开发的必需输入；固定镜像Registry分发来源未验证，新电脑真实恢复仍须如实单独验收。
+
+本轮真实Smoke：Wave b5be8145-fa8f-4dd8-9f1d-ec3a99c777d7，PG17_READY/APP_READY/ResourceGuard/实际源码与PG身份准入通过，10股票/6650 Raw行、真实业务根任务启动1次。监督器将PG17 JSON中的OID字符串与执行器整数比较，误判F02_DATABASE_IDENTITY并取消Job；最终Job CANCELLED、Publication未产生、事务UNCONFIRMED、SAFE_EXIT CONFIRMED、资源和证据保留。对仅本轮新PG的限定只读诊断确认物理身份相同、原OID为str、cast bigint为int且匹配；不涉及历史23个容器。两处SQL改为显式bigint，原身份相等检查不放宽，真实不同OID仍拒绝。旧函数RED 1失败/1通过、当前GREEN 2通过。
+
+当前结论 **HANDOFF_READY_SMOKE_HOLD**（本轮最终CI尚待实际执行）。只读类型核验不冒充修复后完整Smoke；失败Wave不重开，未创建替代PG或复用封闭Wave，App-2/App-3未使用。新资源PG1/App1/卷1均停止保留，正式样本仍0/9。下一步先独立审阅本轮整改与CI，再明确安排修复后Smoke的资源接续；不自动启动Baseline或FACTOR-03。
+
+## 历史状态与接续记录（原文保留，以下不是当前执行指针）
+
 <a id="factor02-app-full-admission-fix-02-current"></a>
 
 # FACTOR-02：完整App准入诊断整改，独立执行授权待审

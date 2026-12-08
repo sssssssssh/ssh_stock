@@ -1,11 +1,9 @@
-"""FACTOR-02 only, one reviewed eight-hour baseline wave. Import is inert.
+"""FACTOR-02 shared technical executor. Import is inert.
 
-The reviewed source gates bind one synthetic-baseline Wave. A separately deployed
-read-only owner scope, final-SHA review and fresh admission remain mandatory.
-Offline tests replace Host methods; they issue no operational leases or resources.
+Current execution plans need no owner credential. The legacy scope reader remains
+only for historical contracts; factor02_runner never creates or reads approvals.
 """
 
-import argparse
 import json
 import math
 import os
@@ -30,6 +28,75 @@ REPO_ROOT = Path(__file__).absolute().parents[1]
 APPROVAL_ROOT = REPO_ROOT.parent / (REPO_ROOT.name+".codex_tmp") / "factor02_approvals"
 APPROVED_SCOPE_PATH = None
 SCALES = ("Smoke",)*3 + ("Small",)*3 + ("Medium",)*3
+CONSUMED_WAVES = frozenset({"f129cd9d-a474-42b8-9f35-1e25a6052583",
+    "d12a4e4f-974b-4ba8-8eb1-abb64bc1f743", "16e42bfe-b412-4e0b-b6fc-501fefcb8606"})
+
+
+def validate_plan(record):
+    """Technical limits, not proof of owner intent. No I/O or authorization file."""
+    runtime.require_policy()
+    require(record.get("schema") == "factor02.execution-plan.v1", "F02_EXECUTION_IDENTITY")
+    mode, wave = record.get("execution_mode"), record.get("wave_id")
+    require(mode in {"smoke", "baseline"}, "F02_SCALE")
+    require(
+        type(wave) is str and str(UUID(wave)) == wave and wave not in CONSUMED_WAVES,
+        "F02_WAVE_BLOCKED",
+    )
+    require(
+        record.get("business_sha") == runtime.BUSINESS_SHA
+        and record.get("policy_sha256") == runtime.policy_identity()
+        and re.fullmatch(r"[0-9a-f]{40}", record.get("harness_sha", "")),
+        "F02_CHECKOUT_IDENTITY",
+    )
+    limit = 7200 if mode == "smoke" else 28800
+    require(
+        record.get("budget_seconds") == limit
+        and record.get("resources")
+        == dict(
+            pg=1,
+            volumes=1,
+            serial_apps=1 if mode == "smoke" else 9,
+            concurrent_containers=2,
+            new_networks=0,
+            new_images=0,
+        ),
+        "F02_AUTHORIZATION_SCOPE",
+    )
+    require(
+        runtime.finite(record.get("expires_epoch"))
+        and 330 < record["expires_epoch"] - time.time() <= limit,
+        "F02_HARD_DEADLINE",
+    )
+    snapshot = record.get("checkout", {})
+    require(
+        snapshot.get("head") == record["harness_sha"]
+        and snapshot.get("fingerprint")
+        == runtime.digest({k: v for k, v in snapshot.items() if k != "fingerprint"})
+        and (mode == "smoke" or snapshot.get("dirty") is False),
+        "F02_CHECKOUT_IDENTITY",
+    )
+    paths = {k: Path(record[k]) for k in ("source", "evidence", "fallback", "private", "vhdx")}
+    require(
+        all(p.is_absolute() and ".." not in p.parts for p in paths.values()),
+        "F02_AUTHORIZATION_PATH",
+    )
+    source = paths["source"]
+    temporary = source.parent / (source.name + ".codex_tmp")
+    require(
+        paths["evidence"] == temporary / wave
+        and paths["private"] == temporary / "factor02_private" / wave
+        and paths["fallback"].name == wave,
+        "F02_APPROVED_PATH_LAYOUT",
+    )
+    canonical = [runtime.mount_source(str(p)) for p in paths.values()]
+    require(
+        all(
+            a != b and not a.startswith(b + "/") and not b.startswith(a + "/")
+            for i, a in enumerate(canonical)
+            for b in canonical[i + 1 :]
+        ),
+        "F02_PATH_ALIAS",
+    )
 
 
 def approved_scope():
@@ -79,6 +146,11 @@ def read_record(path, *, limit=65536):
 
 def authorize(record):
     """Independent approved Wave identity plus approved policy, not a CLI bool."""
+    if record.get("schema") == "factor02.execution-plan.v1":
+        return validate_plan(record)
+    # Historical compatibility only. The current CLI accepts technical plans only.
+    require(runtime.APPROVED_POLICY_SHA256 == runtime.policy_identity(),
+            "F02_IMAGE_POLICY_HOLD")
     runtime.require_policy()
     require(APPROVED_WAVE_ID is not None and record.get("wave_id") == APPROVED_WAVE_ID,
             "F02_WAVE_NOT_AUTHORIZED")
@@ -272,12 +344,17 @@ class Host:
         from scripts.factor02_cpd_admission import repository_facts
 
         r = self.record
-        facts = repository_facts(r["source"])
-        require(facts["head"] == facts["origin_master"] == r["harness_sha"]
-                and not facts["dirty_paths"] and facts["pinned_sources_verified"]
-                and facts["business_sources_verified"], "F02_CHECKOUT_IDENTITY")
-        runtime.verify_checkout(runtime.TrustedIdentity((("harness_sha", r["harness_sha"]),)),
-                                r["source"])
+        if r.get("schema") == "factor02.execution-plan.v1":
+            snapshot = runtime.checkout_snapshot(r["source"])
+            require(snapshot == r["checkout"] and (r["execution_mode"] == "smoke"
+                    or not snapshot["dirty"]), "F02_CHECKOUT_IDENTITY")
+        else:
+            facts = repository_facts(r["source"])
+            require(facts["head"] == facts["origin_master"] == r["harness_sha"]
+                    and not facts["dirty_paths"] and facts["pinned_sources_verified"]
+                    and facts["business_sources_verified"], "F02_CHECKOUT_IDENTITY")
+            runtime.verify_checkout(runtime.TrustedIdentity((("harness_sha", r["harness_sha"]),)),
+                                    r["source"])
         for role in ("APP", "PG"):
             value, = json.loads(supervisor.docker("image", "inspect",
                                                  runtime.CANDIDATE_POLICY[role]))
@@ -341,7 +418,14 @@ class Host:
         self.write_output(Path(r["fallback"])/"wave-reserved.json", dict(
             wave_id=r["wave_id"], authorization_sha256=runtime.digest(r)))
         self.require_owned("evidence")
-        return supervisor.open_wave(r["evidence"], host)
+        if r.get("schema") == "factor02.execution-plan.v1":
+            host = dict(host, execution_mode=r["execution_mode"],
+                        budget_seconds=r["budget_seconds"])
+        wave = supervisor.open_wave(r["evidence"], host)
+        if r.get("schema") == "factor02.execution-plan.v1":
+            self.write_output(Path(r["evidence"])/"execution-plan.json", r)
+            wave.update(execution_mode=r["execution_mode"], budget_seconds=r["budget_seconds"])
+        return wave
 
     def persist(self, name, value):
         require(Path(name).name == name, "F02_OUTPUT_IDENTITY")
@@ -547,6 +631,12 @@ class Launcher:
         failures_token = supervisor.DOCKER_FAILURES.set([])
         try:
             return self._run()
+        except Exception as exc:
+            try:
+                exc.factor02_failure_stage = supervisor.ADMISSION_STAGE.get()
+            except Exception:
+                pass
+            raise
         finally:
             supervisor.DOCKER_FAILURES.reset(failures_token)
             supervisor.DOCKER_TARGETS.reset(targets_token)
@@ -556,6 +646,7 @@ class Launcher:
         r, host = self.record, self.host
         host.begin_invocation()
         authorize(r)  # Before any mutation, including evidence directory creation.
+        supervisor.ADMISSION_STAGE.set("CONTAINER_IDENTITY")
         host.identity()
         storage_token = supervisor.OUTPUT_GUARD.set(host.guard_output)
         writer_token = supervisor.RESULT_WRITER.set(host.write_output)
@@ -579,13 +670,16 @@ class Launcher:
             supervisor.ADMISSION_STAGE.set("WAVE_RESERVE")
             wave = host.reserve(initial)
             started = wave["started_monotonic"]
-            deadline = min(started+8*3600,
+            deadline = min(started+r.get("budget_seconds", 8*3600),
                            started+r["expires_epoch"]-wave["started_epoch"])
             config = dict(wave_id=r["wave_id"], harness_sha=r["harness_sha"],
                 app_image=runtime.CANDIDATE_POLICY["APP"], pg_image=runtime.CANDIDATE_POLICY["PG"],
                 pg_volume="factor02-"+UUID(r["wave_id"]).hex, marker=r["wave_id"],
                 source_host_dir=r["source"], evidence_host_dir=r["evidence"],
                 secret_host_dir=secret, vhdx=r["vhdx"], physical_disks=initial["physical_disks"])
+            if r.get("schema") == "factor02.execution-plan.v1":
+                config.update(execution_mode=r["execution_mode"],
+                              source_fingerprint=r["checkout"]["fingerprint"])
             token = supervisor.DOCKER_DEADLINE.set(deadline)
             def provision(operation, *args, stage):
                 require(stage in supervisor.FAILURE_STAGES, "F02_UNKNOWN_EXCEPTION")
@@ -603,7 +697,8 @@ class Launcher:
             config.pop("unconfirmed_creation")
             provision(host.start, config, "PG", stage="PG_CONTAINER_START")
             config["system_identifier"] = provision(host.ready, config, stage="PG_FINAL_READINESS")
-            for index, scale in enumerate(SCALES, 1):
+            scales = ("Smoke",) if r.get("execution_mode") == "smoke" else SCALES
+            for index, scale in enumerate(scales, 1):
                 require(not any((Path(r[k])/"cancel.request").exists()
                                 for k in ("evidence", "fallback")), "F02_USER_CANCEL")
                 duration = (1800, 2700, 4500)[(index-1)//3]
@@ -751,16 +846,9 @@ class Launcher:
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--execute", type=Path, required=True,
-                        help="independent owner authorization record; no approval switch")
-    args = parser.parse_args()
-    try:
-        result = Launcher(read_record(args.execute)).run()
-    except Exception:
-        result = dict(status="HOLD", error_code="F02_WAVE_NOT_AUTHORIZED")
-    print(json.dumps(result))
-    return 0 if result["status"] == "COMPLETE" else 2
+    from scripts.factor02_runner import main as run
+
+    return run()
 
 
 if __name__ == "__main__":

@@ -1,3 +1,17 @@
+# 当前阶段：单人执行架构与可恢复交接
+
+当前任务[BIZ-PERF-EXECUTION-AUTH-SIMPLIFICATION-01](docs/tasks/BIZ-PERF-EXECUTION-AUTH-SIMPLIFICATION-01.md)，唯一进度见[PROJECT_STATUS](PROJECT_STATUS.md#factor02-execution-auth-simplification-current)。当前完成条件：统一Smoke/Baseline技术执行入口、不依赖Owner凭证、保留所有运行安全、一次真实合成Smoke和完整工程CI、GitHub文档可接续。真实Smoke未通过，最终提交CI待实际验收，具体失败及修复见下。
+
+下一阶段：本轮ChatGPT独立审阅后，由负责人明确安排九轮合成Baseline及瓶颈归因；不自动执行。后续才是有依据的性能优化和既有正式性能验收，验收后再单独安排部署/现场验证；产品能力按实际需求推进，已有模块不重复开发。固定镜像分发来源仍须跨电脑实际验证，不能以文档完整替代环境恢复成功。
+
+NOT_MEASURED、0/9、PERFORMANCE_OPEN；S3/S4 BLOCKED；W05 HOLD_REAL_EXECUTION；C2 NOT_ADMITTED；R1 V4 execution_authorized=false。历史Wave不恢复，Native和全量历史归档不重启。
+
+本轮真实Smoke：Wave b5be8145-fa8f-4dd8-9f1d-ec3a99c777d7，PG17_READY/APP_READY/ResourceGuard/实际源码与PG身份准入通过，10股票/6650 Raw行、真实业务根任务启动1次。监督器将PG17 JSON中的OID字符串与执行器整数比较，误判F02_DATABASE_IDENTITY并取消Job；最终Job CANCELLED、Publication未产生、事务UNCONFIRMED、SAFE_EXIT CONFIRMED、资源和证据保留。对仅本轮新PG的限定只读诊断确认物理身份相同、原OID为str、cast bigint为int且匹配；不涉及历史23个容器。两处SQL改为显式bigint，原身份相等检查不放宽，真实不同OID仍拒绝。旧函数RED 1失败/1通过、当前GREEN 2通过。
+
+当前结论 **HANDOFF_READY_SMOKE_HOLD**（本轮最终CI尚待实际执行）。只读类型核验不冒充修复后完整Smoke；失败Wave不重开，未创建替代PG或复用封闭Wave，App-2/App-3未使用。新资源PG1/App1/卷1均停止保留，正式样本仍0/9。下一步先独立审阅本轮整改与CI，再明确安排修复后Smoke的资源接续；不自动启动Baseline或FACTOR-03。
+
+## 历史路线图原文（以下不是当前指针）
+
 <a id="factor02-app-full-admission-fix-02-progress"></a>
 
 # 当前能力与接续：完整业务准入仍待真实验证

@@ -1,3 +1,19 @@
+<a id="factor02-execution-auth-simplification-current"></a>
+
+# 当前唯一任务与接续
+
+唯一任务：**BIZ-PERF-FACTOR-02**。当前子任务 **BIZ-PERF-EXECUTION-AUTH-SIMPLIFICATION-01**；任务书见[BIZ-PERF-EXECUTION-AUTH-SIMPLIFICATION-01](BIZ-PERF-EXECUTION-AUTH-SIMPLIFICATION-01.md)，进度见[PROJECT_STATUS](../../PROJECT_STATUS.md#factor02-execution-auth-simplification-current)。
+
+最近完成：fc164e1f工程整改，9001 passed/0 failed/1原有skip、90.04%、四条CI成功。最近阻塞：独立Smoke DIAGNOSTIC_AUTHORIZATION_HOLD；本任务取消重复负责人凭证，技术门禁继续有效。本轮统一执行入口、异常报告及交接文档已完成整改；真实Smoke失败及修复见下，最终提交CI待验收。下一项是本轮独立审阅；以后正式九轮Baseline仍需负责人明确下达任务，不自动执行FACTOR-03。
+
+S3/S4 BLOCKED；W05 HOLD_REAL_EXECUTION；C2 NOT_ADMITTED；R1 V4 execution_authorized=false；PERFORMANCE_OPEN；NOT_MEASURED、正式0/9。新Agent先读[交接说明](../NEW_AGENT_HANDOFF.md)及[环境恢复](../DEVELOPMENT_ENVIRONMENT_SETUP.md)，不依赖旧聊天或临时目录。
+
+本轮真实Smoke：Wave b5be8145-fa8f-4dd8-9f1d-ec3a99c777d7，PG17_READY/APP_READY/ResourceGuard/实际源码与PG身份准入通过，10股票/6650 Raw行、真实业务根任务启动1次。监督器将PG17 JSON中的OID字符串与执行器整数比较，误判F02_DATABASE_IDENTITY并取消Job；最终Job CANCELLED、Publication未产生、事务UNCONFIRMED、SAFE_EXIT CONFIRMED、资源和证据保留。对仅本轮新PG的限定只读诊断确认物理身份相同、原OID为str、cast bigint为int且匹配；不涉及历史23个容器。两处SQL改为显式bigint，原身份相等检查不放宽，真实不同OID仍拒绝。旧函数RED 1失败/1通过、当前GREEN 2通过。
+
+当前结论 **HANDOFF_READY_SMOKE_HOLD**（本轮最终CI尚待实际执行）。只读类型核验不冒充修复后完整Smoke；失败Wave不重开，未创建替代PG或复用封闭Wave，App-2/App-3未使用。新资源PG1/App1/卷1均停止保留，正式样本仍0/9。下一步先独立审阅本轮整改与CI，再明确安排修复后Smoke的资源接续；不自动启动Baseline或FACTOR-03。
+
+## 历史任务与接续原文（非当前指针）
+
 <a id="factor02-app-full-admission-fix-02-current"></a>
 
 # 当前任务入口：App完整准入整改

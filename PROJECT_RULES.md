@@ -1,3 +1,7 @@
+# 当前执行规则补充（2026-12-08）
+
+单人项目当前FACTOR-02执行意图来自负责人明确任务，不再依赖Owner Approval/APPROVE或凭证部署；旧条款涉及这些文件时仅按原日期/版本解释。Wave唯一身份、Lease运行锁和心跳、源码/Policy SHA、PG17隔离身份、ResourceGuard、事务、资源预算及安全退出继续有效。生产/不可逆操作仍需明确范围。决定见[执行简化](DECISION_LOG.md#dec-20261208-execution-auth-simplification)，唯一状态见[项目状态](PROJECT_STATUS.md#factor02-execution-auth-simplification-current)。
+
 # 项目开发规则
 
 <a id="current-rule-index"></a>

@@ -201,10 +201,10 @@ class RuntimeContractTests(unittest.TestCase):
         self.assertEqual(ticks[0], 12)
 
     def test_policy_requires_reviewed_source_approval_not_config(self):
-        with patch.object(contract, "APPROVED_POLICY_SHA256", None):
+        with patch.object(contract, "EXECUTION_POLICY_SHA256", None):
             with self.assertRaisesRegex(ValueError, "F02_IMAGE_POLICY_HOLD"):
                 contract.app_create_arguments(self.config)
-        with patch.object(contract, "APPROVED_POLICY_SHA256", "0"*64):
+        with patch.object(contract, "EXECUTION_POLICY_SHA256", "0"*64):
             with self.assertRaises(ValueError):
                 contract.identity_from_config(self.config)
         changed = dict(self.config, app_image="sha256:"+"9"*64)
@@ -348,7 +348,7 @@ class RuntimeContractTests(unittest.TestCase):
                     path.write_text(json.dumps(value), encoding="utf-8")
                     self.assertEqual(self.entry(loader=lambda: reader(path)), 0)
             path.write_text(json.dumps(self.expected.values()), encoding="utf-8")
-            with patch.object(contract, "APPROVED_POLICY_SHA256", None):
+            with patch.object(contract, "EXECUTION_POLICY_SHA256", None):
                 self.assertEqual(self.entry(loader=lambda: reader(path)), 0)
 
     def test_real_missing_lease_keeps_wait_at_original_ten_seconds(self):
@@ -392,7 +392,7 @@ class RuntimeContractTests(unittest.TestCase):
 
     def test_supervisor_missing_policy_fails_before_container_query(self):
         observer = supervisor.LiveObservation(self.config, ".", ".")
-        with patch.object(contract, "APPROVED_POLICY_SHA256", None), \
+        with patch.object(contract, "EXECUTION_POLICY_SHA256", None), \
              patch.object(supervisor, "docker") as docker, self.assertRaises(ValueError):
             observer.inspected()
         docker.assert_not_called()

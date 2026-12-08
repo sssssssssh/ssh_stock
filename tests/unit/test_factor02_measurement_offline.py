@@ -199,6 +199,28 @@ def test_real_collect_uses_rss_parser_instead_of_cgroup_or_docker_memory(rss_liv
     assert calls[3][2] == config["app_id"]
 
 
+@pytest.mark.parametrize("database_oid", [123, 124])
+def test_real_collect_preserves_numeric_oid_and_rejects_replaced_database(
+        rss_live_observer, monkeypatch, tmp_path, database_oid):
+    observer, config, _, _ = rss_live_observer
+    name = "f02_"+"a"*32+"_test"
+    (tmp_path/"arm-1.db-created.json").write_text(json.dumps(dict(
+        run_id=config["run_id"], database=name, oid=123)), encoding="utf-8")
+
+    def query(sql, database):
+        assert database == name
+        # Exact PG17 JSON behavior confirmed by the real isolated Smoke: OID is
+        # a JSON string unless explicitly converted to a supported numeric type.
+        return json.dumps(dict(bytes=100, oid=database_oid if "oid::bigint" in sql
+                               else str(database_oid)))
+    monkeypatch.setattr(observer, "query", query)
+    if database_oid == 123:
+        assert observer.collect()["db_bytes"] == 100
+    else:
+        with pytest.raises(ValueError, match="^F02_DATABASE_IDENTITY$"):
+            observer.collect()
+
+
 def test_real_rss_initial_failure_revokes_lease_closes_wave_and_cannot_reuse_old_value(
         rss_live_observer, monkeypatch, tmp_path):
     observer, config, calls, original_run = rss_live_observer

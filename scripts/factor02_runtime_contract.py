@@ -43,6 +43,8 @@ CANDIDATE_POLICY = {
 }
 # Only a reviewed source change can approve a policy. No CLI/env/config override.
 APPROVED_POLICY_SHA256 = None
+# Technical image/configuration pin. Owner intent is supplied by the task, not a file.
+EXECUTION_POLICY_SHA256 = "14931b7c4b0012b7387eb8c1b0cccb6801dfd388f5441c32c943af6ea6ca694c"
 CONFIG_FIELDS = ("wave_id", "run_id", "harness_sha", "app_id", "pg_id",
                  "app_image", "pg_image", "scale", "output_name", "marker",
                  "system_identifier", "identity_host_dir", "source_host_dir",
@@ -68,12 +70,16 @@ def policy_identity():
 
 
 def require_policy():
-    require(APPROVED_POLICY_SHA256 == policy_identity(), "F02_IMAGE_POLICY_HOLD")
+    require(EXECUTION_POLICY_SHA256 == policy_identity(), "F02_IMAGE_POLICY_HOLD")
     return policy_identity()
 
 
 def configuration_identity(config):
-    return digest({key: config[key] for key in CONFIG_FIELDS})
+    fields = {key: config[key] for key in CONFIG_FIELDS}
+    if "execution_mode" in config:
+        fields.update(execution_mode=config["execution_mode"],
+                      source_fingerprint=config["source_fingerprint"])
+    return digest(fields)
 
 
 def command(config):
@@ -104,7 +110,12 @@ class TrustedIdentity:
 
 
 def validate_identity(value):
-    require(type(value) is dict and set(value) == set(BINDINGS))
+    extra = {"execution_mode", "source_fingerprint"} if "execution_mode" in value else set()
+    require(type(value) is dict and set(value) == set(BINDINGS) | extra)
+    if extra:
+        require(value["execution_mode"] in {"smoke", "baseline"})
+        require(type(value["source_fingerprint"]) is str
+                and re.fullmatch(r"[0-9a-f]{64}", value["source_fingerprint"]))
     require(value["business_sha"] == BUSINESS_SHA)
     for key in ("run_id", "wave_id", "marker"):
         require(type(value[key]) is str and str(UUID(value[key])) == value[key])
@@ -129,6 +140,9 @@ def identity_from_config(config):
             and all(type(d) is str and re.fullmatch(r"[0-9a-f]{64}", d) for d in disks)
             and disks[2] not in disks[:2], "F02_PHYSICAL_DISK_IDENTITY")
     value = {key: config[key] for key in BINDINGS if key in config}
+    if "execution_mode" in config:
+        value.update(execution_mode=config["execution_mode"],
+                     source_fingerprint=config["source_fingerprint"])
     value.update(business_sha=BUSINESS_SHA, policy_sha256=require_policy(),
                  execution_config_sha256=configuration_identity(config))
     return validate_identity(value)
@@ -210,10 +224,84 @@ def verify_checkout(expected, root):
         return result.stdout.decode("utf-8").strip()
 
     require(git("rev-parse", "HEAD") == value["harness_sha"], "F02_HARNESS_MISMATCH")
-    require(not git("status", "--porcelain", "--untracked-files=all"), "F02_DIRTY_CHECKOUT")
+    if "execution_mode" in value:
+        snapshot = checkout_snapshot(root, deadline=deadline)
+        require(snapshot["fingerprint"] == value["source_fingerprint"]
+                and (value["execution_mode"] == "smoke" or not snapshot["dirty"]),
+                "F02_CHECKOUT_IDENTITY")
+    else:
+        require(not git("status", "--porcelain", "--untracked-files=all"), "F02_DIRTY_CHECKOUT")
     require(not git("diff", BUSINESS_SHA, "--", "backend", "config", "migrations"),
             "F02_BUSINESS_SOURCE")
     require(not (Path(root)/".env").exists(), "F02_ENV_FILE_FORBIDDEN")
+
+
+def checkout_snapshot(root, *, deadline=None):
+    """Record development bytes and both diffs; never export diff text or secrets.
+
+    LF and CRLF have the same source identity. Symlinks/junctions, ignored secret
+    files and frozen business modifications are never development exemptions.
+    """
+    import time
+
+    root = Path(root).absolute()
+    deadline = min(deadline if deadline is not None else float("inf"), time.monotonic() + 30)
+
+    def git(*args):
+        remaining = deadline - time.monotonic()
+        require(remaining > 0, "F02_CHECKOUT_TIMEOUT")
+        result = subprocess.run(
+            ["git", "-c", "safe.directory=" + str(root), "-c", "core.autocrlf=true", *args],
+            cwd=root,
+            capture_output=True,
+            timeout=remaining,
+            check=False,
+        )
+        require(result.returncode == 0, "F02_CHECKOUT_IDENTITY")
+        return result.stdout
+
+    require(not (root / ".env").exists(), "F02_ENV_FILE_FORBIDDEN")
+    require(
+        not git("diff", BUSINESS_SHA, "--", "backend", "config", "migrations"),
+        "F02_BUSINESS_SOURCE",
+    )
+    files = git("ls-files", "-z", "--cached", "--others", "--exclude-standard")
+    sources = {}
+    for name in sorted(set(files.decode("utf-8").rstrip("\0").split("\0"))):
+        path = root / name
+        require(
+            name and path.is_relative_to(root) and ".." not in Path(name).parts, "F02_IDENTITY_PATH"
+        )
+        for parent in (path, *path.parents):
+            info = parent.lstat()
+            require(
+                not stat.S_ISLNK(info.st_mode)
+                and not getattr(info, "st_file_attributes", 0) & 0x400,
+                "F02_IDENTITY_LINK",
+            )
+        raw = path.read_bytes()
+        sources[name] = hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest()
+        require(time.monotonic() < deadline, "F02_CHECKOUT_TIMEOUT")
+    require(not git("ls-files", "--unmerged"), "F02_CHECKOUT_IDENTITY")
+    staged, unstaged = git("diff", "--cached", "--binary"), git("diff", "--binary")
+    untracked = [
+        p
+        for p in git("ls-files", "-z", "--others", "--exclude-standard")
+        .decode()
+        .rstrip("\0")
+        .split("\0")
+        if p
+    ]
+    value = dict(
+        head=git("rev-parse", "HEAD").decode().strip(),
+        sources=sources,
+        staged_diff_sha256=hashlib.sha256(staged).hexdigest(),
+        unstaged_diff_sha256=hashlib.sha256(unstaged).hexdigest(),
+        untracked=untracked,
+        dirty=bool(staged or unstaged or untracked),
+    )
+    value["fingerprint"] = digest(value)
+    return value
 
 
 def executor_identity(path, run_id, root):
@@ -391,8 +479,11 @@ def app_create_arguments(config):
         require(type(config[key]) is str and Path(config[key]).is_absolute()
                 and not any(c in config[key] for c in (",", "\n", "\r", "\x00")),
                 "F02_IDENTITY_PATH")
-    verify_checkout(TrustedIdentity((("harness_sha", config["harness_sha"]),)),
-                    config["source_host_dir"])
+    checkout = {"harness_sha": config["harness_sha"]}
+    if "execution_mode" in config:
+        checkout.update(execution_mode=config["execution_mode"],
+                        source_fingerprint=config["source_fingerprint"])
+    verify_checkout(TrustedIdentity(tuple(sorted(checkout.items()))), config["source_host_dir"])
     env = [v for k, value in app_environment(config).items() for v in ("--env", k+"="+value)]
     return ["create", "--platform", "linux/amd64", "--user", "10001:10001",
             "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",

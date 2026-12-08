@@ -263,7 +263,7 @@ def verify_lease(path, run_id, *, expected, now=time):
             and value.get("state") == "ADMITTED" and finite(value.get("observed_epoch"))
             and 0 <= instant - value["observed_epoch"] <= 10,
             "F02_SUPERVISOR_STALE")
-    require(all(value.get(key) == identity[key] for key in BINDINGS),
+    require(all(value.get(key) == identity[key] for key in set(BINDINGS) | set(identity)),
             "F02_SUPERVISOR_IDENTITY")
     require(finite(value.get("hard_deadline_epoch"))
             and 0 < value["hard_deadline_epoch"]-instant <= 4500, "F02_HARD_DEADLINE")
@@ -831,6 +831,9 @@ class ResourceGuard:
         self.initial = deepcopy(initial)
         self.wave_started, self.arm_started = wave_started, arm_started
         self.wave_growth_start = wave_growth_start
+        self.wave_limit = 7200 if wave_growth_start.get("execution_mode") == "smoke" else 28800
+        self.wave_growth_limit = 4*GIB if self.wave_limit == 7200 else 8*GIB
+        self.evidence_limit = 128*1024**2 if self.wave_limit == 7200 else 256*1024**2
         require(wave_growth_start.get("identity") == initial["identity"],
                 "F02_WAVE_VHDX_IDENTITY")
         self.app_high_samples = 0
@@ -855,7 +858,7 @@ class ResourceGuard:
         require(sample["identity"] == self.initial["identity"], "F02_VHDX_IDENTITY")
         require(sample["supervisor_alive"] is True, "F02_SUPERVISOR_LOST")
         require(sample["runner_alive"] is True, "F02_RUNNER_LOST")
-        require(now-self.wave_started < 8*3600 and now-self.arm_started < self.arm_limit,
+        require(now-self.wave_started < self.wave_limit and now-self.arm_started < self.arm_limit,
                 "F02_DEADLINE")
         require(stopping or sample.get("cancel_requested", False) is False, "F02_USER_CANCEL")
         require(sample.get("output_writable", True) is True, "F02_OUTPUT_FAILED")
@@ -870,10 +873,10 @@ class ResourceGuard:
         for field in ("logical", "allocated"):
             require(0 <= sample[field]-self.initial[field] < self.growth_limit,
                     "F02_ARM_DISK_GROWTH")
-            require(0 <= sample[field]-self.wave_growth_start[field] < 8*GIB,
+            require(0 <= sample[field]-self.wave_growth_start[field] < self.wave_growth_limit,
                     "F02_WAVE_DISK_GROWTH")
         require(sample["db_bytes"] < self.db_limit, "F02_DATABASE_GROWTH")
-        require(sample["evidence_bytes"] < 256*1024**2, "F02_EVIDENCE_BUDGET")
+        require(sample["evidence_bytes"] < self.evidence_limit, "F02_EVIDENCE_BUDGET")
         self.app_high_samples = self.app_high_samples+1 if sample["app_bytes"] >= .9*4*GIB else 0
         require(sample["app_rss"] < 2.75*GIB and self.app_high_samples < 2,
                 "F02_APP_MEMORY")
@@ -897,13 +900,13 @@ class ResourceGuard:
                 and min(app["rss_peak"], app["peak"], pg["peak"], db_bytes) > 0,
                 "F02_TERMINAL_METRICS_UNKNOWN")
         require(root_seconds < self.root_limit, "F02_ROOT_TIMEOUT")
-        require(now < min(self.wave_started+8*3600, self.arm_started+self.arm_limit),
+        require(now < min(self.wave_started+self.wave_limit, self.arm_started+self.arm_limit),
                 "F02_DEADLINE")
         require(host["identity"] == self.initial["identity"], "F02_VHDX_IDENTITY")
         for key in ("logical", "allocated"):
             require(0 <= host[key]-self.initial[key] < self.growth_limit,
                     "F02_ARM_DISK_GROWTH")
-            require(0 <= host[key]-self.wave_growth_start[key] < 8*GIB,
+            require(0 <= host[key]-self.wave_growth_start[key] < self.wave_growth_limit,
                     "F02_WAVE_DISK_GROWTH")
         require(host["host_free"] >= self.free_stop, "F02_HOST_DISK")
         require(host["host_ram_free"] >= 2*GIB, "F02_HOST_RAM")

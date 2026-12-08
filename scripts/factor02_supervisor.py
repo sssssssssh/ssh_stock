@@ -534,7 +534,8 @@ class LiveObservation:
             name = intent["database"]
             require(re.fullmatch(r"f02_[0-9a-f]{32}_test", name), "F02_DATABASE_NAME")
             db = self.query("SELECT json_build_object('bytes',pg_database_size(current_database()),"
-                "'oid',(SELECT oid FROM pg_database WHERE datname=current_database()))", name)
+                "'oid',(SELECT oid::bigint FROM pg_database WHERE datname=current_database()))",
+                name)
             db = json.loads(db)
             require(db["oid"] == intent["oid"], "F02_DATABASE_IDENTITY")
             self.db_facts = {"db_bytes": db["bytes"], "job_running": False}
@@ -613,7 +614,8 @@ class LiveObservation:
         require(self.root_id is not None, "F02_ROOT_IDENTITY")
         facts = json.loads(self.query("SELECT json_build_object('name',current_database(),"
             "'db_bytes',pg_database_size(current_database()),"
-            "'oid',d.oid,'owner',r.rolname,'marker',current_setting('v14.test_instance',true),"
+            "'oid',d.oid::bigint,'owner',r.rolname,'marker',"
+            "current_setting('v14.test_instance',true),"
             "'system_identifier',(SELECT system_identifier::text FROM pg_control_system()),"
             "'sessions',(SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() "
             "AND pid<>pg_backend_pid()),'prepared_transactions',(SELECT count(*) FROM "
@@ -673,6 +675,8 @@ def open_wave(evidence, host):
     require(not (Path(evidence)/"wave.json").exists(), "F02_WAVE_EXISTS")
     value = dict(started_monotonic=time.monotonic(), started_epoch=time.time(),
                  logical=host["logical"], allocated=host["allocated"], identity=host["identity"])
+    if "execution_mode" in host:
+        value.update(execution_mode=host["execution_mode"], budget_seconds=host["budget_seconds"])
     write_new(Path(evidence)/"wave.json", value)
     return value
 
@@ -898,8 +902,9 @@ def observe_loop(guard, collect, emit, cancel, stop, *, clock=time.monotonic,
             if executor_finished():
                 return {"status": "EXIT_REQUIRES_VERIFICATION", "cleanup": "NOT_ATTEMPTED"}
         except Exception as exc:
-            error = str(exc) if isinstance(exc, ValueError) and str(exc).startswith("F02_") \
-                else "F02_OBSERVATION_FAILED"
+            error = safe_failure(exc, ADMISSION_STAGE.get())["error_code"]
+            if error not in SAFE_ERROR_CODES:
+                error = "F02_OBSERVATION_FAILED"
             break
         sleep(max(0, 5-(clock()-began)))
     # Never return a successful measurement, even when cancellation exits cleanly.
@@ -924,8 +929,9 @@ def observe_loop(guard, collect, emit, cancel, stop, *, clock=time.monotonic,
             guard.check(sample, now=clock(), stopping=True)
             emit(sample)
         except Exception as exc:
-            secondary = str(exc) if isinstance(exc, ValueError) \
-                and str(exc).startswith("F02_") else "F02_OBSERVATION_FAILED"
+            secondary = safe_failure(exc, ADMISSION_STAGE.get())["error_code"]
+            if secondary not in SAFE_ERROR_CODES:
+                secondary = "F02_OBSERVATION_FAILED"
             break
         sleep(max(0, min(5, grace-clock())))
     token = DOCKER_DEADLINE.set(min(DOCKER_DEADLINE.get() or float("inf"),

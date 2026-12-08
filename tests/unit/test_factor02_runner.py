@@ -1,0 +1,322 @@
+"""Current execution intent is not an approval file; technical guards stay real."""
+
+import ast
+import copy
+import hashlib
+import json
+import subprocess
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+from uuid import uuid4
+
+from scripts import factor02_measurement as measurement
+from scripts import factor02_runner as runner
+from scripts import factor02_runtime_contract as runtime
+from scripts import factor02_supervisor as supervisor
+from scripts import factor02_wave_launcher as launcher
+from tests.unit.test_factor02_wave_launcher import OfflineHost, sample
+
+
+def plan(root, mode="smoke"):
+    wave = str(uuid4())
+    source = root / "repo"
+    temporary = root / "repo.codex_tmp"
+    checkout = dict(
+        head="1" * 40,
+        dirty=mode == "smoke",
+        untracked=["new.py"],
+        sources={"new.py": "a" * 64},
+        staged_diff_sha256="b" * 64,
+        unstaged_diff_sha256="c" * 64,
+    )
+    checkout["fingerprint"] = runtime.digest(checkout)
+    return dict(
+        schema="factor02.execution-plan.v1",
+        execution_mode=mode,
+        wave_id=wave,
+        business_sha=runtime.BUSINESS_SHA,
+        harness_sha="1" * 40,
+        checkout=checkout,
+        policy_sha256=runtime.policy_identity(),
+        budget_seconds=7200 if mode == "smoke" else 28800,
+        resources=dict(
+            pg=1,
+            volumes=1,
+            serial_apps=1 if mode == "smoke" else 9,
+            concurrent_containers=2,
+            new_networks=0,
+            new_images=0,
+        ),
+        expires_epoch=time.time() + (7199 if mode == "smoke" else 28799),
+        source=str(source),
+        evidence=str(temporary / wave),
+        private=str(temporary / "factor02_private" / wave),
+        fallback=str(root / "backup" / wave),
+        vhdx=str(root / "disk.vhdx"),
+        physical_disks=["4" * 64, "4" * 64, "5" * 64],
+        vhdx_identity=dict(volume="vhdx", device=1, inode=2),
+    )
+
+
+class ExecutionPlanTests(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.root = Path(self.directory.name)
+        self.record = plan(self.root)
+
+    def test_owner_file_and_flags_are_not_read(self):
+        with patch.object(launcher, "approved_scope", side_effect=AssertionError("NOT_READ")):
+            launcher.authorize(self.record)
+        self.assertNotIn("owner_approved", self.record)
+
+    def test_baseline_accepts_clean_fixed_source(self):
+        launcher.validate_plan(plan(self.root, "baseline"))
+
+    def test_dirty_baseline_is_rejected(self):
+        record = plan(self.root, "baseline")
+        record["checkout"]["dirty"] = True
+        record["checkout"]["fingerprint"] = runtime.digest(
+            {k: v for k, v in record["checkout"].items() if k != "fingerprint"}
+        )
+        with self.assertRaises(ValueError):
+            launcher.validate_plan(record)
+
+    def test_consumed_waves_are_always_rejected(self):
+        for wave in launcher.CONSUMED_WAVES:
+            with self.subTest(wave=wave), self.assertRaises(ValueError):
+                launcher.validate_plan(dict(self.record, wave_id=wave))
+
+    def test_policy_source_scope_and_budget_changes_rejected(self):
+        for key, value in (
+            ("business_sha", "0" * 40),
+            ("harness_sha", "bad"),
+            ("policy_sha256", "0" * 64),
+            ("budget_seconds", 7201),
+            ("execution_mode", "production"),
+            ("expires_epoch", time.time() - 1),
+            ("resources", {}),
+            ("source", str(self.root / "other")),
+            ("checkout", {}),
+        ):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                launcher.validate_plan(dict(self.record, **{key: value}))
+
+    def test_alias_and_path_escape_rejected(self):
+        for value in (self.record["source"], str(self.root / ".." / "escape"), "relative"):
+            with self.subTest(path=value), self.assertRaises(ValueError):
+                launcher.validate_plan(dict(self.record, fallback=value))
+
+    def test_current_policy_pin_still_refuses_mutation(self):
+        with patch.dict(runtime.CANDIDATE_POLICY, app_user="root"), self.assertRaises(ValueError):
+            launcher.validate_plan(self.record)
+
+    def test_one_smoke_uses_existing_real_monitor_and_guard(self):
+        for key in ("evidence", "fallback", "private"):
+            Path(self.record[key]).parent.mkdir(parents=True, exist_ok=True)
+        host = OfflineHost(self.record)
+        result = launcher.Launcher(self.record, host).run()
+        self.assertEqual(result["status"], "COMPLETE")
+        self.assertEqual(host.events.count("create-PG"), 1)
+        self.assertEqual(host.events.count("create-APP"), 1)
+        self.assertEqual(len(result["arms"]), 1)
+        self.assertIn("admitted", host.events)
+        self.assertIn("cleanup", host.events)
+
+    def test_failed_first_arm_never_replaces_app(self):
+        for key in ("evidence", "fallback", "private"):
+            Path(self.record[key]).parent.mkdir(parents=True, exist_ok=True)
+        host = OfflineHost(self.record, fail="create-APP")
+        result = launcher.Launcher(self.record, host).run()
+        self.assertNotEqual(result["status"], "COMPLETE")
+        self.assertLessEqual(host.events.count("create-APP"), 1)
+
+    def test_runtime_lock_rejects_concurrent_and_preserves_existing(self):
+        source = self.root / "repo"
+        with runner.execution_lock(source):
+            path = self.root / "repo.codex_tmp" / "factor02-active.lock"
+            original = path.read_bytes()
+            with self.assertRaises(FileExistsError):
+                with runner.execution_lock(source):
+                    self.fail("concurrent execution")
+            self.assertEqual(path.read_bytes(), original)
+        self.assertFalse(path.exists())
+
+    def test_exception_retains_lock(self):
+        with self.assertRaises(RuntimeError):
+            with runner.execution_lock(self.root / "repo"):
+                raise RuntimeError("unknown exit")
+        self.assertTrue((self.root / "repo.codex_tmp" / "factor02-active.lock").exists())
+
+    def test_technical_resource_failure_never_reports_owner_hold(self):
+        with patch.object(runner, "execute", side_effect=ValueError("secret-opaque")), patch(
+            "builtins.print"
+        ) as output:
+            self.assertEqual(runner.main(["smoke", "--vhdx", "disk", "--fallback", "backup"]), 2)
+        text = output.call_args.args[0]
+        self.assertNotIn("secret", text)
+        self.assertNotIn("AUTHORIZATION", text)
+
+
+class SafeErrorTests(unittest.TestCase):
+    def test_supervisor_does_not_export_arbitrary_f02_exception_text(self):
+        for message in ("F02_FAKE_SUCCESS", "F02_DATABASE_COMMITTED", "F02_secret-private"):
+            guard = type("Guard", (), dict(wave_started=0, arm_started=0, arm_limit=1800))()
+
+            def failure(message=message):
+                raise ValueError(message)
+
+            result = supervisor.observe_loop(
+                guard,
+                failure,
+                lambda value: None,
+                lambda reason: None,
+                lambda reason: True,
+                clock=lambda: 1,
+                sleep=lambda seconds: None,
+            )
+            self.assertNotIn(message, json.dumps(result))
+
+    def test_spoofed_codes_and_sensitive_errors_are_not_accepted(self):
+        for message in (
+            "F02_FAKE_SUCCESS",
+            "F02_DATABASE_COMMITTED",
+            "ordinary",
+            "synthetic-password-and-token-redaction-probe",
+            "F02_HARD_DEADLINE",
+        ):
+            try:
+                raise ValueError(message)
+            except ValueError as exc:
+                detail = measurement.executor_failure_details(exc)
+            self.assertNotEqual(detail["error_code"], message)
+            self.assertNotIn(message, json.dumps(detail))
+
+    def test_smoke_tightens_wave_and_evidence_limits(self):
+        initial = sample()
+        wave = copy.deepcopy(initial)
+        wave["execution_mode"] = "smoke"
+        guard = measurement.ResourceGuard(
+            "Smoke",
+            initial,
+            wave_started=initial["sampled"],
+            arm_started=initial["sampled"],
+            wave_growth_start=wave,
+        )
+        self.assertEqual(
+            (guard.wave_limit, guard.wave_growth_limit, guard.evidence_limit),
+            (7200, 4 * measurement.GIB, 128 * 1024**2),
+        )
+        for key, value in (
+            ("evidence_bytes", 128 * 1024**2),
+            ("host_ram_free", 0),
+            ("db_bytes", 512 * 1024**2),
+            ("logical", initial["logical"] + measurement.GIB),
+        ):
+            changed = dict(initial, **{key: value})
+            with self.subTest(field=key), self.assertRaises(ValueError):
+                guard.check(changed, now=initial["sampled"], preflight=True)
+
+
+class CurrentSourceContractTests(unittest.TestCase):
+    def test_exact_module_list_and_every_function_are_bound_and_mutations_rejected(self):
+        from tests.unit.test_factor02_wave_launcher import (
+            PROTECTED_SAFETY_MODULES,
+            qualified_safety_functions,
+        )
+
+        contract = json.loads(
+            Path("docs/acceptance/factor02_safety_ast_contract_v4.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(
+            set(contract["modules"]), set(PROTECTED_SAFETY_MODULES) | {"scripts/factor02_runner.py"}
+        )
+        self.assertIs(contract["execution_authorized"], False)
+        checked = 0
+        for name, fixed in contract["modules"].items():
+            tree = ast.parse(Path(name).read_text(encoding="utf-8"))
+
+            def fingerprint(value):
+                return hashlib.sha256(
+                    ast.dump(value, include_attributes=False).encode()
+                ).hexdigest()
+
+            self.assertEqual(fingerprint(tree), fixed["current_ast_sha256"], name)
+            nodes = qualified_safety_functions(tree)
+            self.assertEqual(
+                {key: fingerprint(node) for key, node in nodes.items()}, fixed["functions"]
+            )
+            for key in nodes:
+                changed = copy.deepcopy(tree)
+                qualified_safety_functions(changed)[key].body.insert(0, ast.Raise())
+                self.assertNotEqual(fingerprint(changed), fixed["current_ast_sha256"], (name, key))
+                checked += 1
+        self.assertGreaterEqual(checked, 201)
+
+    def test_v14_current_and_original_v13_git_bytes(self):
+        from scripts import factor02_cpd_admission as admission
+
+        latest = json.loads(
+            Path("docs/acceptance/factor02_measurement_sources_v14.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertEqual(latest["schema"], admission.SOURCE_CONTRACT_VERSION)
+        self.assertEqual(latest["sources"], admission.PINNED_SOURCES)
+        for name, digest in latest["sources"].items():
+            self.assertEqual(
+                hashlib.sha256(Path(name).read_bytes().replace(b"\r\n", b"\n")).hexdigest(),
+                digest,
+                name,
+            )
+        path = "docs/acceptance/factor02_measurement_sources_v13.json"
+        self.assertEqual(
+            Path(path).read_bytes().replace(b"\r\n", b"\n"),
+            subprocess.check_output(
+                ["git", "show", latest["prepared_against_commit"] + ":" + path], timeout=5
+            ),
+        )
+
+
+class DevelopmentSnapshotTests(unittest.TestCase):
+    def test_real_git_staged_unstaged_untracked_and_crlf(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=root, stderr=subprocess.DEVNULL)
+
+            git("init", "-q")
+            git("config", "user.name", "offline")
+            git("config", "user.email", "offline@example.invalid")
+            git("config", "core.autocrlf", "true")
+            path = root / "sample.py"
+            path.write_bytes(b"value = 1\r\n")
+            git("add", "sample.py")
+            git("commit", "-qm", "fixture")
+            head = git("rev-parse", "HEAD").decode().strip()
+            with patch.object(runtime, "BUSINESS_SHA", head):
+                original = runtime.checkout_snapshot(root)
+                path.write_bytes(b"value = 1\n")
+                self.assertEqual(original, runtime.checkout_snapshot(root))
+                path.write_bytes(b"value = 2\n")
+                modified = runtime.checkout_snapshot(root)
+                self.assertTrue(modified["dirty"])
+                self.assertNotEqual(original["fingerprint"], modified["fingerprint"])
+                git("add", "sample.py")
+                staged = runtime.checkout_snapshot(root)
+                self.assertNotEqual(staged["staged_diff_sha256"], modified["staged_diff_sha256"])
+                (root / "new.py").write_text("new = True\n", encoding="utf-8")
+                untracked = runtime.checkout_snapshot(root)
+                self.assertEqual(untracked["untracked"], ["new.py"])
+                self.assertIn("new.py", untracked["sources"])
+                (root / ".env").write_text("synthetic=only", encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    runtime.checkout_snapshot(root)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -137,7 +137,7 @@ class FullStartupDiagnosticTests(unittest.TestCase):
         self.assertEqual(result["error_code"], "F02_CONFLICTING_MODE")
 
     def test_no_diagnostic_identity_can_enable_the_closed_formal_policy(self):
-        with patch.object(runtime, "APPROVED_POLICY_SHA256", None):
+        with patch.object(runtime, "EXECUTION_POLICY_SHA256", None):
             with self.assertRaisesRegex(ValueError, "F02_IMAGE_POLICY_HOLD"):
                 runtime.require_policy()
 
@@ -340,14 +340,15 @@ class CurrentAdmissionProtectionTests(unittest.TestCase):
 
         current = json.loads(Path("docs/acceptance/factor02_measurement_sources_v13.json")
                              .read_text(encoding="utf-8"))
-        self.assertEqual(current["schema"], admission.SOURCE_CONTRACT_VERSION)
-        self.assertEqual(current["sources"], admission.PINNED_SOURCES)
+        self.assertEqual(current["schema"], "factor02.measurement-sources.v13")
+        self.assertEqual(current["sources"], admission.HISTORICAL_V13_PINNED_SOURCES)
         self.assertIs(current["execution_authorized"], False)
         baseline = "24b8bdc76b9c1bc02b02ecfaa89b0c917a4bb6e0"
         self.assertEqual(current["prepared_against_commit"], baseline)
         self.assertEqual(current["historical_contracts"]["v12"], baseline)
         for name, digest in current["sources"].items():
-            self.assertEqual(hashlib.sha256(Path(name).read_bytes().replace(b"\r\n", b"\n"))
+            self.assertEqual(hashlib.sha256(subprocess.check_output(["git", "show",
+                "fc164e1f08028498d76fade256b2f128888b3af5:"+name], timeout=5))
                              .hexdigest(), digest)
         historical = subprocess.check_output(["git", "show", baseline+
             ":docs/acceptance/factor02_measurement_sources_v12.json"], timeout=5)
@@ -368,8 +369,9 @@ class CurrentAdmissionProtectionTests(unittest.TestCase):
         self.assertIs(contract["execution_authorized"], False)
         self.assertEqual(contract["historical_function_nodes"], 187)
         self.assertEqual(contract["unchanged_historical_function_nodes"], 181)
-        count = sum(len(qualified_safety_functions(ast.parse(Path(name).read_text(
-            encoding="utf-8")))) for name in PROTECTED_SAFETY_MODULES)
+        count = sum(len(qualified_safety_functions(ast.parse(subprocess.check_output(
+            ["git", "show", "fc164e1f08028498d76fade256b2f128888b3af5:"+name], timeout=5))))
+            for name in PROTECTED_SAFETY_MODULES)
         self.assertEqual(count, contract["current_function_nodes"])
         raw = subprocess.check_output(["git", "show", contract["baseline_commit"]+":"+
             contract["previous_contract"]], timeout=5)

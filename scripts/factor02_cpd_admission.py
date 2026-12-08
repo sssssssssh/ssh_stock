@@ -28,8 +28,8 @@ HISTORICAL_PINNED_SOURCES = {
         "c3c0e620825c8cdd0e0ab822687f89b6be65044e97166adf05eb2d60b61319e2",
     "scripts/business_recalc_measure.py": HISTORICAL_EXECUTOR_SHA256,
 }
-SOURCE_CONTRACT_VERSION = "factor02.measurement-sources.v13"
-EXECUTOR_SHA256 = '76c4bc5af995451e511ef3662bc85cd0d580935c7a30452b4da9a9869308137e'
+SOURCE_CONTRACT_VERSION = "factor02.measurement-sources.v14"
+EXECUTOR_SHA256 = 'bc555e78699bef3ce6f62b05c6f0845082bdd0128b964db066a4c6e77f74fa89'
 HISTORICAL_V2_PINNED_SOURCES = {
     "scripts/factor02_measurement.py":
         "a50de7e9254bf217e3bc85c197dd01e383caaacfebc0f586dad00b008c67d63b",
@@ -194,7 +194,7 @@ HISTORICAL_V12_PINNED_SOURCES = {
         'c7f75b52cf17e823749411aba832cde07cf25bb724acc9a4881386ceb304127b',
 }
 
-PINNED_SOURCES = {
+HISTORICAL_V13_PINNED_SOURCES = {
     'scripts/factor02_measurement.py':
         '19c715e6b46e9ecdcece1553fdf661e97fb0050bc52bd070b0444f9ffa4ebbbb',
     'scripts/factor02_supervisor.py':
@@ -209,6 +209,24 @@ PINNED_SOURCES = {
         '5a7edc5707b5b21a97e711d043dbcff082739699376be88955f74c6c3625f1ca',
     'scripts/factor02_wave_launcher.py':
         '4d35d916bfb7e0d2327301e905ebcc4a14c948fc5a68194adf59bde2f1260423',
+}
+PINNED_SOURCES = {
+    'scripts/factor02_measurement.py':
+        'f4a4403db494f50d8bf68985a52e3e4850d7138e78843f1d02ac9e8c7baf7a45',
+    'scripts/factor02_supervisor.py':
+        'a431a8c580ecb93ade8dc5b97eeb853f1d62fc3df6cb4393c0a86ab349312615',
+    'scripts/business_recalc_measure.py':
+        'bc555e78699bef3ce6f62b05c6f0845082bdd0128b964db066a4c6e77f74fa89',
+    'scripts/factor02_runtime_contract.py':
+        '3d356c510e9c8e45fb97202dd3d379604b03334b745fcc1240c77899d1bf16b1',
+    'scripts/business_sql_snapshot.py':
+        '04c2807b8de90f862df15b6db740b9c13e4c0f6c6427c89778fe562528af2593',
+    'scripts/v14_test_database.py':
+        '5a7edc5707b5b21a97e711d043dbcff082739699376be88955f74c6c3625f1ca',
+    'scripts/factor02_wave_launcher.py':
+        'a2cf355d0f60bfea9d35bef8e06aaa5ec510f9563804122b4e9716084bc3412e',
+    'scripts/factor02_runner.py':
+        'e6d0b8fed598901864463f44750846bca211f2a18cff0ecb2e8a22a06d2ea5ad',
 }
 
 

@@ -73,9 +73,25 @@ class SafetyAstContractTests(unittest.TestCase):
         cls.previous_current = {name: ast.parse(subprocess.check_output(
             ["git", "show", cls.latest["baseline_commit"]+":"+name], timeout=5))
             for name in PROTECTED_SAFETY_MODULES}
+        execution_path = Path("docs/acceptance/factor02_safety_ast_contract_v4.json")
+        cls.execution_contract = json.loads(execution_path.read_text(encoding="utf-8"))
+        cls.v3_current = {name: ast.parse(subprocess.check_output(
+            ["git", "show", cls.execution_contract["baseline_commit"]+":"+name], timeout=5))
+            for name in PROTECTED_SAFETY_MODULES}
 
 
     def assert_module(self, name, tree):
+        fixed = self.execution_contract["modules"][name]
+        self.assertEqual(hashlib.sha256(ast.dump(tree, include_attributes=False).encode())
+                         .hexdigest(), fixed["current_ast_sha256"], name)
+        self.assertEqual({key: hashlib.sha256(ast.dump(node, include_attributes=False)
+            .encode()).hexdigest() for key,node in qualified_safety_functions(tree).items()},
+            fixed["functions"], name)
+        # Current v4 is checked first. All original v3/v2/v1 assertions below still
+        # validate their exact historical sources; no historical pin is updated.
+        tree = self.v3_current[name]
+        self.assertEqual(hashlib.sha256(ast.dump(tree, include_attributes=False).encode())
+                         .hexdigest(), fixed["previous_ast_sha256"], name)
         prior = self.previous_current[name]
         old_nodes = qualified_safety_functions(prior)
         nodes = qualified_safety_functions(tree)
@@ -343,7 +359,8 @@ class SafetyAstContractTests(unittest.TestCase):
                      self.assertRaises(AssertionError):
                     self.assert_module(name, changed)
                 checked += 1
-        self.assertEqual(checked, self.latest["current_function_nodes"])
+        self.assertEqual(checked, sum(len(self.execution_contract["modules"][name]["functions"])
+                                     for name in PROTECTED_SAFETY_MODULES))
 
     def test_missing_or_extra_module_is_rejected(self):
         for name in PROTECTED_SAFETY_MODULES:
@@ -1154,9 +1171,10 @@ class FinalSafetyTests(unittest.TestCase):
                 real = launcher.Launcher(r, host)
                 with patch.object(launcher, "approved_scope", return_value=offline_scope(r)), \
                      patch.object(launcher, "read_record", wraps=launcher.read_record) as reader, \
-                     patch.object(launcher, "Launcher", return_value=real), \
-                     patch.object(sys, "argv", ["launcher", "--execute",
-                                               str(Path(tmp)/"a.json")]), \
+                     patch("scripts.factor02_runner.execute",
+                           side_effect=lambda *args: real.run()), \
+                     patch.object(sys, "argv", ["launcher", "smoke", "--vhdx", "disk",
+                                               "--fallback", "backup"]), \
                      patch("builtins.print") as output:
                     actual_read = launcher.read_record._mock_wraps
                     reader.side_effect = lambda p, r=r, actual_read=actual_read, **kw: (

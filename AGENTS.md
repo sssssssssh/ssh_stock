@@ -1,6 +1,14 @@
 # Codex 项目执行指南
 
-## 持续开发与审批
+## 单人开发与直接执行
+
+本项目由负责人单人开发：负责人任务书或明确指令即执行意图（OWNER_COMMAND = EXECUTION_INTENT），Codex执行、ChatGPT独立审阅。当前FACTOR-02不再要求Owner Approval、APPROVE文件、负责人签名或部署凭证；程序不读取聊天，不重复证明负责人已批准。普通技术故障报告真实阶段与安全错误码，不转为授权失败。
+
+Smoke与Baseline复用统一业务执行引擎。保留固定SHA/Policy、数据库隔离与物理身份、Wave唯一身份/防重复、Lease运行锁/心跳、ResourceGuard、资源和超时退出保护。Smoke可记录开发工作区实际源码指纹，正式性能仍要求洁净固定提交。执行失败定位原因、保留证据，不无限重试。优先Docker和GitHub Actions，不在Windows安装额外依赖。生产数据库、删除历史数据、对外部署等不可逆操作仍需具体范围确认。
+
+新Agent首次阅读顺序：AGENTS → README → PROJECT_CHARTER → PROJECT_RULES → PROJECT_STATUS → PROJECT_ROADMAP → DECISION_LOG → docs/tasks/README → 当前任务书。历史段落不是执行指针；当前事实只从STATUS与任务索引交叉确认。
+
+## 持续开发与平台审批
 
 长期目标见 PROJECT_CHARTER，实际能力与验收边界见 PROJECT_ROADMAP；唯一任务始终从
 PROJECT_STATUS 和 docs/tasks/README 的当前入口交叉确认，历史段落不能作为执行指针。

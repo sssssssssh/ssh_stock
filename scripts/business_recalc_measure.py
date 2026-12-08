@@ -177,7 +177,8 @@ def main():
             require_clean = subprocess.check_output(
                 ["git", "-c", "core.autocrlf=true", "status", "--porcelain",
                  "--untracked-files=all"], text=True)
-            if require_clean.strip() or args.output.exists():
+            development = args.execution_expected.values().get("execution_mode") == "smoke"
+            if (require_clean.strip() and not development) or args.output.exists():
                 raise ValueError("F02_CLEAN_COMMITTED_HARNESS_AND_NEW_OUTPUT_REQUIRED")
         with startup("MEASUREMENT_SETUP"):
             factor02_state.update(harness_sha=head, run_id=args.run_id, status="INCOMPLETE",
@@ -627,12 +628,17 @@ def main():
             if measure:
                 factor02_state.update(status="COMPLETE", commit="CONFIRMED")
     except Exception as exc:
-        report["failure_class"] = type(exc).__name__
         if measure:
-            factor02_state.update(status="FAILED", error_class=type(exc).__name__,
-                                  error_code=(str(exc) if isinstance(exc, ValueError)
-                                      and re.fullmatch(r"F02_[A-Z0-9_]{1,80}", str(exc))
-                                      else "F02_MEASUREMENT_FAILED"), commit="UNCONFIRMED")
+            from scripts.factor02_measurement import executor_failure_details
+
+            try:
+                details = executor_failure_details(exc)
+            except Exception:
+                details = dict(error_class="Exception", error_code="F02_MEASUREMENT_FAILED")
+            report["failure_class"] = details["error_class"]
+            factor02_state.update(status="FAILED", **details, commit="UNCONFIRMED")
+        else:
+            report["failure_class"] = type(exc).__name__
         if channel:
             from scripts.biz_perf_03_b_once import clean_error
 
@@ -642,8 +648,8 @@ def main():
         if measure:
             active_error = sys.exc_info()[0]
             if active_error is not None:
-                factor02_state.update(status="FAILED", error_class=active_error.__name__,
-                                      commit="UNCONFIRMED")
+                factor02_state.update(status="FAILED", commit="UNCONFIRMED")
+                factor02_state.setdefault("error_class", "Exception")
                 factor02_state.setdefault("error_code", "F02_MEASUREMENT_FAILED")
             try:
                 with startup("CLEANUP"):

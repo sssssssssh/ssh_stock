@@ -937,3 +937,19 @@ S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、R1 V4 execution_auth
 - 以固定24b8bdc76历史提交接续v13来源和ASTv3，保留v1–v12/ASTv1/v2原字节；6个合法历史函数修改、6个新增函数，181个旧函数不变，全部8模块193函数逐项验证和违规变更拒绝。静态execution_authorized=false；三个正式源码入口关闭None，不激活第四次Wave。
 - 负责人授权的独立合成Smoke仍要求合法独立身份及真实监督Lease。现有入口绑定正式policy/Wave，不能通过手工构造正式形状记录、修改常量或借用既有批准来运行诊断。因此真实Docker/Smoke停为DIAGNOSTIC_AUTHORIZATION_HOLD/NOT_RUN，资源预算未消费；外置最小独立准入方案须另行审阅，未实现新执行入口。
 - 本次正常工程提交及最终SHA四条CI由外部回执记录，提交时PENDING_AT_COMMIT，不继承24b8bdc76的8972/0/1及90.04%结果，不重跑失败CI或追填自身SHA。S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、R1 V4无执行权、PERFORMANCE_OPEN保持；下一步仅独立审阅，不进入FACTOR-03。
+
+
+<a id="dec-20261208-execution-auth-simplification"></a>
+
+## DEC-20261208-EXECUTION-AUTH-SIMPLIFICATION：单人执行意图与技术保护分离（有效）
+
+负责人在BIZ-PERF-EXECUTION-AUTH-SIMPLIFICATION-01明确决定：单人项目采用OWNER_COMMAND = EXECUTION_INTENT，Codex直接执行明确任务、ChatGPT独立审阅。不读取聊天或创建证明聊天的凭证；取消当前执行链路的Owner Approval、APPROVE及凭证部署。此决定替代先前针对新合成执行要求重复负责人文件的安排，也替代APP-FULL-ADMISSION-FIX-02的独立诊断授权方案待审阻塞；不追溯改变任何旧执行、批准、失败与样本结论。
+
+Wave只负责唯一批次、计划、样本追溯及防重复；Lease只负责进程/配置身份、排他运行、心跳、期限、撤销及异常退出。保留ResourceGuard、固定源码/Policy SHA、PG17物理身份、生产拒绝、隔离、资源与330秒退出预算。Smoke与正式Baseline共用原业务引擎，开发Smoke记录未提交实际指纹，Baseline要求洁净固定提交。旧三个Wave及其批准和全部历史资源封闭保留，不续期或重用。
+
+原因：重复审批阻碍单人开发且混淆技术故障与执行意图。影响仅FACTOR-02合成测量与当前交接规则，不授予生产、删除历史数据、对外部署或通用代理执行权。生产等不可逆风险仍独立确认。Docker优先，不在宿主安装依赖；GitHub保存必要结论/版本/测试/已知缺口，原始临时日志无需整体归档。历史manifest和原安全负例保留，当前合法修改用v14/ASTv4接续。
+
+本轮真实Smoke与最终提交CI待实际验收。正式性能NOT_MEASURED、0/9、PERFORMANCE_OPEN；S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、R1 V4 execution_authorized=false保持。
+
+
+本轮实际补充：统一入口已经无Owner凭证启动真实根任务。首次Smoke因监督器OID JSON类型差异误取消，已在同一新PG只读证实并以两个显式bigint最小修复，未修改冻结业务或身份相等断言。失败结果和封闭Wave保留，不把只读验证当作完整Smoke通过，不为取得绿色而新建第二PG或复用封闭Wave。当前Smoke HOLD，后续仅在独立审阅及明确执行安排下接续。
