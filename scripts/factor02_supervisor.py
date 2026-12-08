@@ -894,7 +894,27 @@ def observe_loop(guard, collect, emit, cancel, stop, *, clock=time.monotonic,
             error = "F02_DEADLINE"
             break
         try:
-            sample = collect()
+            try:
+                sample = collect()
+            except Exception as exc:
+                diagnostic = safe_failure(exc, ADMISSION_STAGE.get()).get("docker_failure")
+                # App may exit normally between inspect and its resource exec.
+                # Discard this incomplete sample; only the existing independent
+                # terminal checks can confirm exit, resources, commit and output.
+                # Never apply this to guard/output failures or a lost PG/daemon.
+                if (observed and type(exc) is ValueError
+                        and exc.args == ("F02_DOCKER_UNAVAILABLE",) and diagnostic
+                        and diagnostic["failure_stage"] == "CONTAINER_RESOURCES"
+                        and diagnostic["target_role"] == "APP"
+                        and diagnostic["docker_operation"] in {
+                            "exec_cgroup_cat", "top_rss", "exec_df"}
+                        and diagnostic["stderr_class"] == "CONTAINER_NOT_RUNNING"
+                        and type(diagnostic["return_code"]) is int
+                        and diagnostic["return_code"] != 0
+                        and 0 <= clock()-began <= 10 and clock() < deadline-330
+                        and executor_finished()):
+                    return {"status": "EXIT_REQUIRES_VERIFICATION", "cleanup": "NOT_ATTEMPTED"}
+                raise
             require(clock()-began <= 10, "F02_SAMPLE_STALE")
             guard.check(sample, now=clock())
             emit(sample)  # Failed evidence output also enters the stop path.

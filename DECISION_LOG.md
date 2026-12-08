@@ -953,3 +953,16 @@ Wave只负责唯一批次、计划、样本追溯及防重复；Lease只负责�
 
 
 本轮实际补充：统一入口已经无Owner凭证启动真实根任务。首次Smoke因监督器OID JSON类型差异误取消，已在同一新PG只读证实并以两个显式bigint最小修复，未修改冻结业务或身份相等断言。失败结果和封闭Wave保留，不把只读验证当作完整Smoke通过，不为取得绿色而新建第二PG或复用封闭Wave。当前Smoke HOLD，后续仅在独立审阅及明确执行安排下接续。
+
+
+<a id="dec-20261208-factor02-smoke-retest-01"></a>
+
+## DEC-20261208-FACTOR02-SMOKE-RETEST-01：真实业务成功与监督退出竞争分开验收
+
+负责人本轮授权在累计7200秒/3次独立Smoke、3PG/3App/3卷范围内定位最小工程缺陷并复测，成功即停止。沿用统一入口，无Owner/APPROVE凭证；不授正式九轮或生产执行权。efaa2ca原工程9021 passed/0 failed/0 errors/1原skip、90.04%、四条CI成功已独立确认，只归于该SHA。
+
+第一轮Wave530bd1de业务SUCCESS/PUBLISHED、事务确认及输出检查通过，OID修复有效，但正常App退出与Docker资源采样竞争造成监督UNCONFIRMED/RETAINED。保留封闭失败和合成库，不把后续成功回写第一轮。最小修改observe_loop只识别有此前有效采样、有限新鲜/预算、固定APP资源命令CONTAINER_NOT_RUNNING并由原独立身份检查确认退出的情况，继续原严格终态/资源/数据库/提交/输出检查，而非直接放行；其他故障保持原失败关闭。
+
+第二轮Wave17ae7113全链COMPLETE，真实SUCCESS/PUBLISHED、事务/输出/OID/退出核验通过；独立证明后仅本轮成功合成库按原合同清理，2PG/2App/2卷均停止保留，第三次未用，历史25容器/16卷和备份不改。根83.093秒、因子总68.064秒、SQL6467次/驱动1.787秒、Publication5.085秒仅为单次Smoke观测；包含计时及未归因等待不宣称CPU/数据库根因，正式0/9、NOT_MEASURED、PERFORMANCE_OPEN。
+
+静态v15/AST v5接续9模块201函数，旧v1–v14和AST v1–v4保留；金融算法/数据库结构/业务身份和资源门槛不改。18项退出回归及493项定向通过；最终SHA工程CI由实际Actions与外置回执绑定，提交时PENDING_AT_COMMIT，不冒用父版本结果或重跑刷绿。完成后交独立审阅，再另行明确正式Baseline；S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、R1 V4 execution_authorized=false保持，不进入FACTOR-03。

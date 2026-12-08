@@ -1,4 +1,31 @@
+<a id="factor02-smoke-retest-current"></a>
 <a id="factor02-execution-auth-simplification-current"></a>
+
+# 空间：真实Smoke复验完成，工程验收待最终SHA
+
+唯一任务：**BIZ-PERF-FACTOR-02**。当前子任务 **BIZ-PERF-FACTOR-02-SMOKE-RETEST-01**；当前检查点 **SMOKE_SUCCESS / FINAL_SHA_CI_PENDING_AT_COMMIT / INDEPENDENT_REVIEW_PENDING**。只在master工作。
+
+最新已独立验收工程基准 `efaa2ca91495838c7e36bf2f98176bdcb700140a`：9021 passed、0 failed、0 errors、1原有skipped，覆盖率90.04%，四条CI attempt 1 SUCCESS。Main [47998538104](https://github.com/sssssssssh/ssh_stock/actions/runs/47998538104)、A4-1 [47998538067](https://github.com/sssssssssh/ssh_stock/actions/runs/47998538067)、A4-2 [47998538156](https://github.com/sssssssssh/ssh_stock/actions/runs/47998538156)、Publication [47998538020](https://github.com/sssssssssh/ssh_stock/actions/runs/47998538020)。取消重复Owner凭证、统一执行入口和新Agent交接已完成。新提交完整CI须按实际Git HEAD及同SHA Actions核对，不能继承父版本结果；提交时不追填自身SHA。
+
+本轮实际2次真实Smoke：第一次Wave `530bd1de-c9e3-48a2-9123-02534264c9af`，Job SUCCESS、Publication PUBLISHED、事务确认、输出身份检查通过，但App正常退出与资源exec竞争使监督器F02_DOCKER_UNAVAILABLE，整轮UNCONFIRMED/RETAINED，退出CONFIRMED，封闭保留。不能把业务成功改写为整轮成功。OID修复已越过原故障位置，未复现数据库身份误报。
+
+根因与最小整改：`observe_loop`仅在已有成功采样、有限新鲜窗口内，固定App资源命令报告CONTAINER_NOT_RUNNING并且重新检查精确容器身份/实际退出时，转入原EXIT_REQUIRES_VERIFICATION。之后仍必须通过零退出码、重复退出观测、独立PG物理/OID/会话/Job/Publication证明、终态资源门禁及原清理合同；不吞PG/daemon/身份/ResourceGuard/证据输出失败，不补造零值，不重试。没有修改冻结业务算法或安全阈值。v15来源和AST v5固定接续9模块201函数，仅observe_loop发生函数变化；v1–v14与AST v1–v4保留。
+
+第二次Wave `17ae7113-da17-4987-9e2d-9c8e136e1c59` / run `0c82fd4f-ca47-44f8-a74d-a7e04209dd66`：PG17_READY、APP_READY、ResourceGuard、数据库物理身份及OID PASS；真实Job SUCCESS、Publication PUBLISHED、TRANSACTION_COMMIT CONFIRMED、OUTPUT_CORRECTNESS PASS、SAFE_EXIT CONFIRMED，监督器COMPLETE，独立证明后本轮自有合成数据库清理确认。10股票、23请求交易日、6650 Raw行、250预热交易日、430自然日支撑、13计算块、六开关false、evaluate_signals=false保持。主题无覆盖按原合成数据合同记录CORE_WITH_THEME_UNAVAILABLE，不伪造主题结果。
+
+成功Smoke根任务83.093秒，进程CPU14.407秒，SQL 6467次/驱动执行累计1.787秒，因子阶段68.064秒（其中引擎计算4.265秒），Publication5.085秒，候选lookup/prepare/store分别0.235/0.114/0.570秒。阶段为包含计时，不能累加或把未归因墙钟直接认定为Python/数据库根因。Wave持久化至退出157.281秒；PG/App独立启动耗时及精确程序总耗时NOT_MEASURED。App/PG观测峰值265.37/259.12MiB；最终数据库31.48MiB。单次Smoke仅为后续观察线索，不能外推生产性能。
+
+2PG+2App+2独占卷均停止保留，第三次额度未用；原25容器/16卷保留，无旧Wave重启、无历史资源删除，累计现场预算及磁盘增长合规。失败现场、成功报告和原恢复备份本地保留，GitHub保存本节及任务文档必要结果，无原始凭据/数据库转储。
+
+提交前定向493项PASS（包含18新增退出竞争/安全回归），RED 3失败/8通过、GREEN18通过。699项治理/历史冻结/R6合同通过，语法、差异及新增路径/敏感信息扫描通过；最终Ruff与完整工程CI结果以同SHA Actions及外置回执为准，不提前认定全部验收。工程未完成时结果为FACTOR02_SMOKE_SUCCESS_ENGINEERING_HOLD。
+
+正式性能基线 **NOT_MEASURED**，正式样本 **0/9**，PERFORMANCE_OPEN。S3/S4 BLOCKED；W05 HOLD_REAL_EXECUTION；C2 NOT_ADMITTED；R1 V4 execution_authorized=false。下一步完成本轮最终SHA工程CI并交ChatGPT独立审阅，通过后另行明确正式九轮Baseline任务；不自动运行Baseline或进入FACTOR-03。固定镜像完整构建链/Registry分发仍NOT_VERIFIED，不以本机Smoke宣称跨电脑Docker恢复完成。
+
+入口：[当前任务](docs/tasks/BIZ-PERF-FACTOR-02-SMOKE-RETEST-01.md)、[环境恢复](docs/DEVELOPMENT_ENVIRONMENT_SETUP.md)、[新Agent交接](docs/NEW_AGENT_HANDOFF.md)。
+
+## 历史状态与接续记录（原文保留，以下不是当前执行指针）
+
+<a id="factor02-execution-auth-simplification-snapshot"></a>
 
 # 空间：执行架构简化与跨电脑交接
 
@@ -22,7 +49,7 @@ Smoke允许有记录的开发工作区：固定HEAD、两类diff摘要、未跟�
 
 当前结论 **HANDOFF_READY_SMOKE_HOLD**（本轮最终CI尚待实际执行）。只读类型核验不冒充修复后完整Smoke；失败Wave不重开，未创建替代PG或复用封闭Wave，App-2/App-3未使用。新资源PG1/App1/卷1均停止保留，正式样本仍0/9。下一步先独立审阅本轮整改与CI，再明确安排修复后Smoke的资源接续；不自动启动Baseline或FACTOR-03。
 
-## 历史状态与接续记录（原文保留，以下不是当前执行指针）
+
 
 <a id="factor02-app-full-admission-fix-02-current"></a>
 

@@ -570,6 +570,99 @@ def test_output_failure_stops_once_and_preserves_primary_reason():
     assert result["reason"] == "F02_OBSERVATION_FAILED"
 
 
+@pytest.mark.parametrize("operation", ["exec_cgroup_cat", "top_rss", "exec_df"])
+def test_normal_app_exit_during_resource_collection_requires_terminal_verification(operation):
+    calls = []
+    ticks = [0]
+    def collect():
+        if not calls:
+            calls.append("observed")
+            return sample()
+        error = ValueError("F02_DOCKER_UNAVAILABLE")
+        error.factor02_docker_diagnostic = dict(
+            failure_stage="CONTAINER_RESOURCES", docker_operation=operation,
+            target_role="APP", return_code=1, elapsed_ms=1, timeout_ms=5000,
+            stdout_bytes=0, stderr_bytes=1, stderr_sha256="a"*64,
+            stderr_class="CONTAINER_NOT_RUNNING")
+        raise error
+    result = s.observe_loop(guard(), collect, lambda value: None,
+        lambda reason: calls.append("cancel"), lambda reason: calls.append("stop"),
+        clock=lambda: ticks[0], sleep=lambda seconds: ticks.__setitem__(0, ticks[0]+seconds),
+        # Running before collection, exited during the next collection.
+        executor_finished=iter([False, False, True]).__next__)
+    assert result == {"status": "EXIT_REQUIRES_VERIFICATION", "cleanup": "NOT_ATTEMPTED"}
+    assert calls == ["observed"]
+
+
+@pytest.mark.parametrize("change", [
+    {"target_role": "PG"}, {"target_role": "BOTH"},
+    {"stderr_class": "DAEMON_UNAVAILABLE"}, {"stderr_class": "CONTAINER_NOT_FOUND"},
+    {"stderr_class": "PERMISSION_DENIED"}, {"docker_operation": "exec_psql"},
+    {"failure_stage": "HOST_VHDX"}, {"return_code": None},
+])
+def test_exit_race_does_not_hide_unrelated_sampling_failures(change):
+    ticks, calls = [0], []
+    diagnostic = dict(failure_stage="CONTAINER_RESOURCES", docker_operation="exec_cgroup_cat",
+        target_role="APP", return_code=1, elapsed_ms=1, timeout_ms=5000,
+        stdout_bytes=0, stderr_bytes=1, stderr_sha256="a"*64,
+        stderr_class="CONTAINER_NOT_RUNNING") | change
+    attempts = [0]
+    def collect():
+        attempts[0] += 1
+        if attempts[0] == 1:
+            return sample()
+        error = ValueError("F02_DOCKER_UNAVAILABLE")
+        error.factor02_docker_diagnostic = diagnostic
+        raise error
+    result = s.observe_loop(guard(), collect, lambda value: None,
+        lambda reason: calls.append("cancel"), lambda reason: calls.append("stop"),
+        clock=lambda: ticks[0], sleep=lambda seconds: ticks.__setitem__(0, ticks[0]+seconds),
+        executor_finished=iter([False, False, True]).__next__)
+    assert result["status"] == "UNCONFIRMED" and result["cleanup"] == "RETAINED"
+    assert calls == ["cancel", "stop"]
+
+
+@pytest.mark.parametrize("case", ["first", "running", "identity", "stale", "deadline",
+                                  "guard", "emit"])
+def test_app_exit_race_keeps_initial_identity_freshness_budget_and_output_guards(case):
+    ticks, calls, attempts = [0], [], [0]
+    error = ValueError("F02_DOCKER_UNAVAILABLE")
+    error.factor02_docker_diagnostic = dict(
+        failure_stage="CONTAINER_RESOURCES", docker_operation="exec_cgroup_cat",
+        target_role="APP", return_code=1, elapsed_ms=1, timeout_ms=5000,
+        stdout_bytes=0, stderr_bytes=1, stderr_sha256="a"*64,
+        stderr_class="CONTAINER_NOT_RUNNING")
+    def collect():
+        attempts[0] += 1
+        if case != "first" and attempts[0] == 1:
+            return sample()
+        if case == "stale":
+            ticks[0] += 11
+        if case == "deadline":
+            ticks[0] = 1470
+        raise error
+    checks = [0]
+    def finished():
+        checks[0] += 1
+        if checks[0] <= 2 or case == "running":
+            return False
+        if case == "identity":
+            raise ValueError("F02_EXECUTION_IDENTITY_CHANGED")
+        return True
+    def emit(value):
+        if case == "emit":
+            raise error  # Even a lookalike diagnostic is not a collect failure.
+    resource = guard()
+    if case == "guard":
+        resource.check = lambda *a, **k: (_ for _ in ()).throw(error)
+    result = s.observe_loop(resource, collect, emit,
+        lambda reason: calls.append("cancel"), lambda reason: calls.append("stop"),
+        clock=lambda: ticks[0], sleep=lambda seconds: ticks.__setitem__(0, ticks[0]+seconds),
+        executor_finished=finished)
+    assert result["status"] == "UNCONFIRMED" and result["cleanup"] == "RETAINED"
+    assert calls == ["cancel", "stop"]
+
+
 @pytest.mark.parametrize("change", [
     {"Id": "f"*64}, {"Image": "sha256:"+"f"*64},
     {"HostConfig": {"NetworkMode": "bridge"}},

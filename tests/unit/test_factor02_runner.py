@@ -229,7 +229,7 @@ class CurrentSourceContractTests(unittest.TestCase):
         )
 
         contract = json.loads(
-            Path("docs/acceptance/factor02_safety_ast_contract_v4.json").read_text(encoding="utf-8")
+            Path("docs/acceptance/factor02_safety_ast_contract_v5.json").read_text(encoding="utf-8")
         )
         self.assertEqual(
             set(contract["modules"]), set(PROTECTED_SAFETY_MODULES) | {"scripts/factor02_runner.py"}
@@ -260,7 +260,7 @@ class CurrentSourceContractTests(unittest.TestCase):
         from scripts import factor02_cpd_admission as admission
 
         latest = json.loads(
-            Path("docs/acceptance/factor02_measurement_sources_v14.json").read_text(
+            Path("docs/acceptance/factor02_measurement_sources_v15.json").read_text(
                 encoding="utf-8"
             )
         )
@@ -272,11 +272,18 @@ class CurrentSourceContractTests(unittest.TestCase):
                 digest,
                 name,
             )
+        for path in ("docs/acceptance/factor02_measurement_sources_v14.json",
+                     "docs/acceptance/factor02_safety_ast_contract_v4.json"):
+            self.assertEqual(Path(path).read_bytes().replace(b"\r\n", b"\n"),
+                subprocess.check_output(["git", "show",
+                    latest["prepared_against_commit"]+":"+path], timeout=5))
+        previous = json.loads(Path("docs/acceptance/factor02_measurement_sources_v14.json")
+                              .read_text(encoding="utf-8"))
         path = "docs/acceptance/factor02_measurement_sources_v13.json"
         self.assertEqual(
             Path(path).read_bytes().replace(b"\r\n", b"\n"),
             subprocess.check_output(
-                ["git", "show", latest["prepared_against_commit"] + ":" + path], timeout=5
+                ["git", "show", previous["prepared_against_commit"] + ":" + path], timeout=5
             ),
         )
 

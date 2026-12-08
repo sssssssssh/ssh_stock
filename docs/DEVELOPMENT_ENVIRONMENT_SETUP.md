@@ -33,7 +33,7 @@ FACTOR-02宿主采样目前支持 Windows Docker Desktop、实际配置VHDX及�
 
 ## 3. 独立合成Smoke
 
-先明确任务范围。当前任务授权一次Smoke；以后执行仍需负责人明确下达任务，但无需Owner Approval、APPROVE或部署凭证。程序不读取聊天。不要启动任何历史容器。
+先明确任务范围。Smoke次数、累计资源与截止以[当前任务](tasks/README.md)为准，成功后停止；以后执行仍需负责人明确下达任务，但无需Owner Approval、APPROVE或部署凭证。程序不读取聊天。不要启动任何历史容器。
 
 门槛：宿主可用内存至少10GiB，Docker至少9GiB和4逻辑CPU；App 2CPU/4GiB、PG17 2CPU/3GiB且无额外swap。主证据与VHDX所在物理盘必须与备用目录的物理盘独立，磁盘/内存下限由现有ResourceGuard强制检查。
 
@@ -52,7 +52,7 @@ python -B -m scripts.factor02_runner smoke --vhdx "$factor02Vhdx" --fallback "$f
 
 单臂1800秒、根任务900秒、退出预留330秒、数据库增长512MiB、VHDX单臂两类各1GiB；本轮总资源上限7200秒、两类各4GiB、证据128MiB。失败不自动补跑，保留新资源和安全报告。`factor02-active.lock`存在时先查原PID、Wave及退出证据，不删除锁来绕过活动或未知任务。
 
-正式 `baseline` 子命令使用同一引擎，要求洁净固定提交、当前静态源码合同和原九轮计划；本轮不执行该命令。三个历史已消费Wave永不恢复。
+正式 `baseline` 子命令使用同一引擎，要求洁净固定提交、当前v15静态源码合同和原九轮计划；本轮不执行该命令。所有历史已消费Wave永不恢复。
 
 ## 4. 工程测试与普通产品部署
 

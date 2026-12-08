@@ -1,3 +1,13 @@
+# 当前阶段：Smoke已完成，正式性能基线待独立审阅
+
+当前任务[BIZ-PERF-FACTOR-02-SMOKE-RETEST-01](docs/tasks/BIZ-PERF-FACTOR-02-SMOKE-RETEST-01.md)，唯一事实见[PROJECT_STATUS](PROJECT_STATUS.md#factor02-smoke-retest-current)。efaa2ca工程9021/0/1、90.04%、四条CI成功。真实Smoke两次，第一轮业务成功但退出采样竞争失败，最小修复后第二轮完整SUCCESS/PUBLISHED、事务/输出/OID/安全退出通过。当前提交的工程CI另按实际SHA验收，不能借用前版本绿色。
+
+根任务83.093秒，因子总阶段68.064秒为最大包含阶段；SQL驱动累计1.787秒，进程CPU14.407秒。剩余墙钟归因未确证，正式测量重点观察因子阶段及大量SELECT、Publication和采样退出边界；不据10股票直接外推生产，不提前开发优化。当前先完成工程验收并由ChatGPT独立审阅，再单独明确正式九轮合成Baseline及瓶颈归因；后续才是有证据的优化、正式性能验收、独立获准部署/现场验证，产品功能按实际需求推进。
+
+NOT_MEASURED、正式0/9、PERFORMANCE_OPEN；S3/S4 BLOCKED；W05 HOLD_REAL_EXECUTION；C2 NOT_ADMITTED；R1 V4 execution_authorized=false。统一执行入口与跨电脑文档已建，固定镜像可信分发/另一台电脑真实恢复仍未验收。历史Wave不恢复，Native和全量历史归档不重启，不自动进入FACTOR-03。
+
+## 前轮接续快照（以下不是当前指针）
+
 # 当前阶段：单人执行架构与可恢复交接
 
 当前任务[BIZ-PERF-EXECUTION-AUTH-SIMPLIFICATION-01](docs/tasks/BIZ-PERF-EXECUTION-AUTH-SIMPLIFICATION-01.md)，唯一进度见[PROJECT_STATUS](PROJECT_STATUS.md#factor02-execution-auth-simplification-current)。当前完成条件：统一Smoke/Baseline技术执行入口、不依赖Owner凭证、保留所有运行安全、一次真实合成Smoke和完整工程CI、GitHub文档可接续。真实Smoke未通过，最终提交CI待实际验收，具体失败及修复见下。

@@ -1,4 +1,17 @@
+<a id="factor02-smoke-retest-current"></a>
 <a id="factor02-execution-auth-simplification-current"></a>
+
+# 当前任务入口：真实Smoke复验
+
+唯一任务：**BIZ-PERF-FACTOR-02**。当前子任务 **BIZ-PERF-FACTOR-02-SMOKE-RETEST-01**。任务：[真实Smoke复验](BIZ-PERF-FACTOR-02-SMOKE-RETEST-01.md)，当前事实：[PROJECT_STATUS](../../PROJECT_STATUS.md#factor02-smoke-retest-current)。
+
+原efaa2ca工程9021 passed、0 failed、0 errors、1原有skip、90.04%，四条CI成功，仅归于原SHA。本轮两次独立Smoke：第一次业务成功但监督器退出采样竞争，原UNCONFIRMED封闭保留；最小修复和18项回归后，第二次完整SUCCESS/PUBLISHED、事务/输出/OID/退出核验通过。实际根任务83.093秒，非正式样本；v15/AST v5接续，旧合同保留。当前提交阶段FINAL_SHA_CI_PENDING_AT_COMMIT，最终工程CI与回执按Git HEAD核对，不以父SHA替代。
+
+S3/S4 BLOCKED；W05 HOLD_REAL_EXECUTION；C2 NOT_ADMITTED；R1 V4 execution_authorized=false；PERFORMANCE_OPEN。正式基线NOT_MEASURED、0/9。下一步完成本轮工程验收并交独立审阅，再明确安排正式九轮Baseline；不自动启动，不进入FACTOR-03。重复Owner凭证已取消，技术身份、隔离、运行锁、Lease、ResourceGuard及原预算保持；历史资源/证据保留。
+
+## 历史任务与接续原文（非当前指针）
+
+<a id="factor02-execution-auth-simplification-snapshot"></a>
 
 # 当前唯一任务与接续
 
@@ -12,7 +25,7 @@ S3/S4 BLOCKED；W05 HOLD_REAL_EXECUTION；C2 NOT_ADMITTED；R1 V4 execution_auth
 
 当前结论 **HANDOFF_READY_SMOKE_HOLD**（本轮最终CI尚待实际执行）。只读类型核验不冒充修复后完整Smoke；失败Wave不重开，未创建替代PG或复用封闭Wave，App-2/App-3未使用。新资源PG1/App1/卷1均停止保留，正式样本仍0/9。下一步先独立审阅本轮整改与CI，再明确安排修复后Smoke的资源接续；不自动启动Baseline或FACTOR-03。
 
-## 历史任务与接续原文（非当前指针）
+
 
 <a id="factor02-app-full-admission-fix-02-current"></a>
 
