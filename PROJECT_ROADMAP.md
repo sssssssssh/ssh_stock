@@ -1,3 +1,13 @@
+# 当前阶段：Lease 修复实测通过，建库窗口竞态阻塞 9/9 基线待审
+
+当前任务[BIZ-PERF-FACTOR-02-LEASE-FIX-BASELINE-RESUME-01](docs/tasks/BIZ-PERF-FACTOR-02-LEASE-FIX-BASELINE-RESUME-01.md)，唯一事实见[PROJECT_STATUS](PROJECT_STATUS.md#factor02-lease-fix-baseline-resume-01-current)。执行 SHA `71d71d25` 修复 Lease `.pending` 残留与退出撤销掩盖异常缺陷，`v16`/`AST v6`、509 项定向回归与四条 GitHub Actions CI 全部 `attempt 1 SUCCESS`。
+
+唯一正式 Baseline Wave `dccf18a1` 在 Arm 1 实测验证 Lease 连续续租、0 `.pending` 残留、`REVOKED` 确认、主失败保留与安全退出全部 PASS；但在 75ms 正常 `CREATE DATABASE` 窗口内暴露既有的 `F02_DATABASE_CREATION_UNCONFIRMED` 轮询竞态（已离线确定性复现）并安全中止，本轮有效性能样本 0/9（未补轮/建替代 Wave）。历史参考基线仍为 Wave `03879378` 的 7/9（Smoke 中位 87.792s、Small 中位 119.479s、Medium 单次 250.858s），整体仍 `FACTOR02_BASELINE_HOLD` / `PERFORMANCE_OPEN`。
+
+后续明确顺序：（1）独立审阅本轮证据；（2）另立最小工程任务修复 `F02_DATABASE_CREATION_UNCONFIRMED` 建库窗口竞态（仅在 App 退出或有界建库宽限超期时报错）并完成 4/4 CI；（3）执行完整 9/9 正式 Baseline 获取 Smoke/Small/Medium 三规模稳定中位；（4）再进入 `FACTOR-03` 单变量业务性能优化（方向 A 重复源码校验归因与分场景优化 → 方向 B `factor_cpu_optimization_enabled` 与引擎 → 方向 C `factor_input_reuse_enabled`、趋势与候选读写）。v1.1 能力分级、性能验收后再部署/现场验证顺序不变；`S3/S4 BLOCKED`、`W05 HOLD_REAL_EXECUTION`、`C2 NOT_ADMITTED`、`R1 V4 execution_authorized=false`、`FACTOR-03=NOT_STARTED`。
+
+## 上轮路线图快照（以下保留原时间语境）
+
 # 当前阶段：基线7/9，工程故障审阅先行
 
 当前任务[BIZ-PERF-FACTOR-02-BASELINE-01](docs/tasks/BIZ-PERF-FACTOR-02-BASELINE-01.md)，事实见[PROJECT_STATUS](PROJECT_STATUS.md#factor02-baseline-01-current)。测量固定7cbe1c8b：Smoke3/3中位87.792秒、Small3/3中位119.479秒，Medium只有一个250.858秒有效样本。第8臂Lease待发布文件冲突后安全停止，第9臂未启动；PARTIAL_BASELINE，不能标完整九轮基线通过。

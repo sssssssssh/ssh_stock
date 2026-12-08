@@ -1,10 +1,10 @@
 # 空间：开发与接续入口
 
-当前版本以Git HEAD和GitHub master为准；唯一任务见[PROJECT_STATUS](PROJECT_STATUS.md#factor02-baseline-01-current)及[任务索引](docs/tasks/README.md#factor02-baseline-01-current)。新电脑按[环境恢复](docs/DEVELOPMENT_ENVIRONMENT_SETUP.md)准备，Agent按[交接说明](docs/NEW_AGENT_HANDOFF.md)接续，不依赖历史聊天。
+当前版本以 Git HEAD 和 GitHub `master` 为准；唯一任务见 [PROJECT_STATUS](PROJECT_STATUS.md#factor02-lease-fix-baseline-resume-01-current) 及 [任务索引](docs/tasks/README.md#factor02-lease-fix-baseline-resume-01-current)。新电脑按 [环境恢复](docs/DEVELOPMENT_ENVIRONMENT_SETUP.md) 准备，Agent 按 [交接说明](docs/NEW_AGENT_HANDOFF.md) 接续，不依赖历史聊天。
 
-FACTOR-02正式基线在固定7cbe1c8b上部分完成：Smoke3/3中位87.792秒、Small3/3中位119.479秒，Medium1/3单次250.858秒。第8臂Lease待发布文件冲突后安全停止，撤销UNCONFIRMED，Wave已封闭，第9臂未启动。PARTIAL_BASELINE（7/9），不是完整性能验收；详细数据及限制见[验收记录](docs/acceptance/BIZ_PERF_FACTOR_02_BASELINE.md#factor02-baseline-01-result)。
+FACTOR-02 Lease 缺陷修复（执行 SHA `71d71d25`，`v16`/`AST v6`）已通过四条 GitHub Actions CI 并在正式 Wave `dccf18a1` 中实测验证 PASS（0 `.pending` 残留、`REVOKED` 确认、主失败零掩盖、安全退出与锁释放确认）。但 Wave `dccf18a1` 在 Arm 1 正常 75ms 建库窗口内暴露既有 `F02_DATABASE_CREATION_UNCONFIRMED` 轮询竞态并安全中止，本轮有效样本 0/9；历史参考基线仍为 Wave `03879378` 的 7/9（Smoke 中位 `87.792s`、Small 中位 `119.479s`、Medium 单次 `250.858s`），当前为 **`FACTOR02_BASELINE_HOLD`**，详见 [验收记录](docs/acceptance/BIZ_PERF_FACTOR_02_BASELINE.md#factor02-lease-fix-baseline-resume-01-result)。
 
-统一入口仍为factor02_runner smoke/baseline，明确任务即执行意图，无Owner凭证；源码/策略/数据库/容器身份、锁、Lease、资源和超时保护仍强制。当前先独立审阅Lease故障与部分基线，不补轮、不恢复历史Wave、不自动进入FACTOR-03、生产或TuShare。PERFORMANCE_OPEN及S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED保持。
+统一入口仍为 `factor02_runner smoke|baseline`，明确任务即执行意图，无 Owner 凭证；源码/策略/数据库/容器身份、锁、Lease、资源和超时保护仍强制。当前先独立审阅，再另立最小任务修复建库窗口竞态后补齐 9/9 完整基线，不擅自补轮、不恢复历史 Wave、不自动进入 `FACTOR-03`、生产或 TuShare。`PERFORMANCE_OPEN` 及 `S3/S4 BLOCKED`、`W05 HOLD_REAL_EXECUTION`、`C2 NOT_ADMITTED` 保持。
 
 ## 历史说明与现有产品运行文档（生产操作仍需明确授权）
 

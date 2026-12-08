@@ -1,3 +1,23 @@
+<a id="factor02-lease-fix-baseline-resume-01-current"></a>
+
+# 空间：Lease 缺陷修复实测通过，Baseline 因新暴露建库竞态安全停止待审
+
+唯一任务：**BIZ-PERF-FACTOR-02**。当前子任务 **BIZ-PERF-FACTOR-02-LEASE-FIX-BASELINE-RESUME-01**；检查点 **FACTOR02_BASELINE_HOLD / LEASE_FIX_PASS_AND_LIVE_VERIFIED / WAVE_CLOSED / INDEPENDENT_REVIEW_PENDING**。只在 master 工作。
+
+执行 SHA：`71d71d25d44d1d852645d98bbf2f35f6aa61bb0d`；冻结业务 `4f78d02035c55c33bba5f46cbf16a154c1b2ff87`（`backend/`、`config/`、`migrations/` 零改动），合同接续至 `factor02.measurement-sources.v16` 与 `AST v6`（9 模块 204 函数，历史 `v1`–`v15`/`AST v1`–`v5` 原字节不变）。该执行 SHA 定向 FACTOR-02 509 passed（含新增 16 项 Lease 生命周期与 Windows 并发读回归）、治理与历史合同 512 passed，四条 GitHub Actions CI 全部 `attempt 1 SUCCESS`：Main [48106559120](https://github.com/sssssssssh/ssh_stock/actions/runs/48106559120)（`test` 63/63 全绿）、A4-1 [48106559378](https://github.com/sssssssssh/ssh_stock/actions/runs/48106559378)、A4-2 [48106559202](https://github.com/sssssssssh/ssh_stock/actions/runs/48106559202)、Publication [48106559025](https://github.com/sssssssssh/ssh_stock/actions/runs/48106559025)。后续文档提交与执行 SHA 严格分离，不追填自身 SHA 循环提交。
+
+Lease 最小修复（`scripts/factor02_supervisor.py`）：按 `monitor()` 作用域跟踪己方创建的 `.pending` 身份并在失败时安全清理己方残留；拒绝未知 `.pending`（`F02_LEASE_PENDING_UNKNOWN`）、符号链接（`F02_LEASE_LINK`）与已撤销 Lease 复活（`F02_LEASE_REVOKED`）；仅对 Windows 瞬态共享冲突（`PermissionError` 且 `winerror in {5, 32}`）做 ≤1.0s 有界重试并做替换后身份/JSON 读回校验；`monitor_arm()` 独立保护最终 `REVOKED` 撤销，保留主失败不被掩盖、始终持久化 `supervisor-N.json`/`wave.blocked.json` 且撤销未确认绝不清库。历史 Wave `03879378` 第 8 臂首次残留原始异常未持久化，历史根因仍严格记为 `ROOT_CAUSE_UNCONFIRMED`。
+
+在洁净 `71d71d25` 上仅调用一次统一 `factor02_runner baseline`，分配 Wave `dccf18a1-3425-4a6a-a460-fb52b8e887ba`。Arm 1（Smoke）在 11 次连续成功采样后于 `EXECUTOR_EVIDENCE` 暴露新的既有轮询竞态 `ValueError / F02_DATABASE_CREATION_UNCONFIRMED` 并安全中止，Arm 2–9 `NOT_STARTED`，**本轮正式有效性能样本 0/9**（严格遵守规则，未重启/补轮/建替代 Wave/热修）。**Lease 修复在真实运行中止路径中 100% 生效**：0 个 `.pending` 残留、`lease-1.json` 干净 `REVOKED`（`lease_revocation = CONFIRMED`）、`supervisor-1.json` 与 `wave.blocked.json` 准确保留真实主失败、`exit = CONFIRMED`、`wave_closure = CONFIRMED`、运行锁已释放。
+
+新竞态根因（已离线 100% 确定性复现）：App 于 `01:34:35.187` 写 `arm-1.db-intent.json`，执行 `CREATE DATABASE` 后仅 75ms 于 `01:34:35.262` 写 `arm-1.db-created.json` 并启动根任务 `249886bb-d898-4a5a-bbd6-2e811558e090`；但 Supervisor 5 秒轮询恰巧落在该 75ms 正常建库窗口内，`scripts/factor02_supervisor.py:529-533` 在 App 仍健康运行时无宽限即直接判死并取消根任务（`job_status = CANCELLED`）。本轮新增 1 PG（退出 0）/1 App（退出 1）/1 卷均停止保留、无 OOM、运行中容器 0、总耗时 `74.094s / 28800s`、VHDX 增长 `+32.00 MiB`；历史 38 容器/19 卷、Wave `03879378`（含 `lease-8.pending`）及历史证据完好保留。
+
+历史参考性能基线仍为 Wave `03879378`（SHA `7cbe1c8b`，不与本轮混算）的 **PARTIAL_BASELINE（7/9）**：Smoke 3/3 中位 `87.792s`、Small 3/3 中位 `119.479s`、Medium 1/3 单次 `250.858s`（无 3 轮中位），跨 Wave 输出等价 `NOT_AVAILABLE`；TOP5 热点分析与 `FACTOR-03` 候选方案（方向 A 重复源码校验 / 方向 B 因子引擎与既有 CPU 开关 / 方向 C 读取复用与趋势候选读写）已整理归档但当前均未实施。正式基线仍未完整 `MEASURED`，`PERFORMANCE_OPEN`、`FACTOR-03 = NOT_STARTED`、`S3/S4 BLOCKED`、`W05 HOLD_REAL_EXECUTION`、`C2 NOT_ADMITTED`、`R1 V4 execution_authorized=false`。
+
+下一步交 ChatGPT 独立审阅，再另立最小工程任务修复 `F02_DATABASE_CREATION_UNCONFIRMED` 建库窗口竞态（`v17`/`AST v7` + 4/4 CI）并执行完整 9/9 正式 Baseline，通过后方可进入 `FACTOR-03`。入口：[本轮任务](docs/tasks/BIZ-PERF-FACTOR-02-LEASE-FIX-BASELINE-RESUME-01.md)、[基线验收记录](docs/acceptance/BIZ_PERF_FACTOR_02_BASELINE.md#factor02-lease-fix-baseline-resume-01-result)、[新Agent交接](docs/NEW_AGENT_HANDOFF.md)、[环境恢复](docs/DEVELOPMENT_ENVIRONMENT_SETUP.md)。
+
+## 历史状态与接续记录（以下不是当前执行指针）
+
 <a id="factor02-baseline-01-current"></a>
 
 # 空间：正式因子基线部分完成，停止等待独立审阅

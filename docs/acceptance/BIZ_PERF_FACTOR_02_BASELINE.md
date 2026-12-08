@@ -1,3 +1,38 @@
+<a id="factor02-lease-fix-baseline-resume-01-result"></a>
+
+# FACTOR-02 Lease 修复与基线恢复：FACTOR02_BASELINE_HOLD（Lease 修复 PASS；本轮 Wave 0/9；历史参考 7/9）
+
+本节为当前结果；下方历史基线（Wave `03879378` 7/9）与旧记录均保留原时间语境，不跨 Wave 拼凑。执行 SHA `71d71d25d44d1d852645d98bbf2f35f6aa61bb0d`，冻结业务 `4f78d02035c55c33bba5f46cbf16a154c1b2ff87`（`backend/`、`config/`、`migrations/` 零改动），合同接续至 `v16`/`AST v6`（9 模块 204 函数，旧 `v1`–`v15`/`AST v1`–`v5` 原字节不变）。执行 SHA 定向 FACTOR-02 509 passed（含新增 16 项 Lease 生命周期回归）、治理与历史合同 512 passed，四条 GitHub Actions 全部 `attempt 1 SUCCESS`：Main [48106559120](https://github.com/sssssssssh/ssh_stock/actions/runs/48106559120)（`test` 63/63）、A4-1 [48106559378](https://github.com/sssssssssh/ssh_stock/actions/runs/48106559378)、A4-2 [48106559202](https://github.com/sssssssssh/ssh_stock/actions/runs/48106559202)、Publication [48106559025](https://github.com/sssssssssh/ssh_stock/actions/runs/48106559025)。
+
+## 本轮唯一正式 Wave `dccf18a1-3425-4a6a-a460-fb52b8e887ba` 结果（0/9）
+
+| 维度 | 实测结论 |
+|---|---|
+| 有效性能样本 | **0/9**（Arm 1 Smoke 中止，Arm 2–9 `NOT_STARTED`，未重试/补轮/新建替代 Wave） |
+| Lease 修复真实运行验证 | **PASS**：11 次采样续租无冲突；`lease-1.json` 干净 `REVOKED`（`lease_revocation = CONFIRMED`）；**0 个 `.pending` 残留**；`supervisor-1.json` 与 `wave.blocked.json` 准确保留主失败无掩盖；`exit = CONFIRMED`、`wave_closure = CONFIRMED`、运行锁已释放 |
+| 真实主失败 | `EXECUTOR_EVIDENCE / ValueError / F02_DATABASE_CREATION_UNCONFIRMED`（非 Lease 缺陷） |
+| 根因与离线复现 | App 于 `01:34:35.187` 写 `arm-1.db-intent.json`，执行 `CREATE DATABASE` 后于 `01:34:35.262`（**75ms 后**）写 `arm-1.db-created.json` 并启动根任务 `249886bb-d898-4a5a-bbd6-2e811558e090`；但 Supervisor 5 秒轮询恰巧落在该 75ms 正常建库窗口内，`scripts/factor02_supervisor.py:529-533` 在 App 仍健康运行（`Running=True`）时无任何宽限即直接判死并取消根任务（`job_status = CANCELLED`）。离线脚本已 100% 确定性复现该竞态 |
+| 资源与历史现场保护 | 总耗时 `74.094s / 28800s`，VHDX 增长 `+32.00 MiB`；新增 1 PG（退出 0）+ 1 App（退出 1）+ 1 卷全部停止保留，`OOMKilled = false`，运行中容器 0；历史 38 容器/19 卷、Wave `03879378`（含 `lease-8.pending`）及全部历史证据完好保留 |
+
+## 历史参考基线与跨 Wave 口径
+
+- 跨 Wave 业务输出等价性与性能对比：**`NOT_AVAILABLE`**（本轮 Wave 0/9；冻结业务源码差异为空）。
+- 历史参考有效样本仍为下方 Wave `03879378`（SHA `7cbe1c8b`）的 **7/9**（Smoke 3/3 中位 `87.792s`、Small 3/3 中位 `119.479s`、Medium 1/3 单次 `250.858s`，无 Medium 三轮中位）。
+- 基于 7/9 历史样本的 TOP5 瓶颈与 `FACTOR-03` 候选方向：
+  1. **因子首次输入读取前区间**（Small `65.996s / 55.24%`，Medium 单次 `76.580s / 30.53%`，13/13/15 块均摊 ~5.04–5.11s/块）：区间耗时 `CONFIRMED`；`FactorService.recalc()` 调用 `ExecutionPolicy.verify_source()` / `runtime_source()` 的专属哈希与 Git 成本仍为 `SUSPECTED / NOT_MEASURED`。
+  2. **因子引擎计算**（Small `22.933s / 19.19%`，Medium 单次 `79.393s / 31.65%`）：`CONFIRMED`（Medium 需 3/3 确认），既有 `factor_cpu_optimization_enabled` 收益 `NOT_MEASURED`。
+  3. **趋势阶段**（Small `5.582s / 4.67%`，Medium 单次 `22.418s / 8.94%`）：`CONFIRMED`。
+  4. **Publication 阶段**（Small `5.552s / 4.65%`，Medium 单次 `7.131s / 2.84%`）：`CONFIRMED`。
+  5. **因子输入读取（含嵌套 DataFrame）**（Small `4.755s / 3.98%`，Medium 单次 `16.702s / 6.66%`）：`CONFIRMED`，既有 `factor_input_reuse_enabled` 收益 `NOT_MEASURED`；另 `candidate.lookup/store` 在 Medium 单次显著抬升，须在 9/9 后重点复核。
+
+## 后续门禁
+
+当前分级 **`FACTOR02_BASELINE_HOLD`**（非 `MEASURED`）。须先完成独立审阅，再另立最小任务修复 `F02_DATABASE_CREATION_UNCONFIRMED` 建库窗口竞态（仅在 App 退出或有界建库宽限超期仍缺 `db-created.json` 时报错，绝不放松 `cleanup()` 校验）、过 4/4 CI 后重跑完整 9/9 正式 Baseline，取得完整三规模中位后才进入 `FACTOR-03`。`PERFORMANCE_OPEN`、`FACTOR-03=NOT_STARTED`、`S3/S4 BLOCKED`、`W05 HOLD_REAL_EXECUTION`、`C2 NOT_ADMITTED`、`R1 V4 execution_authorized=false`。详见[本轮任务](../tasks/BIZ-PERF-FACTOR-02-LEASE-FIX-BASELINE-RESUME-01.md)。
+
+---
+
+## 历史基线接续原文（Wave 03879378，以下保留原时间语境）
+
 <a id="factor02-baseline-01-result"></a>
 
 # FACTOR-02 正式基线：PARTIAL_BASELINE（7/9）

@@ -1,3 +1,17 @@
+<a id="factor02-lease-fix-baseline-resume-01-current"></a>
+
+# 当前任务入口：Lease 修复已实测通过，建库竞态阻塞 9/9 待审
+
+唯一任务：**BIZ-PERF-FACTOR-02**。当前子任务 **BIZ-PERF-FACTOR-02-LEASE-FIX-BASELINE-RESUME-01**。任务：[Lease修复与基线恢复](BIZ-PERF-FACTOR-02-LEASE-FIX-BASELINE-RESUME-01.md)，当前事实：[PROJECT_STATUS](../../PROJECT_STATUS.md#factor02-lease-fix-baseline-resume-01-current)。
+
+执行 SHA `71d71d25d44d1d852645d98bbf2f35f6aa61bb0d` 完成 Lease `.pending` 清理、Windows 瞬态共享冲突有界重试及 `monitor_arm()` 独立撤销/主失败保护，`v16`/`AST v6`、509 项定向测试与四条 GitHub Actions CI 全部 `attempt 1 SUCCESS`；历史 Wave `03879378` 第 8 臂首次残留原因仍为 `ROOT_CAUSE_UNCONFIRMED`。
+
+洁净执行 SHA 上唯一一次 `factor02_runner baseline`（Wave `dccf18a1-3425-4a6a-a460-fb52b8e887ba`）在 Arm 1 实测确认 Lease 连续续租、0 `.pending` 残留、`REVOKED` 确认与主失败保留均 PASS；但 Supervisor 5 秒轮询恰巧落入正常 75ms `CREATE DATABASE` 窗口，触发既有的 `F02_DATABASE_CREATION_UNCONFIRMED`（`scripts/factor02_supervisor.py:529-533`，已离线复现）并安全中止，本轮正式样本 0/9（Arm 2–9 `NOT_STARTED`，未补轮或热修）。历史有效参考基线仍为 Wave `03879378` 的 7/9，跨 Wave 等价性 `NOT_AVAILABLE`。
+
+当前分级 **`FACTOR02_BASELINE_HOLD`**。下一步交 ChatGPT 独立审阅，再另立最小工程任务修复 `F02_DATABASE_CREATION_UNCONFIRMED` 建库窗口竞态后补齐 9/9 正式基线，完成后才进入 `FACTOR-03`。`S3/S4 BLOCKED`、`W05 HOLD_REAL_EXECUTION`、`C2 NOT_ADMITTED`、`R1 V4 execution_authorized=false`、`PERFORMANCE_OPEN`。历史容器/卷/证据及本轮 Wave 现场完整保留；文档提交与执行 SHA 分别验收。
+
+## 历史任务与接续原文（非当前指针）
+
 <a id="factor02-baseline-01-current"></a>
 
 # 当前任务入口：正式九轮基线部分完成

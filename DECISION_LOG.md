@@ -977,3 +977,15 @@ Wave只负责唯一批次、计划、样本追溯及防重复；Lease只负责�
 第8臂APP_MONITOR的FileExistsError及Lease待发布文件残留导致继续/撤销失败；首次残留底层异常未保存，保持UNCONFIRMED。Wave安全封闭，App8退出137但无OOM，PG停止，Lease撤销UNCONFIRMED单独保留，不删除pending或伪报撤销。选择PARTIAL_BASELINE、保留7样本、停止第9臂，遵守不补轮/重试/热修规则。原29容器/18卷、1748原tracked、备份引用及历史证据保护。
 
 因子首次读取前固定区间占Small根wall约55.24%，但具体源码扫描/Git成本无独立计时，不以推断冒充根因；500行候选查询不是该规模已确认主要瓶颈。先独立审阅工程故障与部分基线，另行明确最小修复及测量安排，FACTOR-03仅候选设计。PERFORMANCE_OPEN及原S3/S4、W05、C2/R1安全状态不变；不重启Native/历史归档。测试SHA与本次后续文档提交分开，实际文档CI由外部回执绑定，不追填自身SHA。
+
+
+<a id="dec-20261209-factor02-lease-fix-baseline-resume-01"></a>
+
+## DEC-20261209-FACTOR02-LEASE-FIX-BASELINE-RESUME-01：Lease 修复实测通过，新暴露建库窗口竞态按规则停机待审
+
+- 负责人下达 `BIZ-PERF-FACTOR-02-LEASE-FIX-BASELINE-RESUME-01`（`OWNER_COMMAND = EXECUTION_INTENT`），授权完成 Lease 缺陷离线 RED 复现、最小工程修复、回归测试、4/4 CI 验收及唯一一次新九轮正式 Baseline，不修改冻结业务（`4f78d020`）、配置、迁移、CI 工作流或历史 manifest（`v1`–`v15`/`AST v1`–`v5`）。
+- Lease 缺陷在离线 RED 中确定性复现（write/fsync/guard/replace 与 Windows 并发读 `.pending` 残留、`monitor_arm()` 撤销失败逃逸跳过单臂回执并覆盖主异常、已撤销 Lease 复活）；历史 Wave `03879378` 第 8 臂首次残留原始异常未持久化，仍严格保持 `ROOT_CAUSE_UNCONFIRMED`。
+- 执行 SHA `71d71d25d44d1d852645d98bbf2f35f6aa61bb0d` 在 `scripts/factor02_supervisor.py` 实施最小修复（按 `monitor()` 隔离跟踪己方 `.pending` `(st_dev, st_ino)` 并在失败路径清理己方残留；拒绝未知 `.pending`/符号链接/已撤销复活；仅对 Windows `PermissionError` `winerror in {5, 32}` 做 ≤1.0s 有界重试并强校验替换后身份与 JSON 读回；`monitor_arm()` 独立保护最终 `REVOKED` 撤销、保留 `primary_failure` 不被掩盖、确保单臂与 Wave 阻塞回执持久化且撤销未确认绝不清库）。合同接续 `v16`/`AST v6`（9 模块 204 函数），新增 16 项 Lease 回归测试，定向 509 passed、治理 512 passed，四条 GitHub Actions CI（Main `48106559120`、A4-1 `48106559378`、A4-2 `48106559202`、Publication `48106559025`）全部 `attempt 1 SUCCESS`。
+- 在洁净执行 SHA 上仅调用一次统一 `factor02_runner baseline`，分配 Wave `dccf18a1-3425-4a6a-a460-fb52b8e887ba`。Arm 1 在 11 次采样续租后，Supervisor 5 秒轮询恰巧落入正常 75ms `CREATE DATABASE` 窗口（`arm-1.db-intent.json` `01:34:35.187` → `arm-1.db-created.json` `01:34:35.262`），触发 `scripts/factor02_supervisor.py:529-533` 既有的 `EXECUTOR_EVIDENCE / ValueError / F02_DATABASE_CREATION_UNCONFIRMED`（已在离线脚本 100% 确定性复现）并取消根任务。**Lease 修复在真实中止路径中 100% 验证通过**（0 `.pending` 残留、`REVOKED` 确认、主失败无掩盖、回执与安全退出确认、运行锁已释放）。
+- 严格遵守“不自动补轮、不创建替代 Wave、不在正式 Wave 中途热修”原则：本轮正式有效样本记为 **0/9**，Arm 2–9 `NOT_STARTED`，新增 1 PG/1 App/1 卷停止保留（+32 MiB VHDX，0 运行中容器），历史 38 容器/19 卷与 Wave `03879378`（含 `lease-8.pending`）完整保留。历史参考基线仍为 Wave `03879378` 7/9，不跨 Wave 拼凑。
+- 最终分级 **`FACTOR02_BASELINE_HOLD`**。下一步交 ChatGPT 独立审阅，通过后先另立最小工程任务修复 `F02_DATABASE_CREATION_UNCONFIRMED` 建库窗口竞态（`v17`/`AST v7` + 4/4 CI）并完成 9/9 正式 Baseline，再立项进入 `FACTOR-03`。`PERFORMANCE_OPEN`、`FACTOR-03=NOT_STARTED`、`S3/S4 BLOCKED`、`W05 HOLD_REAL_EXECUTION`、`C2 NOT_ADMITTED`、`R1 V4 execution_authorized=false` 保持；文档提交与执行 SHA 分别验收，不追填自身 SHA。
