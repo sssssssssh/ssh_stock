@@ -229,7 +229,7 @@ class CurrentSourceContractTests(unittest.TestCase):
         )
 
         contract = json.loads(
-            Path("docs/acceptance/factor02_safety_ast_contract_v5.json").read_text(encoding="utf-8")
+            Path("docs/acceptance/factor02_safety_ast_contract_v6.json").read_text(encoding="utf-8")
         )
         self.assertEqual(
             set(contract["modules"]), set(PROTECTED_SAFETY_MODULES) | {"scripts/factor02_runner.py"}
@@ -254,13 +254,13 @@ class CurrentSourceContractTests(unittest.TestCase):
                 qualified_safety_functions(changed)[key].body.insert(0, ast.Raise())
                 self.assertNotEqual(fingerprint(changed), fixed["current_ast_sha256"], (name, key))
                 checked += 1
-        self.assertGreaterEqual(checked, 201)
+        self.assertGreaterEqual(checked, 204)
 
     def test_v14_current_and_original_v13_git_bytes(self):
         from scripts import factor02_cpd_admission as admission
 
         latest = json.loads(
-            Path("docs/acceptance/factor02_measurement_sources_v15.json").read_text(
+            Path("docs/acceptance/factor02_measurement_sources_v16.json").read_text(
                 encoding="utf-8"
             )
         )
@@ -272,11 +272,18 @@ class CurrentSourceContractTests(unittest.TestCase):
                 digest,
                 name,
             )
+        for path in ("docs/acceptance/factor02_measurement_sources_v15.json",
+                     "docs/acceptance/factor02_safety_ast_contract_v5.json"):
+            self.assertEqual(Path(path).read_bytes().replace(b"\r\n", b"\n"),
+                subprocess.check_output(["git", "show",
+                    latest["prepared_against_commit"]+":"+path], timeout=5))
+        v15 = json.loads(Path("docs/acceptance/factor02_measurement_sources_v15.json")
+                         .read_text(encoding="utf-8"))
         for path in ("docs/acceptance/factor02_measurement_sources_v14.json",
                      "docs/acceptance/factor02_safety_ast_contract_v4.json"):
             self.assertEqual(Path(path).read_bytes().replace(b"\r\n", b"\n"),
                 subprocess.check_output(["git", "show",
-                    latest["prepared_against_commit"]+":"+path], timeout=5))
+                    v15["prepared_against_commit"]+":"+path], timeout=5))
         previous = json.loads(Path("docs/acceptance/factor02_measurement_sources_v14.json")
                               .read_text(encoding="utf-8"))
         path = "docs/acceptance/factor02_measurement_sources_v13.json"

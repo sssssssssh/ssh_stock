@@ -13,6 +13,7 @@ import math
 import os
 import re
 import shutil
+import stat
 import subprocess
 import time
 from contextvars import ContextVar
@@ -37,6 +38,7 @@ ADMISSION_STAGE = ContextVar("factor02_admission_stage", default="UNKNOWN")
 # Set only by this invocation's Launcher Host; standalone contracts are unchanged.
 OUTPUT_GUARD = ContextVar("factor02_output_guard", default=None)
 RESULT_WRITER = ContextVar("factor02_result_writer", default=None)
+OWNED_LEASE_PENDING = ContextVar("factor02_owned_lease_pending", default=None)
 OUTPUT_ERROR_CODES = frozenset({"F02_OUTPUT_UNOWNED", "F02_OUTPUT_IDENTITY",
     "F02_OUTPUT_DEADLINE", "F02_OUTPUT_WRITE", "F02_OUTPUT_READBACK"})
 # Only storage-boundary failures, never arbitrary business ValueError text.
@@ -94,7 +96,8 @@ SAFE_ERROR_CODES = frozenset({
 
 SAFE_ERROR_CODES |= frozenset({"F02_PG_READINESS_TIMEOUT", "F02_PG_READINESS_BUDGET",
     "F02_PG_READINESS_PROTOCOL", "F02_PG_STATE", "F02_IMAGE_IDENTITY",
-    "F02_PG_COMMAND", "F02_ENVIRONMENT"})
+    "F02_PG_COMMAND", "F02_ENVIRONMENT", "F02_LEASE_LINK", "F02_LEASE_PENDING_UNKNOWN",
+    "F02_LEASE_REVOKED", "F02_LEASE_CONFIRM_FAILED", "F02_LEASE_REVOCATION_FAILED"})
 # Fixed probe only: WAIT denotes documented entrypoint initialization or TCP not ready.
 # No credentials, SQL or dynamic shell arguments. Unexpected process/errors fail closed.
 PG_READINESS_PROBE = (
@@ -708,9 +711,11 @@ def monitor(config, evidence, fallback, output):
     stage_token = ADMISSION_STAGE.set("UNKNOWN")
     targets_token = DOCKER_TARGETS.set({"APP": config.get("app_id"), "PG": config.get("pg_id")})
     failures_token = DOCKER_FAILURES.set([])
+    pending_token = OWNED_LEASE_PENDING.set({})
     try:
         return monitor_arm(config, evidence, fallback, output)
     finally:
+        OWNED_LEASE_PENDING.reset(pending_token)
         DOCKER_DEADLINE.reset(token)
         ADMISSION_STAGE.reset(stage_token)
         DOCKER_TARGETS.reset(targets_token)
@@ -813,8 +818,17 @@ def monitor_arm(config, evidence, fallback, output):
                   elapsed_seconds=time.monotonic()-started,
                   observer_sql_calls=observer.observer_sql_calls)
     lease.update(state="REVOKED", observed_epoch=time.time())
-    renew_lease(lease_path, lease)
-    if result["status"] == "EXIT_REQUIRES_VERIFICATION":
+    try:
+        renew_lease(lease_path, lease)
+        result["lease_revocation"] = "CONFIRMED"
+    except Exception as exc:
+        result["lease_revocation"] = "UNCONFIRMED"
+        result["lease_revocation_failure"] = safe_failure(exc, "FINAL_EXIT")
+        result["status"] = "UNCONFIRMED"
+        result["cleanup"] = "RETAINED"
+        result.setdefault("reason", "F02_LEASE_REVOCATION_FAILED")
+    if (result["status"] == "EXIT_REQUIRES_VERIFICATION"
+            and result.get("lease_revocation") == "CONFIRMED"):
         cleanup_started = time.monotonic()
         try:
             result["cleanup"] = observer.cleanup(min(end, DOCKER_DEADLINE.get()), guard)
@@ -822,13 +836,31 @@ def monitor_arm(config, evidence, fallback, output):
         except Exception as exc:
             result.update(status="UNCONFIRMED", cleanup="RETAINED", error_class=type(exc).__name__)
         result["cleanup_seconds"] = time.monotonic()-cleanup_started
+    if result["status"] != "COMPLETE" and not result.get("forced_stop_observed"):
+        try:
+            result["app_exited_observed"] = bool(observer.finished())
+        except Exception:
+            result["app_exited_observed"] = False
     result.update(elapsed_seconds=time.monotonic()-started,
                   observer_sql_calls=observer.observer_sql_calls)
     if DOCKER_FAILURES.get():
         result["docker_failures"] = list(DOCKER_FAILURES.get())
-    result = persist_result(output, fallback, result)
+    try:
+        result = persist_result(output, fallback, result)
+        if result.get("primary_output_failed"):
+            result["receipt_persistence"] = "FALLBACK_CONFIRMED"
+    except Exception:
+        result["status"] = "UNCONFIRMED"
+        if result.get("cleanup") == "NOT_ATTEMPTED":
+            result["cleanup"] = "RETAINED"
+        result["receipt_persistence"] = "UNCONFIRMED"
     if result["status"] != "COMPLETE":
-        persist_result(Path(evidence)/"wave.blocked.json", fallback, result)
+        try:
+            blocked = persist_result(Path(evidence)/"wave.blocked.json", fallback, result)
+            if blocked.get("primary_output_failed"):
+                result["wave_closure"] = "UNCONFIRMED"
+        except Exception:
+            result["wave_closure"] = "UNCONFIRMED"
     return result
 
 
@@ -856,19 +888,135 @@ def persist_result(output, fallback, result, *, writer=None):
         return retained
 
 
+def _lease_file_identity(path):
+    info = path.lstat()
+    require(
+        stat.S_ISREG(info.st_mode)
+        and not stat.S_ISLNK(info.st_mode)
+        and not getattr(info, "st_file_attributes", 0) & 0x400,
+        "F02_LEASE_LINK",
+    )
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
+
+
+def _check_existing_lease(path, value):
+    if value.get("state") == "REVOKED" or not path.exists():
+        return
+    ident = _lease_file_identity(path)
+    require(ident[2] <= 65536, "F02_LEASE_CONFIRM_FAILED")
+    existing = json.loads(path.read_bytes().decode("utf-8"))
+    require(isinstance(existing, dict), "F02_LEASE_CONFIRM_FAILED")
+    require(existing.get("state") != "REVOKED", "F02_LEASE_REVOKED")
+    if existing.get("run_id") and value.get("run_id"):
+        require(existing["run_id"] == value["run_id"], "F02_EXECUTION_IDENTITY_CHANGED")
+
+
+def _cleanup_owned_pending(pending, guard, expected_id, owned_map):
+    try:
+        if not pending.exists() or pending.is_symlink():
+            return
+        if guard is not None:
+            guard(pending)
+        actual = _lease_file_identity(pending)[:2]
+        if expected_id is not None and actual != expected_id:
+            return
+        try:
+            pending.unlink()
+            if owned_map is not None:
+                owned_map.pop(pending, None)
+        except OSError:
+            if owned_map is not None:
+                owned_map[pending] = actual
+    except Exception:
+        pass  # Cleanup failure must never replace the primary lease error.
+
+
 def renew_lease(path, value):
     """Only replace this supervisor's own live lease, never an immutable result."""
     path = Path(path)
     require(not path.is_symlink(), "F02_LEASE_LINK")
-    pending = path.with_suffix(".pending")
-    write_new(pending, value)
     guard = OUTPUT_GUARD.get()
     if guard is not None:
         guard(path)
-        guard(pending)
-    os.replace(pending, path)
+    _check_existing_lease(path, value)
+    pending = path.with_suffix(".pending")
+    require(not pending.is_symlink(), "F02_LEASE_LINK")
+    owned_map = OWNED_LEASE_PENDING.get()
+    if pending.exists():
+        expected_stuck = owned_map.get(pending) if owned_map is not None else None
+        require(expected_stuck is not None, "F02_LEASE_PENDING_UNKNOWN")
+        if guard is not None:
+            guard(pending)
+        require(_lease_file_identity(pending)[:2] == expected_stuck, "F02_LEASE_PENDING_UNKNOWN")
+        pending.unlink()
+        owned_map.pop(pending, None)
+    created_by_us = False
+    replaced = False
+    pending_ident = None
+    try:
+        try:
+            write_new(pending, value)
+        except FileExistsError:
+            raise
+        except Exception:
+            if pending.exists():
+                _cleanup_owned_pending(pending, guard, None, owned_map)
+            raise
+        created_by_us = True
+        pending_ident = _lease_file_identity(pending)
+        started = time.monotonic()
+        delays = (0.01, 0.02, 0.04, 0.08, 0.16, 0.25)
+        for attempt in range(len(delays) + 1):
+            if guard is not None:
+                guard(path)
+                guard(pending)
+            require(not path.is_symlink() and not pending.is_symlink(), "F02_LEASE_LINK")
+            require(_lease_file_identity(pending) == pending_ident,
+                    "F02_EXECUTION_IDENTITY_CHANGED")
+            if attempt > 0:
+                require(not (path.parent / "cancel.request").exists(), "F02_USER_CANCEL")
+                deadline = DOCKER_DEADLINE.get()
+                require(deadline is None or time.monotonic() < deadline, "F02_DEADLINE")
+                hard = value.get("hard_deadline_epoch")
+                if type(hard) in (int, float) and math.isfinite(hard):
+                    require(time.time() < hard, "F02_HARD_DEADLINE")
+                observed = value.get("observed_epoch")
+                if (value.get("state") != "REVOKED" and type(observed) in (int, float)
+                        and math.isfinite(observed)):
+                    require(0 <= time.time() - observed <= 5, "F02_SAMPLE_STALE")
+                require(time.monotonic() - started <= 1.0, "F02_SAMPLE_STALE")
+                _check_existing_lease(path, value)
+            try:
+                os.replace(pending, path)
+                replaced = True
+                break
+            except PermissionError as exc:
+                transient = getattr(exc, "winerror", None) in {5, 32}
+                if not transient or attempt >= len(delays):
+                    raise
+                deadline = DOCKER_DEADLINE.get()
+                rem_budget = 1.0 - (time.monotonic() - started)
+                rem_deadline = (deadline - time.monotonic()) if deadline is not None else rem_budget
+                wait = min(delays[attempt], rem_budget, rem_deadline)
+                if wait <= 0:
+                    raise
+                time.sleep(wait)
+    finally:
+        if created_by_us and not replaced:
+            _cleanup_owned_pending(
+                pending, guard, pending_ident[:2] if pending_ident else None, owned_map
+            )
     if guard is not None:
         guard(path)
+    post_ident = _lease_file_identity(path)
+    require(post_ident[:2] == pending_ident[:2] and post_ident[2] <= 65536,
+            "F02_LEASE_CONFIRM_FAILED")
+    try:
+        confirmed = json.loads(path.read_bytes().decode("utf-8"))
+        expected = json.loads(json.dumps(value, allow_nan=False))
+    except (OSError, UnicodeDecodeError, ValueError):
+        raise ValueError("F02_LEASE_CONFIRM_FAILED") from None
+    require(confirmed == expected, "F02_LEASE_CONFIRM_FAILED")
 
 
 def observe_loop(guard, collect, emit, cancel, stop, *, clock=time.monotonic,
@@ -880,6 +1028,7 @@ def observe_loop(guard, collect, emit, cancel, stop, *, clock=time.monotonic,
     """
     deadline = min(guard.wave_started+8*3600, guard.arm_started+guard.arm_limit)
     error = None
+    primary_failure = None
     observed = False
     while True:
         began = clock()
@@ -887,7 +1036,12 @@ def observe_loop(guard, collect, emit, cancel, stop, *, clock=time.monotonic,
             try:
                 if executor_finished():
                     return {"status": "EXIT_REQUIRES_VERIFICATION", "cleanup": "NOT_ATTEMPTED"}
-            except Exception:
+            except Exception as exc:
+                primary_failure = dict(
+                    safe_failure(exc, ADMISSION_STAGE.get()),
+                    failure_stage=ADMISSION_STAGE.get()
+                    if ADMISSION_STAGE.get() in FAILURE_STAGES else "UNKNOWN",
+                )
                 error = "F02_OBSERVATION_FAILED"
                 break
         if began >= deadline-330:
@@ -922,7 +1076,12 @@ def observe_loop(guard, collect, emit, cancel, stop, *, clock=time.monotonic,
             if executor_finished():
                 return {"status": "EXIT_REQUIRES_VERIFICATION", "cleanup": "NOT_ATTEMPTED"}
         except Exception as exc:
-            error = safe_failure(exc, ADMISSION_STAGE.get())["error_code"]
+            stage = ADMISSION_STAGE.get()
+            failure = safe_failure(exc, stage)
+            primary_failure = dict(
+                failure, failure_stage=stage if stage in FAILURE_STAGES else "UNKNOWN"
+            )
+            error = failure["error_code"]
             if error not in SAFE_ERROR_CODES:
                 error = "F02_OBSERVATION_FAILED"
             break
@@ -941,7 +1100,8 @@ def observe_loop(guard, collect, emit, cancel, stop, *, clock=time.monotonic,
         began = clock()
         try:
             if executor_finished():
-                return {"status": "FAILED", "reason": error, "cleanup": "RETAINED"}
+                extra = {"primary_failure": primary_failure} if primary_failure else {}
+                return {"status": "FAILED", "reason": error, "cleanup": "RETAINED", **extra}
             sample = collect()
             require(clock()-began <= 10, "F02_SAMPLE_STALE")
             # Only expected soft timeout/cancel is ignored; emergency and hard
@@ -963,8 +1123,9 @@ def observe_loop(guard, collect, emit, cancel, stop, *, clock=time.monotonic,
             stopped = False
     finally:
         DOCKER_DEADLINE.reset(token)
+    extra = {"primary_failure": primary_failure} if primary_failure else {}
     return {"status": "UNCONFIRMED", "reason": error, "forced_stop_observed": stopped,
-            "secondary_reason": secondary, "cleanup": "RETAINED"}
+            "secondary_reason": secondary, "cleanup": "RETAINED", **extra}
 
 
 def cleanup_after_exit(intent, receipt, execution, fresh_database_facts, drop):
