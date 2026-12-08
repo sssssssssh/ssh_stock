@@ -28,8 +28,8 @@ HISTORICAL_PINNED_SOURCES = {
         "c3c0e620825c8cdd0e0ab822687f89b6be65044e97166adf05eb2d60b61319e2",
     "scripts/business_recalc_measure.py": HISTORICAL_EXECUTOR_SHA256,
 }
-SOURCE_CONTRACT_VERSION = "factor02.measurement-sources.v12"
-EXECUTOR_SHA256 = '57df892f77eae2794b60aff2a973f50260701d87f1d86e61d7f0c67b896bca61'
+SOURCE_CONTRACT_VERSION = "factor02.measurement-sources.v13"
+EXECUTOR_SHA256 = '76c4bc5af995451e511ef3662bc85cd0d580935c7a30452b4da9a9869308137e'
 HISTORICAL_V2_PINNED_SOURCES = {
     "scripts/factor02_measurement.py":
         "a50de7e9254bf217e3bc85c197dd01e383caaacfebc0f586dad00b008c67d63b",
@@ -177,7 +177,7 @@ HISTORICAL_V10_PINNED_SOURCES = {
         "5fb811db12751ba0740017df9d3ca107fb8e17713e0f29ba2a8a0ea531793a54"
 }
 
-PINNED_SOURCES = {
+HISTORICAL_V12_PINNED_SOURCES = {
     'scripts/factor02_measurement.py':
         '74d482c1e2668023fe6f6154e5f64a8653a3cf3304c6909dfd7ead792e240464',
     'scripts/factor02_supervisor.py':
@@ -192,6 +192,23 @@ PINNED_SOURCES = {
         '5a7edc5707b5b21a97e711d043dbcff082739699376be88955f74c6c3625f1ca',
     'scripts/factor02_wave_launcher.py':
         'c7f75b52cf17e823749411aba832cde07cf25bb724acc9a4881386ceb304127b',
+}
+
+PINNED_SOURCES = {
+    'scripts/factor02_measurement.py':
+        '19c715e6b46e9ecdcece1553fdf661e97fb0050bc52bd070b0444f9ffa4ebbbb',
+    'scripts/factor02_supervisor.py':
+        'a5c107dcad0ee55a1476f06f29acce4af44d1e4aac25382d4a3c23497f44f4bd',
+    'scripts/business_recalc_measure.py':
+        '76c4bc5af995451e511ef3662bc85cd0d580935c7a30452b4da9a9869308137e',
+    'scripts/factor02_runtime_contract.py':
+        '9e3a584147dd0199b426be5271c4d3fc724c9910065ee772047a37eaa179be6c',
+    'scripts/business_sql_snapshot.py':
+        '04c2807b8de90f862df15b6db740b9c13e4c0f6c6427c89778fe562528af2593',
+    'scripts/v14_test_database.py':
+        '5a7edc5707b5b21a97e711d043dbcff082739699376be88955f74c6c3625f1ca',
+    'scripts/factor02_wave_launcher.py':
+        '4d35d916bfb7e0d2327301e905ebcc4a14c948fc5a68194adf59bde2f1260423',
 }
 
 

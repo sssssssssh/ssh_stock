@@ -925,3 +925,15 @@ S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、R1 V4 execution_auth
 - 两个已消费正式Wave封闭及原资源/证据/备份保留。Docker清单本次只读失败，实时容器/卷身份未验证，阶段B需重新核验；不以查询失败推断资源为0，不擅自重启。新批准文件及最终目录未创建；本阶段不生成8小时候选、不部署批准、不调用Launcher、无业务执行或性能样本。
 - 阶段A完整工程CI和独立审阅通过后，还须负责人明确批准具体新Wave、最终SHA及固定实验范围，才进入新鲜现场、OWNER_CHAT/CODEX_DELEGATED部署及唯一一次正式Launcher。保留28320秒部署/28200秒启动门禁、28800秒总预算、330秒退出、1PG/1卷/9串行App/同时2容器，任何必要失败即停，不补轮或恢复旧Wave。
 - 原30秒Git共享预算、core.autocrlf、PG正式就绪、安全错误报告、真实collect/ResourceGuard/Lease均不修改。最终SHA及实际CI由外置回执绑定，提交时CI_PENDING_AT_COMMIT，不重跑刷绿。NOT_MEASURED、0/9、PERFORMANCE_OPEN及S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、R1 V4 execution_authorized=false保持；不重启Native/全量归档，不进入FACTOR-03。
+
+
+<a id="dec-20261208-factor02-app-full-admission-fix-02"></a>
+
+## DEC-20261208-FACTOR02-APP-FULL-ADMISSION-FIX-02：保持正式关闭，诊断能力不自动授予独立业务权限
+
+- 第三次Wave 16e42bfe-b412-4e0b-b6fc-501fefcb8606的聊天委托部署及authorize双校验成功，原38项部署安全测试通过；原部署超时未准确复现。实际PG及初始ResourceGuard/ADMITTED通过，App先ValueError退出，随后Docker采样失败；业务根0、正式样本0/9，现有安全证据不能确认App接受Lease或底层准确异常语句。该Wave及前两次Wave保持消费封闭，原批准/容器/卷/证据不可复用或改写。
+- 选择修复业务测量入口重复Git检查的换行口径缺陷，使用与现有verify_checkout一致的core.autocrlf=true；实际Git临时仓库同夹具RED/GREEN证明只消除换行误报，内容变化和untracked仍拒绝。此确定性缺陷不等于已确认历史Docker异常；冻结业务算法、500行候选批次、数据库模型、PIT、事务及Publication规则不改。
+- 最小扩展已有失败证据协议：可信main代码对象（含实际__main__）、固定阶段及最后完成阶段；已知安全码仍同时要求可信最内层来源，第三方错误保留可信上层边界但不输出原文。未知类名通用化、失败证据排他写入、FAILED/UNCONFIRMED/RETAINED及原退出机制保持，不以诊断状态作为运行许可。
+- 以固定24b8bdc76历史提交接续v13来源和ASTv3，保留v1–v12/ASTv1/v2原字节；6个合法历史函数修改、6个新增函数，181个旧函数不变，全部8模块193函数逐项验证和违规变更拒绝。静态execution_authorized=false；三个正式源码入口关闭None，不激活第四次Wave。
+- 负责人授权的独立合成Smoke仍要求合法独立身份及真实监督Lease。现有入口绑定正式policy/Wave，不能通过手工构造正式形状记录、修改常量或借用既有批准来运行诊断。因此真实Docker/Smoke停为DIAGNOSTIC_AUTHORIZATION_HOLD/NOT_RUN，资源预算未消费；外置最小独立准入方案须另行审阅，未实现新执行入口。
+- 本次正常工程提交及最终SHA四条CI由外部回执记录，提交时PENDING_AT_COMMIT，不继承24b8bdc76的8972/0/1及90.04%结果，不重跑失败CI或追填自身SHA。S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、R1 V4无执行权、PERFORMANCE_OPEN保持；下一步仅独立审阅，不进入FACTOR-03。

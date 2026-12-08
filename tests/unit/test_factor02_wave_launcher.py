@@ -68,8 +68,84 @@ class SafetyAstContractTests(unittest.TestCase):
                        for name in PROTECTED_SAFETY_MODULES}
         cls.continuation = json.loads(Path("docs/acceptance/factor02_safety_ast_contract_v2.json")
                                       .read_text(encoding="utf-8"))
+        cls.latest = json.loads(Path("docs/acceptance/factor02_safety_ast_contract_v3.json")
+                               .read_text(encoding="utf-8"))
+        cls.previous_current = {name: ast.parse(subprocess.check_output(
+            ["git", "show", cls.latest["baseline_commit"]+":"+name], timeout=5))
+            for name in PROTECTED_SAFETY_MODULES}
+
 
     def assert_module(self, name, tree):
+        prior = self.previous_current[name]
+        old_nodes = qualified_safety_functions(prior)
+        nodes = qualified_safety_functions(tree)
+        allowed = self.latest["authorized_function_changes"].get(name, {})
+        self.assertEqual(set(nodes), set(old_nodes) | {
+            key for key, value in allowed.items() if value["kind"] == "NEW"}, name)
+        for key, node in nodes.items():
+            digest = hashlib.sha256(ast.dump(node, include_attributes=False).encode()).hexdigest()
+            if key in allowed:
+                self.assertEqual(digest, allowed[key]["current_ast_sha256"], (name, key))
+                if key in old_nodes:
+                    self.assertEqual(hashlib.sha256(ast.dump(old_nodes[key],
+                        include_attributes=False).encode()).hexdigest(),
+                        allowed[key]["previous_ast_sha256"], (name, key))
+            else:
+                self.assertEqual(ast.dump(node, include_attributes=False),
+                                 ast.dump(old_nodes[key], include_attributes=False), (name, key))
+
+        def restore(node, prefix=""):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                key = prefix+node.name
+                if key in allowed:
+                    return copy.deepcopy(old_nodes[key]) if key in old_nodes else None
+                prefix = key+"."
+            for field, value in ast.iter_fields(node):
+                if isinstance(value, list):
+                    result = []
+                    for item in value:
+                        if isinstance(item, ast.AST):
+                            restored = restore(item, prefix)
+                            if restored is not None:
+                                result.append(restored)
+                        else:
+                            result.append(item)  # Preserve significant kw_defaults None.
+                    setattr(node, field, result)
+                elif isinstance(value, ast.AST):
+                    setattr(node, field, restore(value, prefix))
+            return node
+        assignments = self.latest["allowed_module_assignments"].get(name, [])
+        def statements(value, changed=False):
+            value = copy.deepcopy(value)
+            if changed:
+                value = restore(value)
+            bindings = {n.targets[0].id: n for n in value.body
+                        if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name)
+                        and n.targets[0].id in assignments}
+            declared = self.latest["module_assignment_ast_sha256"].get(name, {})
+            self.assertEqual(set(declared), set(assignments))
+            for key, hashes in declared.items():
+                expected = hashes["current_ast_sha256" if changed else "previous_ast_sha256"]
+                actual = (hashlib.sha256(ast.dump(bindings[key], include_attributes=False)
+                                        .encode()).hexdigest() if key in bindings else None)
+                self.assertEqual(actual, expected, (name, key))
+            approved = self.latest["authorized_module_statements"].get(name, {})
+            if approved:
+                entry = next(n for n in value.body if isinstance(n, ast.If))
+                expected = approved["__main__"][
+                    "current_ast_sha256" if changed else "previous_ast_sha256"]
+                self.assertEqual(hashlib.sha256(ast.dump(entry, include_attributes=False)
+                                 .encode()).hexdigest(), expected)
+                original = next(n for n in prior.body if isinstance(n, ast.If))
+                value.body[value.body.index(entry)] = copy.deepcopy(original)
+            value.body = [n for n in value.body if not (
+                isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name)
+                and n.targets[0].id in assignments)]
+            return ast.dump(value, include_attributes=False)
+        self.assertEqual(statements(prior), statements(tree, True), name)
+        # Only after the current layer passed, validate unchanged v2 against its
+        # exact historical current source, not a regenerated historical hash.
+        tree = prior
         old = self.historical[name]
         previous = qualified_safety_functions(old)
         current = qualified_safety_functions(tree)
@@ -267,7 +343,7 @@ class SafetyAstContractTests(unittest.TestCase):
                      self.assertRaises(AssertionError):
                     self.assert_module(name, changed)
                 checked += 1
-        self.assertEqual(checked, 187)
+        self.assertEqual(checked, self.latest["current_function_nodes"])
 
     def test_missing_or_extra_module_is_rejected(self):
         for name in PROTECTED_SAFETY_MODULES:
@@ -277,6 +353,17 @@ class SafetyAstContractTests(unittest.TestCase):
                 self.assert_modules(incomplete)
         with self.assertRaises(AssertionError):
             self.assert_modules(dict(self.current, unapproved=ast.parse("")))
+
+    def test_allowed_binding_names_do_not_permit_unreviewed_values(self):
+        for name, assignments in self.latest["allowed_module_assignments"].items():
+            for key in assignments:
+                changed = copy.deepcopy(self.current[name])
+                binding = next(n for n in changed.body if isinstance(n, ast.Assign)
+                               and isinstance(n.targets[0], ast.Name) and n.targets[0].id == key)
+                binding.value = ast.Constant(value=True if isinstance(binding.value, ast.Constant)
+                                             and binding.value.value is None else None)
+                with self.subTest(module=name, binding=key), self.assertRaises(AssertionError):
+                    self.assert_module(name, changed)
 
     def test_unapproved_module_level_assignment_is_rejected(self):
         for name, tree in self.current.items():
@@ -291,8 +378,7 @@ class ApprovalPathTests(unittest.TestCase):
         root = Path(launcher.__file__).absolute().parents[1]
         self.assertEqual(launcher.APPROVAL_ROOT,
                          root.parent/(root.name+".codex_tmp")/"factor02_approvals")
-        self.assertEqual(launcher.APPROVED_SCOPE_PATH,
-                         launcher.APPROVAL_ROOT/(launcher.APPROVED_WAVE_ID+".json"))
+        self.assertIsNone(launcher.APPROVED_SCOPE_PATH)
 
     def test_scope_path_moves_with_each_checkout_without_io(self):
         tree = ast.parse(Path(launcher.__file__).read_text(encoding="utf-8"))
@@ -311,8 +397,7 @@ class ApprovalPathTests(unittest.TestCase):
                 exec(compile(executable, "offline-path-bindings", "exec"), namespace)
                 expected = root.parent/(root.name+".codex_tmp")/"factor02_approvals"
                 self.assertEqual(namespace["APPROVAL_ROOT"], expected)
-                self.assertEqual(namespace["APPROVED_SCOPE_PATH"],
-                                 expected/(launcher.APPROVED_WAVE_ID+".json"))
+                self.assertIsNone(namespace["APPROVED_SCOPE_PATH"])
                 self.assertFalse(expected.exists())
                 locations.append(expected)
             self.assertNotEqual(*locations)
@@ -832,10 +917,9 @@ class ActivationContractTests(unittest.TestCase):
         self.assertEqual(historical["APPROVED_WAVE_ID"], "f129cd9d-a474-42b8-9f35-1e25a6052583")
         self.assertEqual(hashlib.sha256(historical["APPROVED_SCOPE_PATH"].encode()).hexdigest(),
                          "22774ab04be0d37245cf96abde813eb4209296f5633fd6a72f956cc9dafbf933")
-        self.assertEqual(runtime.APPROVED_POLICY_SHA256, runtime.policy_identity())
-        self.assertEqual(launcher.APPROVED_WAVE_ID, "16e42bfe-b412-4e0b-b6fc-501fefcb8606")
-        self.assertEqual(launcher.APPROVED_SCOPE_PATH,
-                         launcher.APPROVAL_ROOT/(launcher.APPROVED_WAVE_ID+".json"))
+        self.assertIsNone(runtime.APPROVED_POLICY_SHA256)
+        self.assertIsNone(launcher.APPROVED_WAVE_ID)
+        self.assertIsNone(launcher.APPROVED_SCOPE_PATH)
         with tempfile.TemporaryDirectory() as directory:
             missing = Path(directory)/"not-deployed.json"
             host = Mock(spec=launcher.Host)
@@ -2158,6 +2242,18 @@ class RootBoundaryTests(unittest.TestCase):
 
 
 class Wave03ActivationTests(unittest.TestCase):
+
+    def setUp(self):
+        wave = "16e42bfe-b412-4e0b-b6fc-501fefcb8606"
+        for module, name, value in (
+            (launcher, "APPROVED_WAVE_ID", wave),
+            (launcher, "APPROVED_SCOPE_PATH", launcher.APPROVAL_ROOT/(wave+".json")),
+            (runtime, "APPROVED_POLICY_SHA256", runtime.policy_identity()),
+        ):
+            guard = patch.object(module, name, value)
+            guard.start()
+            self.addCleanup(guard.stop)
+
     def test_wave03_has_one_new_fixed_uuid4_and_same_reviewed_policy(self):
         self.assertEqual(launcher.APPROVED_WAVE_ID, "16e42bfe-b412-4e0b-b6fc-501fefcb8606")
         self.assertEqual(UUID(launcher.APPROVED_WAVE_ID).version, 4)
@@ -2215,15 +2311,17 @@ class Wave03ActivationTests(unittest.TestCase):
                          .read_text(encoding="utf-8"))
         self.assertEqual(v12["historical_contracts"], dict(v11["historical_contracts"],
                          v11="91acc701273c9cb6b32bd078263ca7a2857ba8ea"))
-        self.assertEqual(v12["schema"], admission.SOURCE_CONTRACT_VERSION)
-        self.assertEqual(v12["sources"], admission.PINNED_SOURCES)
+        self.assertEqual(v12["schema"], "factor02.measurement-sources.v12")
+        self.assertEqual(v12["sources"], admission.HISTORICAL_V12_PINNED_SOURCES)
         self.assertIs(v12["execution_authorized"], False)
         self.assertEqual(v12["purpose"], "OFFLINE_INTEGRITY_ONLY")
         self.assertEqual(v12["prepared_against_commit"],
                          "91acc701273c9cb6b32bd078263ca7a2857ba8ea")
         self.assertIsNone(admission.APPROVED_IMAGE_ALLOWLIST)
         for name, digest in v12["sources"].items():
-            self.assertEqual(hashlib.sha256(Path(name).read_bytes().replace(b"\r\n", b"\n"))
+            self.assertEqual(hashlib.sha256(subprocess.check_output(["git", "show",
+                "24b8bdc76b9c1bc02b02ecfaa89b0c917a4bb6e0:"+name], timeout=5)
+                .replace(b"\r\n", b"\n"))
                              .hexdigest(), digest)
 
 

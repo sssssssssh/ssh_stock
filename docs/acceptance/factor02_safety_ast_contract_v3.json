@@ -1,0 +1,188 @@
+{
+  "schema": "factor02.safety-ast.v3",
+  "purpose": "OFFLINE_INTEGRITY_ONLY",
+  "execution_authorized": false,
+  "baseline_commit": "24b8bdc76b9c1bc02b02ecfaa89b0c917a4bb6e0",
+  "previous_contract": "docs/acceptance/factor02_safety_ast_contract_v2.json",
+  "previous_contract_git_sha256": "93699394f3a858bb2118b205541a5d82a8517da9b8314ac0bf89e9d435e27453",
+  "protected_modules": [
+    "scripts/factor02_measurement.py",
+    "scripts/factor02_supervisor.py",
+    "scripts/business_recalc_measure.py",
+    "scripts/factor02_runtime_contract.py",
+    "scripts/business_sql_snapshot.py",
+    "scripts/v14_test_database.py",
+    "scripts/factor02_wave_launcher.py",
+    "scripts/factor02_cpd_admission.py"
+  ],
+  "historical_function_nodes": 187,
+  "current_function_nodes": 193,
+  "unchanged_historical_function_nodes": 181,
+  "authorized_function_changes": {
+    "scripts/factor02_measurement.py": {
+      "reset_startup": {
+        "kind": "NEW",
+        "previous_ast_sha256": null,
+        "current_ast_sha256": "bd43c396d1c88efd6f4d40c8d32f61de0b8c79593cd90e9415a975ece19117de",
+        "reason": "Fixed safe startup diagnostics and first-failure boundaries; no authority or resource threshold change.",
+        "safety_behavior": "Authorization, identity checks, failure propagation and resource/exit limits unchanged."
+      },
+      "startup_snapshot": {
+        "kind": "NEW",
+        "previous_ast_sha256": null,
+        "current_ast_sha256": "793b9b1310d5be0167ca8b41a011d37ddbd0c46e68cf539cc529db1ae600fa5a",
+        "reason": "Fixed safe startup diagnostics and first-failure boundaries; no authority or resource threshold change.",
+        "safety_behavior": "Authorization, identity checks, failure propagation and resource/exit limits unchanged."
+      },
+      "startup_phase": {
+        "kind": "NEW",
+        "previous_ast_sha256": null,
+        "current_ast_sha256": "82dd7f8b2e051c7cf18785a43f8e3da228e78c9eb1ac1f9bfb3fe43a9baad50c",
+        "reason": "Fixed safe startup diagnostics and first-failure boundaries; no authority or resource threshold change.",
+        "safety_behavior": "Authorization, identity checks, failure propagation and resource/exit limits unchanged."
+      },
+      "executor_failure_details": {
+        "kind": "CHANGED",
+        "previous_ast_sha256": "aabe97175d7349f8b9d321698cacc88a2025ecb13e417402e177b91952c35011",
+        "current_ast_sha256": "89f47c1ec7935542e83ca8aa5fbfafb216ab60ffbbc50406ae4b47db1c3c9042",
+        "reason": "Fixed safe startup diagnostics and first-failure boundaries; no authority or resource threshold change.",
+        "safety_behavior": "Authorization, identity checks, failure propagation and resource/exit limits unchanged."
+      },
+      "executor_failure_details.register": {
+        "kind": "NEW",
+        "previous_ast_sha256": null,
+        "current_ast_sha256": "dc962b73256a66116e262b36d8b550c8e44b3ce5d8b7a2c081e340b4f616f648",
+        "reason": "Fixed safe startup diagnostics and first-failure boundaries; no authority or resource threshold change.",
+        "safety_behavior": "Authorization, identity checks, failure propagation and resource/exit limits unchanged."
+      },
+      "wait_for_supervisor": {
+        "kind": "CHANGED",
+        "previous_ast_sha256": "e28d09a2cae82b2e6085f5d663b6b33c4ef0fbba09521b7bd064754ed669c884",
+        "current_ast_sha256": "753980089f9fb6d385986ed32826694292c5e6485a2e13a7211fb86c95d6371b",
+        "reason": "Fixed safe startup diagnostics and first-failure boundaries; no authority or resource threshold change.",
+        "safety_behavior": "Authorization, identity checks, failure propagation and resource/exit limits unchanged."
+      },
+      "Evidence.phase": {
+        "kind": "CHANGED",
+        "previous_ast_sha256": "d49cdd7ded175c597518a43a38901b0b1f2533d1dea75a59efaafa6729825530",
+        "current_ast_sha256": "551dc8af00029ad606a6f844b56a61b4f951744748f69b1cec595974cfaac18a",
+        "reason": "Fixed safe startup diagnostics and first-failure boundaries; no authority or resource threshold change.",
+        "safety_behavior": "Authorization, identity checks, failure propagation and resource/exit limits unchanged."
+      },
+      "owned_database": {
+        "kind": "CHANGED",
+        "previous_ast_sha256": "3c11937bf26d6c67c57f38bb86dd3b928d6a7d27d8ac940329661df37fb42fae",
+        "current_ast_sha256": "c56e8fc1e6495011cf239966635963cc4c94c4f3af56353e58c257af9b6c28b8",
+        "reason": "Fixed safe startup diagnostics and first-failure boundaries; no authority or resource threshold change.",
+        "safety_behavior": "Authorization, identity checks, failure propagation and resource/exit limits unchanged."
+      }
+    },
+    "scripts/business_recalc_measure.py": {
+      "main": {
+        "kind": "CHANGED",
+        "previous_ast_sha256": "5ef4bfce69d610c9e732ff1c834adf8ade91e3d34d79080115aa5d9fba8d58d0",
+        "current_ast_sha256": "915be3db99c18169fc7d25933b21bdf04e2f122f8e7bf073cc3a2556485c5796",
+        "reason": "Canonical Git status after verified checkout; safe module-entry diagnostics; unchanged business formula and transaction calls.",
+        "safety_behavior": "Authorization, identity checks, failure propagation and resource/exit limits unchanged."
+      },
+      "main.startup": {
+        "kind": "NEW",
+        "previous_ast_sha256": null,
+        "current_ast_sha256": "69edd555cb8203310e0ea6b2460fba93cc140bb27a581f0cf0727aae3a7ff166",
+        "reason": "Canonical Git status after verified checkout; safe module-entry diagnostics; unchanged business formula and transaction calls.",
+        "safety_behavior": "Authorization, identity checks, failure propagation and resource/exit limits unchanged."
+      },
+      "main.argument_error": {
+        "kind": "NEW",
+        "previous_ast_sha256": null,
+        "current_ast_sha256": "35adea0479f0018361a2f862a697357cb5e206041fb661e47f566533d6ea8b64",
+        "reason": "Canonical Git status after verified checkout; safe module-entry diagnostics; unchanged business formula and transaction calls.",
+        "safety_behavior": "Authorization, identity checks, failure propagation and resource/exit limits unchanged."
+      }
+    },
+    "scripts/factor02_runtime_contract.py": {
+      "executor_identity": {
+        "kind": "CHANGED",
+        "previous_ast_sha256": "6645aa5b8f8487d4f07411af4435f1cb02a58bdac7cad63f4cab1f65bfa9d138",
+        "current_ast_sha256": "63f0b15304c0fa187fb816206059fe806b909916f4a3f445ef579301fc6421fb",
+        "reason": "Record existing identity and credential boundaries without changing their predicates.",
+        "safety_behavior": "Authorization, identity checks, failure propagation and resource/exit limits unchanged."
+      }
+    }
+  },
+  "allowed_module_assignments": {
+    "scripts/factor02_measurement.py": [
+      "STARTUP_STAGES",
+      "_startup"
+    ],
+    "scripts/factor02_runtime_contract.py": [
+      "APPROVED_POLICY_SHA256"
+    ],
+    "scripts/factor02_wave_launcher.py": [
+      "APPROVED_WAVE_ID",
+      "APPROVED_SCOPE_PATH"
+    ],
+    "scripts/factor02_cpd_admission.py": [
+      "SOURCE_CONTRACT_VERSION",
+      "EXECUTOR_SHA256",
+      "HISTORICAL_V12_PINNED_SOURCES",
+      "PINNED_SOURCES"
+    ]
+  },
+  "authorized_module_statements": {
+    "scripts/business_recalc_measure.py": {
+      "__main__": {
+        "previous_ast_sha256": "09ed1845f457afcf7fded241277bbd7194dbfaf7dfe44deb9df259add205eb7a",
+        "current_ast_sha256": "f8e30fc8747200818d95302a8f8ba083177927ac6dde3b320097775ae88baaa2",
+        "reason": "Use the existing safe exception-class whitelist in final module-entry output."
+      }
+    }
+  },
+  "current_authorization_state": "CLOSED_NO_FORMAL_WAVE_NO_DIAGNOSTIC_EXECUTION_AUTHORITY",
+  "module_assignment_ast_sha256": {
+    "scripts/factor02_measurement.py": {
+      "STARTUP_STAGES": {
+        "previous_ast_sha256": null,
+        "current_ast_sha256": "ad41914742fa0916439da61d360e9a0d1ca709ea555ed37e81f6ca415250d8f3"
+      },
+      "_startup": {
+        "previous_ast_sha256": null,
+        "current_ast_sha256": "a6a8d3887308edb64b39f25b237f18a9b78b3f7362cace3621754caa4dc709a4"
+      }
+    },
+    "scripts/factor02_runtime_contract.py": {
+      "APPROVED_POLICY_SHA256": {
+        "previous_ast_sha256": "9f73850858c084400a7e2a1096b6601e8d1cb61e7fd0e0e711dd995bf445ac02",
+        "current_ast_sha256": "86a7cf4e1ed8a698674bf6c78df791fe95d0e0cd67cc0e5a907acef2225db5af"
+      }
+    },
+    "scripts/factor02_wave_launcher.py": {
+      "APPROVED_WAVE_ID": {
+        "previous_ast_sha256": "4e2da161e0db369eefdd970d77abf91027070138f76b543482c44af6d7335b70",
+        "current_ast_sha256": "94d34a947d92cb24a6f0339234120b6af967682d12ea740b57572acc12eb8192"
+      },
+      "APPROVED_SCOPE_PATH": {
+        "previous_ast_sha256": "bdb2aaa34b104920b2fd7453e14b09b4f19c218cdf4e2ee02aeec4940a90d9fd",
+        "current_ast_sha256": "21d1a61fe59a2fdbc92175624b2df2efe5de56bf406df5c94a6609620ab686b1"
+      }
+    },
+    "scripts/factor02_cpd_admission.py": {
+      "SOURCE_CONTRACT_VERSION": {
+        "previous_ast_sha256": "64c1d94d75c87d2ab327b678ef4da633370d84c8d530672429099072ed306a89",
+        "current_ast_sha256": "6b3bdea24b7c96a6f03dc798ef5b9c75f3fef6912c59c56c32d6fc8d752bcad9"
+      },
+      "EXECUTOR_SHA256": {
+        "previous_ast_sha256": "cada0bc876d92141fafa050e5c25ee04cdab72d2272f25ac66ad46e873e55646",
+        "current_ast_sha256": "b3d9501791680cc1da6630dc7df3dd889aee5d835a75ded731835280d98629a9"
+      },
+      "HISTORICAL_V12_PINNED_SOURCES": {
+        "previous_ast_sha256": null,
+        "current_ast_sha256": "d151207dad1a78a3a1c89d472874edd7c3931a7b06bc5615864ece21d441d1c7"
+      },
+      "PINNED_SOURCES": {
+        "previous_ast_sha256": "a76af9a10d42921799da0eb4be1f868fb8eaa9ab2e75acc9f55e88d279b7fef6",
+        "current_ast_sha256": "d50db6ffde6a3622fe3e8f88daff7cbf2df7c676bbc5537f25a6e15f404d3afd"
+      }
+    }
+  }
+}

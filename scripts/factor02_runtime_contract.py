@@ -42,7 +42,7 @@ CANDIDATE_POLICY = {
     "lease_lifecycle": "unique-immutable-arm-path-never-reuse-revoked-file",
 }
 # Only a reviewed source change can approve a policy. No CLI/env/config override.
-APPROVED_POLICY_SHA256 = "14931b7c4b0012b7387eb8c1b0cccb6801dfd388f5441c32c943af6ea6ca694c"
+APPROVED_POLICY_SHA256 = None
 CONFIG_FIELDS = ("wave_id", "run_id", "harness_sha", "app_id", "pg_id",
                  "app_image", "pg_image", "scale", "output_name", "marker",
                  "system_identifier", "identity_host_dir", "source_host_dir",
@@ -217,15 +217,22 @@ def verify_checkout(expected, root):
 
 
 def executor_identity(path, run_id, root):
-    verify_identity_mount(path)
-    expected = read_identity(path)
-    require(expected.values()["run_id"] == run_id)
-    verify_checkout(expected, root)
-    value = expected.values()
-    require(os.environ.get("V14_TEST_INSTANCE") == value["marker"]
-            and os.environ.get("V14_TEST_SYSTEM_IDENTIFIER") == value["system_identifier"],
-            "F02_CONTROL_INSTANCE_IDENTITY")
-    prepare_app_environment(run_id)
+    from scripts.factor02_measurement import startup_phase
+
+    with startup_phase("IDENTITY_MOUNT"):
+        verify_identity_mount(path)
+    with startup_phase("EXECUTION_IDENTITY"):
+        expected = read_identity(path)
+        require(expected.values()["run_id"] == run_id)
+    with startup_phase("CHECKOUT"):
+        verify_checkout(expected, root)
+    with startup_phase("ENVIRONMENT"):
+        value = expected.values()
+        require(os.environ.get("V14_TEST_INSTANCE") == value["marker"]
+                and os.environ.get("V14_TEST_SYSTEM_IDENTIFIER") == value["system_identifier"],
+                "F02_CONTROL_INSTANCE_IDENTITY")
+    with startup_phase("CREDENTIAL_VALIDATION"):
+        prepare_app_environment(run_id)
     return expected
 
 

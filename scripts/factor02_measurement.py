@@ -34,11 +34,51 @@ ARMS = {"baseline": (), "input-reuse": (FLAGS[0],), "raw-preflight": (FLAGS[1],)
         "cpu": (FLAGS[2],)}
 SCALES = {(10, 1): (6650, 13), (50, 1): (33250, 13), (150, 3): (105900, 15)}
 scope = ContextVar("factor02_scope", default=("heartbeat_control", "independent_thread"))
+STARTUP_STAGES = frozenset({
+    "ENTRYPOINT", "ARGUMENTS", "EXECUTION_IDENTITY", "IDENTITY_MOUNT", "ENVIRONMENT",
+    "CHECKOUT", "IMAGE_POLICY", "CREDENTIAL_VALIDATION", "LEASE_WAIT", "LEASE_VALIDATION",
+    "PG_IDENTITY", "DATABASE_CONNECTION", "DATABASE_SCHEMA", "SYNTHETIC_DATA_PREPARATION",
+    "BUSINESS_CONFIGURATION", "MEASUREMENT_SETUP", "ROOT_START", "BUSINESS_DISPATCH",
+    "TRANSACTION", "PUBLICATION", "CLEANUP",
+})
+_startup = ContextVar("factor02_startup_diagnostic", default=None)
 
 
 def require(value, code):
     if not value:
         raise ValueError(code)
+
+
+def reset_startup():
+    """Diagnostic state only: never an authorization, identity, lease or retry."""
+    _startup.set(dict(failure_stage="ENTRYPOINT", last_completed_stage=None, failed=False))
+
+
+def startup_snapshot():
+    value = _startup.get() or {}
+    stage = value.get("failure_stage")
+    last = value.get("last_completed_stage")
+    return dict(failure_stage=stage if stage in STARTUP_STAGES else "ENTRYPOINT",
+                last_completed_stage=last if last in STARTUP_STAGES else None)
+
+
+@contextmanager
+def startup_phase(stage):
+    require(stage in STARTUP_STAGES, "F02_DIAGNOSTIC_STAGE")
+    state = _startup.get()
+    if state is None:
+        reset_startup()
+        state = _startup.get()
+    if not state["failed"]:
+        state["failure_stage"] = stage
+    try:
+        yield
+    except BaseException:
+        state["failed"] = True  # Cleanup cannot replace the first failure boundary.
+        raise
+    else:
+        if not state["failed"]:
+            state["last_completed_stage"] = stage
 
 
 def write_new(path, value):
@@ -55,9 +95,13 @@ def write_new(path, value):
 
 def executor_failure_details(error):
     """Fixed startup diagnostics; never serialize exception text or frame locals."""
+    import sys
     from types import CodeType
 
+    from scripts import business_recalc_measure as driver
     from scripts import factor02_runtime_contract as runtime
+
+    database = sys.modules.get("scripts.v14_test_database")
 
     classes = {"ValueError", "RuntimeError", "OSError", "ConnectionError", "TimeoutError",
                "FileNotFoundError", "PermissionError", "TypeError", "KeyError",
@@ -74,13 +118,30 @@ def executor_failure_details(error):
              "F02_CONTROL_INSTANCE_IDENTITY", "F02_CREDENTIAL_FILE",
              "F02_EVIDENCE_PERMISSIONS", "F02_APP_USER", "F02_TRUSTED_IDENTITY_REQUIRED",
              "F02_SUPERVISOR_LEASE", "F02_SUPERVISOR_STALE", "F02_SUPERVISOR_IDENTITY",
-             "F02_HARD_DEADLINE"}
+             "F02_HARD_DEADLINE", "F02_CLEAN_COMMITTED_HARNESS_AND_NEW_OUTPUT_REQUIRED",
+             "F02_MIGRATION_IDENTITY", "F02_EFFECTIVE_FLAGS_MISMATCH", "F02_FIXTURE_IDENTITY",
+             "F02_CLAIM_IDENTITY", "F02_TERMINAL_NOT_SUCCESS", "F02_OUTPUT_IDENTITY",
+             "F02_ARGUMENTS", "V14_EXPLICIT_MARKED_PG17_REQUIRED",
+             "V14_PHYSICAL_INSTANCE_MARKER_MISMATCH", "V14_PHYSICAL_INSTANCE_ID_MISMATCH"}
     locations = {}
     raisers = {require.__code__, runtime.require.__code__}
+
+    def register(function, module, stage):
+        function = getattr(function, "__wrapped__", function)
+        code = getattr(function, "__code__", None)
+        if (code is None or getattr(function, "__module__", None) != module[:-3].replace("/", ".")
+                or Path(code.co_filename).resolve() != Path(__file__).parent.parent/module):
+            return
+        pending = [code]
+        while pending:
+            item = pending.pop()
+            locations[item] = (module, item.co_name, stage)
+            pending.extend(v for v in item.co_consts if isinstance(v, CodeType))
+
     for namespace, module, functions in (
         (globals(), "scripts/factor02_measurement.py", {
-            "configure": "ARGUMENTS", "verify_lease": "LEASE_WAIT",
-            "wait_for_supervisor": "LEASE_WAIT"}),
+            "configure": "ARGUMENTS", "verify_lease": "LEASE_VALIDATION",
+            "wait_for_supervisor": "LEASE_WAIT", "owned_database": "DATABASE_CONNECTION"}),
         (vars(runtime), "scripts/factor02_runtime_contract.py", {
             "validate_identity": "EXECUTION_IDENTITY", "read_identity": "EXECUTION_IDENTITY",
             "_pairs": "EXECUTION_IDENTITY", "verify_identity_mount": "IDENTITY_MOUNT",
@@ -88,20 +149,28 @@ def executor_failure_details(error):
             "prepare_app_environment": "ENVIRONMENT", "require_policy": "IMAGE_POLICY"}),
     ):
         for name, stage in functions.items():
-            code = getattr(namespace.get(name), "__code__", None)
-            if code is not None:
-                locations[code] = (module, name, stage)
-                if name == "verify_checkout":
-                    for nested in code.co_consts:
-                        if isinstance(nested, CodeType) and nested.co_name == "git":
-                            locations[nested] = (module, "git", stage)
-                            raisers.add(nested)
+            register(namespace.get(name), module, stage)
+    register(driver.main, "scripts/business_recalc_measure.py", "ENTRYPOINT")
+    register(getattr(database, "verified_test_url", None),
+             "scripts/v14_test_database.py", "PG_IDENTITY")
+    register(Evidence.phase, "scripts/factor02_measurement.py", "MEASUREMENT_SETUP")
+    # These exact code objects contain approved direct raises. A callback with
+    # the same exception text cannot inherit their trust. CodeType equality also
+    # recognizes this same source loaded by python -m as __main__.
+    raisers.add(driver.main.__code__)
+    raisers.update(c for c, location in locations.items()
+                   if location == ("scripts/factor02_runtime_contract.py", "git", "CHECKOUT"))
+    raisers.update(c for c, location in locations.items()
+                   if location[:2] == ("scripts/business_recalc_measure.py", "argument_error"))
+    raisers.update(c for c, location in locations.items()
+                   if location[:2] == ("scripts/v14_test_database.py", "verified_test_url"))
     detail = dict(error_class=(type(error).__name__ if type(error).__name__ in classes
                                else "Exception"), error_code="F02_STARTUP_OR_EXECUTOR_FAILURE",
                   failure_stage="UNKNOWN", source_module=None,
-                  source_function=None, source_line=None)
+                  source_function=None, source_line=None, last_completed_stage=None)
     frame = error.__traceback__
     origin = None
+    entrypoint_seen = False
     while frame is not None:
         origin = frame.tb_frame.f_code
         location = locations.get(origin)
@@ -109,10 +178,14 @@ def executor_failure_details(error):
             module, function, stage = location
             detail.update(source_module=module, source_function=function,
                           source_line=frame.tb_lineno, failure_stage=stage)
+            entrypoint_seen |= module == "scripts/business_recalc_measure.py"
         frame = frame.tb_next
+    if entrypoint_seen:
+        detail.update(startup_snapshot())
     # A matching prefix or even a forged known code from an untrusted caller
     # is insufficient: provenance must be an actual registered safety code object.
-    if origin in raisers and detail["source_module"] is not None and type(error) is ValueError \
+    if origin in raisers and detail["source_module"] is not None \
+            and type(error) in (ValueError, RuntimeError) \
             and len(error.args) == 1 and type(error.args[0]) is str and error.args[0] in codes:
         detail["error_code"] = error.args[0]
     return detail
@@ -200,10 +273,12 @@ def verify_lease(path, run_id, *, expected, now=time):
 def wait_for_supervisor(path, run_id, *, expected):
     import time as timing
 
-    deadline = monotonic()+10
-    while not Path(path).exists() and monotonic() < deadline:
-        timing.sleep(.2)
-    return verify_lease(path, run_id, expected=expected)
+    with startup_phase("LEASE_WAIT"):
+        deadline = monotonic()+10
+        while not Path(path).exists() and monotonic() < deadline:
+            timing.sleep(.2)
+    with startup_phase("LEASE_VALIDATION"):
+        return verify_lease(path, run_id, expected=expected)
 
 
 def sql_kind(statement, context, stage):
@@ -347,7 +422,14 @@ class Evidence:
     @contextmanager
     def phase(self, domain, stage):
         began, failed = self.clock(), False
-        with area(domain, stage):
+        boundary = {("initialization", "seed"): "SYNTHETIC_DATA_PREPARATION",
+                    ("verification", "input_snapshot"): "SYNTHETIC_DATA_PREPARATION",
+                    ("task_control", "enqueue"): "BUSINESS_DISPATCH",
+                    ("task_control", "claim"): "BUSINESS_DISPATCH",
+                    ("business", "worker.execute"): "BUSINESS_DISPATCH"}.get((domain, stage))
+        from contextlib import nullcontext
+
+        with area(domain, stage), (startup_phase(boundary) if boundary else nullcontext()):
             try:
                 yield
             except BaseException:
@@ -645,7 +727,8 @@ def owned_database(patch, args, state):
     prepare_started = monotonic()
     lease = verify_lease(args.supervisor_lease, args.run_id, expected=args.execution_expected)
     require(lease["harness_sha"] == state["harness_sha"], "F02_HARNESS_MISMATCH")
-    url = verified_test_url()  # Must precede CREATE, Settings and Alembic imports.
+    with startup_phase("PG_IDENTITY"):
+        url = verified_test_url()  # Must precede CREATE, Settings and Alembic imports.
     from alembic import command
     from alembic.config import Config
     from sqlalchemy import create_engine, text
@@ -663,37 +746,40 @@ def owned_database(patch, args, state):
     engine = None
     try:
         verify_lease(args.supervisor_lease, args.run_id, expected=args.execution_expected)
-        with admin.connect() as db:
-            # If the CREATE response is lost, intent remains; never retry/drop.
-            db.execute(text(f'CREATE DATABASE "{name}"'))
-            identity = db.execute(text("SELECT d.oid, r.rolname AS owner FROM pg_database d "
-                "JOIN pg_roles r ON r.oid=d.datdba WHERE d.datname=:name"),
-                {"name": name}).mappings().one()
-            state.update(oid=identity["oid"], owner=identity["owner"])
-            state["postgres_version"] = db.scalar(text("SHOW server_version"))
+        with startup_phase("DATABASE_CONNECTION"):
+            with admin.connect() as db:
+                # If the CREATE response is lost, intent remains; never retry/drop.
+                db.execute(text(f'CREATE DATABASE "{name}"'))
+                identity = db.execute(text("SELECT d.oid, r.rolname AS owner FROM pg_database d "
+                    "JOIN pg_roles r ON r.oid=d.datdba WHERE d.datname=:name"),
+                    {"name": name}).mappings().one()
+                state.update(oid=identity["oid"], owner=identity["owner"])
+                state["postgres_version"] = db.scalar(text("SHOW server_version"))
         write_new(args.output.with_suffix(".db-created.json"), state)
         state["database_create_and_verify_seconds"] = monotonic()-prepare_started
         engine = create_engine(url.set(database=name), hide_parameters=True)
         migration_started = monotonic()
-        with engine.begin() as db:
-            config = Config("alembic.ini")
-            config.attributes["connection"] = db
-            command.upgrade(config, "head")
-            current = db.scalar(text("SELECT version_num FROM alembic_version"))
-            from alembic.script import ScriptDirectory
+        with startup_phase("DATABASE_SCHEMA"):
+            with engine.begin() as db:
+                config = Config("alembic.ini")
+                config.attributes["connection"] = db
+                command.upgrade(config, "head")
+                current = db.scalar(text("SELECT version_num FROM alembic_version"))
+                from alembic.script import ScriptDirectory
 
-            require(ScriptDirectory.from_config(config).get_heads() == [current]
-                    == ["0058_data_publication"], "F02_MIGRATION_IDENTITY")
-            state["alembic_current"] = state["alembic_heads"] = current
+                require(ScriptDirectory.from_config(config).get_heads() == [current]
+                        == ["0058_data_publication"], "F02_MIGRATION_IDENTITY")
+                state["alembic_current"] = state["alembic_heads"] = current
         state["migration_seconds"] = monotonic()-migration_started
         state["admin_and_migration_sql"] = "NOT_MEASURED"
         factory = sessionmaker(bind=engine, expire_on_commit=False)
         patch.setattr("app.core.agent_db.SessionLocal", factory)
         yield factory, engine
     finally:
-        if engine is not None:
-            engine.dispose()
-        admin.dispose()
+        with startup_phase("CLEANUP"):
+            if engine is not None:
+                engine.dispose()
+            admin.dispose()
 
 
 def cleanup_permitted(intent, result, execution, database):

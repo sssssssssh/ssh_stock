@@ -109,10 +109,11 @@ class CheckoutStartupTests(unittest.TestCase):
         self.assertEqual(run.call_count, 1)
 
     def test_consumed_wave_is_closed_before_any_resource_or_approval_read(self):
-        self.assertEqual(runtime.APPROVED_POLICY_SHA256, runtime.policy_identity())
+        self.assertIsNone(runtime.APPROVED_POLICY_SHA256)
         self.assertNotEqual(launcher.APPROVED_WAVE_ID, "d12a4e4f-974b-4ba8-8eb1-abb64bc1f743")
         host = Mock(spec=launcher.Host)
-        with patch.object(launcher, "approved_scope") as approved:
+        with patch.object(runtime, "APPROVED_POLICY_SHA256", runtime.policy_identity()), \
+             patch.object(launcher, "approved_scope") as approved:
             with self.assertRaisesRegex(ValueError, "^F02_WAVE_NOT_AUTHORIZED$"):
                 launcher.Launcher(dict(wave_id="d12a4e4f-974b-4ba8-8eb1-abb64bc1f743"), host).run()
         approved.assert_not_called()

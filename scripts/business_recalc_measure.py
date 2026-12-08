@@ -23,40 +23,56 @@ from time import monotonic, process_time
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--stocks", type=int, default=4)
-    parser.add_argument("--months", type=int, choices=(1, 3, 12), default=1)
-    parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--optimized", action="store_true")
-    parser.add_argument("--profile", action="store_true")
-    parser.add_argument("--candidate-diagnostics", action="store_true")
-    parser.add_argument("--implementation-sha")
-    parser.add_argument("--biz03-once", action="store_true")
-    parser.add_argument("--phase-file", type=Path)
-    parser.add_argument("--factor-02", action="store_true")
-    parser.add_argument("--arm", choices=("baseline", "input-reuse", "raw-preflight", "cpu"))
-    parser.add_argument("--run-id")
-    parser.add_argument("--supervisor-lease", type=Path)
-    parser.add_argument("--execution-identity", type=Path)
-    args = parser.parse_args()
-    if sum(value == "--arm" or value.startswith("--arm=") for value in sys.argv[1:]) > 1:
-        parser.error("only one --arm is allowed")
+    from scripts.factor02_measurement import reset_startup, startup_phase
+
+    reset_startup()
+
+    def startup(stage):
+        return startup_phase(stage) if "--factor-02" in sys.argv else nullcontext()
+
+    with startup("ARGUMENTS"):
+        parser = argparse.ArgumentParser(description=__doc__,
+                                        exit_on_error="--factor-02" not in sys.argv)
+        if "--factor-02" in sys.argv:
+            def argument_error(_message):
+                raise ValueError("F02_ARGUMENTS")
+            parser.error = argument_error
+        parser.add_argument("--stocks", type=int, default=4)
+        parser.add_argument("--months", type=int, choices=(1, 3, 12), default=1)
+        parser.add_argument("--output", type=Path, required=True)
+        parser.add_argument("--optimized", action="store_true")
+        parser.add_argument("--profile", action="store_true")
+        parser.add_argument("--candidate-diagnostics", action="store_true")
+        parser.add_argument("--implementation-sha")
+        parser.add_argument("--biz03-once", action="store_true")
+        parser.add_argument("--phase-file", type=Path)
+        parser.add_argument("--factor-02", action="store_true")
+        parser.add_argument("--arm", choices=("baseline", "input-reuse", "raw-preflight", "cpu"))
+        parser.add_argument("--run-id")
+        parser.add_argument("--supervisor-lease", type=Path)
+        parser.add_argument("--execution-identity", type=Path)
+        args = parser.parse_args()
+        if sum(value == "--arm" or value.startswith("--arm=") for value in sys.argv[1:]) > 1:
+            parser.error("only one --arm is allowed")
     measure = None
     factor02_state = {}
     if args.factor_02:
         from scripts.factor02_measurement import Evidence, configure, wait_for_supervisor, write_new
 
         args.arm = args.arm or "baseline"
-        factor02_state["flags"] = configure(args, os.environ)
-        if Path(".env").exists():
-            raise ValueError("F02_ENV_FILE_FORBIDDEN")
+        with startup("ARGUMENTS"):
+            factor02_state["flags"] = configure(args, os.environ)
+            if Path(".env").exists():
+                raise ValueError("F02_ENV_FILE_FORBIDDEN")
         from scripts.factor02_runtime_contract import executor_identity
 
         args.execution_expected = executor_identity(
             args.execution_identity, args.run_id, Path.cwd())
         wait_for_supervisor(args.supervisor_lease, args.run_id, expected=args.execution_expected)
-        measure = Evidence()
-        measure.watch_supervisor(None, args)  # Also bounds PG connection/CREATE/migration waits.
+        with startup("MEASUREMENT_SETUP"):
+            measure = Evidence()
+            # Also bounds PG connection/CREATE/migration waits.
+            measure.watch_supervisor(None, args)
     elif any((args.arm, args.run_id, args.supervisor_lease, args.execution_identity)):
         parser.error("FACTOR-02 arguments require --factor-02")
     channel = None
@@ -75,7 +91,8 @@ def main():
         parser.error("stocks must be between 1 and 5000")
     from scripts.v14_test_database import verified_test_url
 
-    url = verified_test_url()  # Before importing any business/settings module.
+    with startup("PG_IDENTITY"):
+        url = verified_test_url()  # Before importing any business/settings module.
     os.environ["DATABASE_URL"] = url.render_as_string(hide_password=False)
     os.environ["TUSHARE_TOKEN"] = "synthetic-business-performance"
     os.environ["LLM_ENABLED"] = "false"
@@ -83,65 +100,70 @@ def main():
         os.environ["FACTOR_INPUT_REUSE_ENABLED"] = str(args.optimized).lower()
         os.environ["RAW_PREFLIGHT_BATCH_ENABLED"] = str(args.optimized).lower()
         os.environ["FACTOR_CPU_OPTIMIZATION_ENABLED"] = str(args.optimized).lower()
-    from app.core.config import Settings
+    with startup("BUSINESS_CONFIGURATION"):
+        from app.core.config import Settings
 
-    Settings.model_config = {**Settings.model_config, "env_file": None}
-    import psycopg
-    import pytest
-    from app.core.config import ROOT_DIR, get_settings
-    from app.models import market_data as m
-    from app.models.data_publication import DataPublication
-    from app.models.job import JobRun
-    from app.services.calculation_progress import ProgressStep
-    from app.services.data_publication import MODELS
-    from app.services.job_worker import claim_next_job, execute_claimed_job
-    from app.services.recalculation import create_recalculation_job
-    from sqlalchemy import DateTime, event, insert, text
+        Settings.model_config = {**Settings.model_config, "env_file": None}
+        import psycopg
+        import pytest
+        from app.core.config import ROOT_DIR, get_settings
+        from app.models import market_data as m
+        from app.models.data_publication import DataPublication
+        from app.models.job import JobRun
+        from app.services.calculation_progress import ProgressStep
+        from app.services.data_publication import MODELS
+        from app.services.job_worker import claim_next_job, execute_claimed_job
+        from app.services.recalculation import create_recalculation_job
+        from sqlalchemy import DateTime, event, insert, text
 
-    search_path = list(sys.path)
-    from scripts.publication_candidate_benchmark_v13 import rss_bytes
+        search_path = list(sys.path)
+        from scripts.publication_candidate_benchmark_v13 import rss_bytes
 
-    sys.path[:] = search_path
-    from scripts.v14_test_database import isolated_v14_database
+        sys.path[:] = search_path
+        from scripts.v14_test_database import isolated_v14_database
 
-    head = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-    dirty = bool(subprocess.check_output(["git", "diff", "--name-only"], text=True).strip())
-    if channel:
-        require(head == args.implementation_sha == os.environ.get("BIZ03_TARGET_SHA")
-                and not dirty, "SOURCE_IDENTITY")
-    report = {"schema": "biz-perf-01.v1", "head_sha": head, "dirty_tree": dirty,
-              "optimized": args.optimized, "stocks": args.stocks, "months": args.months,
-              "environment": platform.platform(), "status": "PERFORMANCE_OPEN",
-              "cloud_status": "REAL_CLOUD_RECALC_NOT_AUTHORIZED", "runs": []}
-    source_files = {}
-    canonical_sources = {}
-    for directory in ("backend", "config", "migrations"):
-        for path in sorted((ROOT_DIR / directory).rglob("*")):
-            if path.is_file() and path.suffix in {".py", ".yaml"}:
-                content = path.read_bytes()
-                key = path.relative_to(ROOT_DIR).as_posix()
-                source_files[key] = hashlib.sha256(content).hexdigest()
-                canonical_sources[key] = hashlib.sha256(content.replace(b"\r\n", b"\n")).hexdigest()
-    report["implementation_sources"] = source_files
-    report["implementation_sha256"] = hashlib.sha256(json.dumps(
-        source_files, sort_keys=True).encode()).hexdigest()
-    report["git_text_sources_sha256"] = hashlib.sha256(json.dumps(
-        canonical_sources, sort_keys=True).encode()).hexdigest()
-    if args.implementation_sha is not None:
-        from scripts.business_source_contract import committed_hashes
+    with startup("CHECKOUT"):
+        head = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+        dirty = bool(subprocess.check_output(
+            ["git", "-c", "core.autocrlf=true", "diff", "--name-only"], text=True).strip())
+        if channel:
+            require(head == args.implementation_sha == os.environ.get("BIZ03_TARGET_SHA")
+                    and not dirty, "SOURCE_IDENTITY")
+        report = {"schema": "biz-perf-01.v1", "head_sha": head, "dirty_tree": dirty,
+                  "optimized": args.optimized, "stocks": args.stocks, "months": args.months,
+                  "environment": platform.platform(), "status": "PERFORMANCE_OPEN",
+                  "cloud_status": "REAL_CLOUD_RECALC_NOT_AUTHORIZED", "runs": []}
+        source_files = {}
+        canonical_sources = {}
+        for directory in ("backend", "config", "migrations"):
+            for path in sorted((ROOT_DIR / directory).rglob("*")):
+                if path.is_file() and path.suffix in {".py", ".yaml"}:
+                    content = path.read_bytes()
+                    key = path.relative_to(ROOT_DIR).as_posix()
+                    source_files[key] = hashlib.sha256(content).hexdigest()
+                    canonical_sources[key] = hashlib.sha256(
+                        content.replace(b"\r\n", b"\n")).hexdigest()
+        report["implementation_sources"] = source_files
+        report["implementation_sha256"] = hashlib.sha256(json.dumps(
+            source_files, sort_keys=True).encode()).hexdigest()
+        report["git_text_sources_sha256"] = hashlib.sha256(json.dumps(
+            canonical_sources, sort_keys=True).encode()).hexdigest()
+        if args.implementation_sha is not None:
+            from scripts.business_source_contract import committed_hashes
 
-        if not re.fullmatch(r"[0-9a-f]{40}", args.implementation_sha):
-            raise ValueError("BUSINESS_IMPLEMENTATION_SHA_INVALID")
-        paths = subprocess.check_output(["git", "ls-tree", "-r", "--name-only",
-            args.implementation_sha, "--", "backend", "config", "migrations"], text=True)
-        paths = tuple(p for p in paths.splitlines() if Path(p).suffix in {".py", ".yaml"})
-        if dict(committed_hashes(Path.cwd(), args.implementation_sha, paths)) != canonical_sources:
-            raise ValueError("BUSINESS_IMPLEMENTATION_BYTES_MISMATCH")
-        report["driver_checkout_sha"] = head
-        report["head_sha"] = args.implementation_sha
-        report["implementation_git_bytes_verified"] = True
-    report["harness_sha256"] = hashlib.sha256(Path(__file__).read_bytes().replace(
-        b"\r\n", b"\n")).hexdigest()
+            if not re.fullmatch(r"[0-9a-f]{40}", args.implementation_sha):
+                raise ValueError("BUSINESS_IMPLEMENTATION_SHA_INVALID")
+            paths = subprocess.check_output(["git", "ls-tree", "-r", "--name-only",
+                args.implementation_sha, "--", "backend", "config", "migrations"], text=True)
+            paths = tuple(p for p in paths.splitlines() if Path(p).suffix in {".py", ".yaml"})
+            actual_sources = dict(committed_hashes(Path.cwd(), args.implementation_sha, paths))
+            if actual_sources != canonical_sources:
+                raise ValueError("BUSINESS_IMPLEMENTATION_BYTES_MISMATCH")
+            report["driver_checkout_sha"] = head
+            report["head_sha"] = args.implementation_sha
+            report["implementation_git_bytes_verified"] = True
+        report["harness_sha256"] = hashlib.sha256(Path(__file__).read_bytes().replace(
+            b"\r\n", b"\n")).hexdigest()
     report["observation_limits"] = [
         "loopback, not WAN throughput", "driver execution is not exclusive server CPU",
         "progress rows are delivered rows, not wire bytes", "RSS is process-lifetime peak",
@@ -151,25 +173,28 @@ def main():
     if measure:
         import importlib.metadata
 
-        require_clean = subprocess.check_output(
-            ["git", "status", "--porcelain", "--untracked-files=all"], text=True)
-        if require_clean.strip() or args.output.exists():
-            raise ValueError("F02_CLEAN_COMMITTED_HARNESS_AND_NEW_OUTPUT_REQUIRED")
-        factor02_state.update(harness_sha=head, run_id=args.run_id, status="INCOMPLETE",
-                              business_sha=args.implementation_sha)
-        factor02_state["execution_identity"] = args.execution_expected.values()
-        factor02_state["sources"] = {p: hashlib.sha256(Path(p).read_bytes()).hexdigest()
-            for p in ("scripts/business_recalc_measure.py", "scripts/factor02_measurement.py",
-                      "scripts/factor02_supervisor.py", "scripts/business_sql_snapshot.py",
-                      "scripts/v14_test_database.py", "scripts/factor02_runtime_contract.py")}
-        write_new(args.output.with_suffix(".start.json"), factor02_state)
-        report.update(schema="factor02.measurement.v1", run_id=args.run_id,
-                      theme_coverage="CORE_WITH_THEME_UNAVAILABLE",
-                      cache_state="seed-warmed / OS cache uncontrolled", evaluate_signals=False,
-                      harness_sha=head, factor02=factor02_state)
-        report["dependencies"] = {name: importlib.metadata.version(name)
-            for name in ("pandas", "numpy", "psycopg", "SQLAlchemy", "alembic")}
-        report["python_version"] = platform.python_version()
+        with startup("CHECKOUT"):
+            require_clean = subprocess.check_output(
+                ["git", "-c", "core.autocrlf=true", "status", "--porcelain",
+                 "--untracked-files=all"], text=True)
+            if require_clean.strip() or args.output.exists():
+                raise ValueError("F02_CLEAN_COMMITTED_HARNESS_AND_NEW_OUTPUT_REQUIRED")
+        with startup("MEASUREMENT_SETUP"):
+            factor02_state.update(harness_sha=head, run_id=args.run_id, status="INCOMPLETE",
+                                  business_sha=args.implementation_sha)
+            factor02_state["execution_identity"] = args.execution_expected.values()
+            factor02_state["sources"] = {p: hashlib.sha256(Path(p).read_bytes()).hexdigest()
+                for p in ("scripts/business_recalc_measure.py", "scripts/factor02_measurement.py",
+                          "scripts/factor02_supervisor.py", "scripts/business_sql_snapshot.py",
+                          "scripts/v14_test_database.py", "scripts/factor02_runtime_contract.py")}
+            write_new(args.output.with_suffix(".start.json"), factor02_state)
+            report.update(schema="factor02.measurement.v1", run_id=args.run_id,
+                          theme_coverage="CORE_WITH_THEME_UNAVAILABLE",
+                          cache_state="seed-warmed / OS cache uncontrolled", evaluate_signals=False,
+                          harness_sha=head, factor02=factor02_state)
+            report["dependencies"] = {name: importlib.metadata.version(name)
+                for name in ("pandas", "numpy", "psycopg", "SQLAlchemy", "alembic")}
+            report["python_version"] = platform.python_version()
     monkeypatch = pytest.MonkeyPatch()
     candidate_observer = None
     try:
@@ -180,14 +205,16 @@ def main():
               else isolated_v14_database(monkeypatch)) as (factory, engine):
             # Heartbeat and checkpoint must use the SAME newly-owned test DB.
             monkeypatch.setattr("app.services.job_worker.SessionLocal", factory)
-            settings = get_settings()
-            if measure:
-                from scripts.factor02_measurement import FLAGS
+            with startup("BUSINESS_CONFIGURATION"):
+                settings = get_settings()
+                if measure:
+                    from scripts.factor02_measurement import FLAGS
 
-                if {key: getattr(settings, key) for key in FLAGS} != factor02_state["flags"]:
-                    raise ValueError("F02_EFFECTIVE_FLAGS_MISMATCH")
-                measure.install(monkeypatch, engine)
-                measure.watch_supervisor(factory, args)
+                    if {key: getattr(settings, key) for key in FLAGS} != factor02_state["flags"]:
+                        raise ValueError("F02_EFFECTIVE_FLAGS_MISMATCH")
+                with startup("MEASUREMENT_SETUP"):
+                    measure.install(monkeypatch, engine)
+                    measure.watch_supervisor(factory, args)
             if channel:
                 require(all(getattr(settings, key.lower()) is False for key in (
                     "FACTOR_INPUT_REUSE_ENABLED", "RAW_PREFLIGHT_BATCH_ENABLED",
@@ -291,10 +318,14 @@ def main():
             if measure:
                 from scripts.factor02_measurement import SCALES, verify_lease
 
-                expected = SCALES[args.stocks, args.months]
-                if (report["raw_daily_rows"], len(report["windows"]["factor_chunks"])) != expected:
-                    raise ValueError("F02_FIXTURE_IDENTITY")
-                verify_lease(args.supervisor_lease, args.run_id, expected=args.execution_expected)
+                with startup("BUSINESS_CONFIGURATION"):
+                    expected = SCALES[args.stocks, args.months]
+                    actual = (report["raw_daily_rows"], len(report["windows"]["factor_chunks"]))
+                    if actual != expected:
+                        raise ValueError("F02_FIXTURE_IDENTITY")
+                with startup("LEASE_VALIDATION"):
+                    verify_lease(args.supervisor_lease, args.run_id,
+                                 expected=args.execution_expected)
             from scripts.business_sql_snapshot import RootCounts, build
 
             counts = RootCounts() if channel else Counter()
@@ -451,9 +482,10 @@ def main():
             if channel:
                 channel.begin_root()
             if measure:
-                write_new(args.output.with_suffix(".root-start.json"),
-                          dict(run_id=args.run_id, started_epoch=datetime.now(UTC).timestamp()))
-                measure.begin_root()
+                with startup("ROOT_START"):
+                    write_new(args.output.with_suffix(".root-start.json"),
+                              dict(run_id=args.run_id, started_epoch=datetime.now(UTC).timestamp()))
+                    measure.begin_root()
             with (measure.root_session(args, factory) if measure else factory()) as db:
                 with (measure.phase("task_control", "enqueue") if measure else nullcontext()):
                     if measure:
@@ -497,9 +529,10 @@ def main():
                 if channel:
                     terminal_counts = counts.freeze()
                     root_ended = monotonic()
-                db.expire_all()
-                result = db.get(JobRun, job.id)
-                ledger = db.get(DataPublication, job.id)
+                with startup("PUBLICATION"):
+                    db.expire_all()
+                    result = db.get(JobRun, job.id)
+                    ledger = db.get(DataPublication, job.id)
                 if channel and result.status == "SUCCESS" and ledger is not None \
                         and ledger.state == "PUBLISHED":
                     sql_snapshot = build(terminal_counts, head_sha=head,
@@ -613,7 +646,8 @@ def main():
                                       commit="UNCONFIRMED")
                 factor02_state.setdefault("error_code", "F02_MEASUREMENT_FAILED")
             try:
-                measure.close()
+                with startup("CLEANUP"):
+                    measure.close()
             except Exception as cleanup_error:
                 factor02_state.update(status="FAILED", commit="UNCONFIRMED",
                                       cleanup_error=type(cleanup_error).__name__)
@@ -668,10 +702,17 @@ if __name__ == "__main__":
         except BaseException as exc:
             # Do not expose arbitrary SQLAlchemy/driver traceback in public logs.
             if "--factor-02" in sys.argv:
-                from scripts.factor02_measurement import record_executor_failure
+                from scripts.factor02_measurement import (
+                    executor_failure_details,
+                    record_executor_failure,
+                )
 
                 recorded = record_executor_failure(sys.argv[1:], exc)
-                print(json.dumps(dict(error_class=type(exc).__name__,
+                try:
+                    error_class = executor_failure_details(exc)["error_class"]
+                except Exception:
+                    error_class = "Exception"  # Diagnostic failure never exposes a traceback.
+                print(json.dumps(dict(error_class=error_class,
                                       error_code="F02_STARTUP_OR_EXECUTOR_FAILURE",
                                       failure_recorded=recorded)))
             print("F02_MEASUREMENT_INCOMPLETE" if "--factor-02" in sys.argv

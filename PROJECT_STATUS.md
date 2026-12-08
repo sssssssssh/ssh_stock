@@ -1,3 +1,27 @@
+<a id="factor02-app-full-admission-fix-02-current"></a>
+
+# FACTOR-02：完整App准入诊断整改，独立执行授权待审
+
+唯一任务：**BIZ-PERF-FACTOR-02**。当前子任务 **BIZ-PERF-FACTOR-02-APP-FULL-ADMISSION-FIX-02**；检查点 **CP-D / DIAGNOSTIC_AUTHORIZATION_HOLD / SOURCE_FIXED / FINAL_SHA_CI_PENDING_AT_COMMIT / INDEPENDENT_REVIEW_PENDING**。
+
+第三次正式执行基线24b8bdc76b9c1bc02b02ecfaa89b0c917a4bb6e0四条CI均SUCCESS、8972 passed/0 failed/0 errors/1原有skipped、覆盖率90.04%，仅属于该基线。上一轮仓库外委托部署成功，原20+新增18项授权安全测试通过；历史部署超时未准确复现，根因仍UNCONFIRMED，原10秒限制保持。该Wave 16e42bfe-b412-4e0b-b6fc-501fefcb8606实际调用Launcher一次，PG及初始ResourceGuard通过、ADMITTED曾签发；App随后ValueError退出1，后续cgroup采样CONTAINER_NOT_RUNNING不是底层根因。业务根任务0次、有效正式样本0/9，Wave已消费封闭；App是否实际接受Lease仍无证据，不能从签发反推接受。
+
+本轮确认独立的确定性缺陷：运行时verify_checkout已固定core.autocrlf=true，但业务测量器后续dirty/status重复检查未采用同一口径，CRLF工作树在模拟Linux配置下被误判修改。相同Git夹具RED/GREEN保留真实内容变化及untracked拒绝；修复这两处参数，不跳过洁净检查。第三次实际ValueError的具体语句仍UNCONFIRMED，不将离线反例冒充历史Docker根因。
+
+安全报告覆盖真实main及同源码__main__代码对象、身份/凭据、Lease等待和验证、PG/数据库/迁移、种数、配置和root-start边界；固定阶段/相对模块/可信函数/行号/最后完成阶段，不导出异常原文、traceback、SQL参数或秘密。首个失败阶段不被清理覆盖，原失败状态/排他写入/Lease撤销/业务事务不变。v1–v12及ASTv1/v2原件保持；[v13来源](docs/acceptance/factor02_measurement_sources_v13.json)和[v3保护](docs/acceptance/factor02_safety_ast_contract_v3.json)绑定当前合法修改，固定历史基准24b8bdc76，8模块193函数、181历史节点不变，execution_authorized=false。
+
+三个源码授权入口关闭为None，三次旧正式Wave均拒绝。现有工具只有正式Wave/policy身份及Lease机制，没有严格隔离的诊断运行身份/Lease入口；直接复用正式Supervisor或修改常量签发诊断Lease会越过本任务执行边界。因此本轮真实独立PG/App/Smoke为NOT_RUN / DIAGNOSTIC_AUTHORIZATION_HOLD，未创建诊断资源，7200秒资源预算未启动。最小独立准入方案随外置回执提交审阅，尚未实现或激活；没有伪造授权/Lease，没有恢复旧资源或启动第四次正式Wave。
+
+本次工程结果由最终SHA外置回执绑定；提交时CI_PENDING_AT_COMMIT，不继承基线结果、不为追填自身SHA重复提交。原8973去重节点与原断言保留，当前AST验证先逐函数检查v3全部193节点，再验证原v2历史层，违规修改负例仍覆盖当前全部函数；历史激活测试仅使用限定离线夹具，不能激活真实入口。
+
+PERFORMANCE_BASELINE=NOT_MEASURED；正式样本0/9。S3/S4 BLOCKED；W05 HOLD_REAL_EXECUTION；C2 NOT_ADMITTED；R1 V4 execution_authorized=false；PERFORMANCE_OPEN。停止全量归档及Native开发决定保持，不进入FACTOR-03。下一步先独立审阅整改和诊断准入方案；获得合法独立授权并实际通过一次完整Smoke、Publication、事务与退出后，才考虑第四次正式Wave。
+
+范围见[当前任务](docs/tasks/BIZ-PERF-FACTOR-02-APP-FULL-ADMISSION-FIX-02.md)。
+
+提交前实际验证：455项FACTOR-02定向及699项治理/历史冻结/R6合同通过，0失败/错误/跳过，保留1条原有record_property警告。另一次业务测试收集因宿主缺loguru中断，原日志保留，不安装依赖；业务回归、完整pytest与Ruff使用最终SHA正常CI验收，当前均不预填通过。
+
+## 历史状态与接续记录（LIVE-BASELINE-WAVE-03原文保留）
+
 <a id="factor02-live-baseline-wave-03-current"></a>
 
 # FACTOR-02第三次正式合成基线：阶段A激活及工程验收

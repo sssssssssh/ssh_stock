@@ -1,3 +1,17 @@
+<a id="factor02-app-full-admission-fix-02-progress"></a>
+
+# 当前能力与接续：完整业务准入仍待真实验证
+
+唯一主任务BIZ-PERF-FACTOR-02，当前APP-FULL-ADMISSION-FIX-02，见[当前状态](PROJECT_STATUS.md#factor02-app-full-admission-fix-02-current)。三次正式Wave均消费封闭；第三次委托部署、PG和初始ResourceGuard通过，App随后ValueError，0业务根任务/0正式样本。既有工程CI通过不能替代App接受Lease、数据库准备或完整业务验收。
+
+本轮安全报告补齐入口至root-start边界，并修复重复Git洁净检查遗漏规范化的确定性缺陷；历史实际ValueError根因仍UNCONFIRMED。v13/v3只接续授权函数，原v1–v12/ASTv1/v2及冻结业务保护保持，源码正式授权入口关闭。
+
+独立诊断身份及Lease不能从正式Wave机制自动获得，本轮停在DIAGNOSTIC_AUTHORIZATION_HOLD，真实Smoke NOT_RUN，PERFORMANCE_BASELINE=NOT_MEASURED、正式样本0/9、PERFORMANCE_OPEN。先审阅最小独立授权方案，再验证真实App准入、一次10股票/23交易日Smoke、Job/Publication/事务及安全退出；不得用第四次正式Wave试探。即使以后单次诊断Smoke成功，也不计入九轮正式性能基线或三次输出等价。
+
+长期v1.1能力分级、既有模块复用及性能验收后再部署路线不改。S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、R1 V4 execution_authorized=false保持，不自动进入FACTOR-03。
+
+## 历史路线图原文（LIVE-BASELINE-WAVE-03原文保留）
+
 <a id="factor02-live-baseline-wave-03-progress"></a>
 
 # 当前能力与性能验收接续（第三次合成Wave阶段A）
