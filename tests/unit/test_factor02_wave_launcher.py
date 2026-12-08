@@ -1172,7 +1172,7 @@ class FinalSafetyTests(unittest.TestCase):
                 with patch.object(launcher, "approved_scope", return_value=offline_scope(r)), \
                      patch.object(launcher, "read_record", wraps=launcher.read_record) as reader, \
                      patch("scripts.factor02_runner.execute",
-                           side_effect=lambda *args: real.run()), \
+                           side_effect=lambda *args, real=real: real.run()), \
                      patch.object(sys, "argv", ["launcher", "smoke", "--vhdx", "disk",
                                                "--fallback", "backup"]), \
                      patch("builtins.print") as output:
