@@ -1,3 +1,13 @@
+# 当前阶段：基线7/9，工程故障审阅先行
+
+当前任务[BIZ-PERF-FACTOR-02-BASELINE-01](docs/tasks/BIZ-PERF-FACTOR-02-BASELINE-01.md)，事实见[PROJECT_STATUS](PROJECT_STATUS.md#factor02-baseline-01-current)。测量固定7cbe1c8b：Smoke3/3中位87.792秒、Small3/3中位119.479秒，Medium只有一个250.858秒有效样本。第8臂Lease待发布文件冲突后安全停止，第9臂未启动；PARTIAL_BASELINE，不能标完整九轮基线通过。
+
+先独立审阅当前部分结果及Lease故障，另任务处理最小工程整改；后续正式测量安排须负责人明确。当前只提出因子前置区间、引擎、趋势、读取和Publication的有据候选，不实施业务优化。固定前置区间成本已测，专属源码扫描/Git等根因未确认；单次Medium不外推生产容量。正式性能目标仍PERFORMANCE_OPEN。
+
+v1.1能力分级、性能验收后再部署/现场验证及按需产品功能顺序不变。S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、R1 V4 execution_authorized=false。历史全量归档和Native开发不恢复，旧Wave不重开，FACTOR-03未启动。
+
+## 上轮路线图快照（以下保留原时间语境）
+
 # 当前阶段：Smoke已完成，正式性能基线待独立审阅
 
 当前任务[BIZ-PERF-FACTOR-02-SMOKE-RETEST-01](docs/tasks/BIZ-PERF-FACTOR-02-SMOKE-RETEST-01.md)，唯一事实见[PROJECT_STATUS](PROJECT_STATUS.md#factor02-smoke-retest-current)。efaa2ca工程9021/0/1、90.04%、四条CI成功。真实Smoke两次，第一轮业务成功但退出采样竞争失败，最小修复后第二轮完整SUCCESS/PUBLISHED、事务/输出/OID/安全退出通过。当前提交的工程CI另按实际SHA验收，不能借用前版本绿色。

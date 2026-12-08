@@ -1,3 +1,25 @@
+<a id="factor02-baseline-01-current"></a>
+
+# 空间：正式因子基线部分完成，停止等待独立审阅
+
+唯一任务：**BIZ-PERF-FACTOR-02**。当前子任务 **BIZ-PERF-FACTOR-02-BASELINE-01**；检查点 **PARTIAL_BASELINE / WAVE_CLOSED / INDEPENDENT_REVIEW_PENDING**。只在master工作。
+
+实际测试SHA：7cbe1c8bfb5dd3e7ff8128cb3e22227a06a15d59；冻结业务4f78d02035c55c33bba5f46cbf16a154c1b2ff87，v15/AST v5。测量全程HEAD不变且工作区CLEAN，退出后1748个tracked文件哈希全部一致，未修改源码/配置/迁移/阈值。该测试SHA完整工程9039 passed、0 failed、0 errors、1原有skipped、覆盖率90.04%，四条attempt 1 CI SUCCESS：Main [48014702040](https://github.com/sssssssssh/ssh_stock/actions/runs/48014702040)、A4-1 [48014702199](https://github.com/sssssssssh/ssh_stock/actions/runs/48014702199)、A4-2 [48014702144](https://github.com/sssssssssh/ssh_stock/actions/runs/48014702144)、Publication [48014702232](https://github.com/sssssssssh/ssh_stock/actions/runs/48014702232)。结果不归属于后续文档提交；文档提交SHA/CI另由实际Git与回执绑定，不追填自身SHA循环提交。
+
+唯一Runner baseline调用，Wave 03879378-f654-40dd-aaac-faa1ad5033ae。正式有效样本7/9：Smoke3/3，根87.675/87.792/87.978秒，中位87.792；Small3/3，根121.221/119.479/119.318秒，中位119.479；Medium1/3，唯一有效250.858秒，三轮中位NOT_AVAILABLE。7轮均真实SUCCESS/PUBLISHED、事务CONFIRMED、输出核验和独立退出PASS、主回执确认；Smoke和Small六项输入/输出摘要各三轮一致。Medium只有一个有效样本，不能宣称三轮等价或稳定基线。六优化开关false、250交易日预热/430自然日历史、13/13/15块及原规模不变。
+
+第8臂Medium-2在APP_MONITOR发生FileExistsError / F02_APP_MONITOR_FAILED，未启动业务；第9臂未启动。lease-8.pending残留导致后续排他续写/撤销冲突，正式Lease仍ADMITTED，撤销UNCONFIRMED。首次残留异常未保存，精确根因UNCONFIRMED。App退出137但OOM=false，PG停止、退出CONFIRMED、Wave封闭CONFIRMED；不清理pending、不补轮、不重试、不新建替代Wave。7个业务根有证据，本轮代码未修复。
+
+Small因子中位95.359秒，首次读取前65.996秒、引擎22.933秒；Medium单次179.986/76.580/79.393秒。前置区间由原区间边界推导，包含源码身份验证但专属函数成本未测；不将剩余墙钟归为Python或数据库根因。SQL中位6467/6794，Medium单次10645；驱动1.997/4.189/18.778秒。完整部分结果与优化候选见[基线验收记录](docs/acceptance/BIZ_PERF_FACTOR_02_BASELINE.md#factor02-baseline-01-result)。
+
+新1PG/8App/1卷全部停止保留，同时最多2容器；1466.938/28800秒，原预算未重置，VHDX逻辑/实际增长各512MiB。历史29容器/18卷、全部1748 tracked及stash/backup ref、132份前轮证据保持。正式基线 **PARTIAL_BASELINE（7/9）**，不标完整MEASURED。S3/S4 BLOCKED；W05 HOLD_REAL_EXECUTION；C2 NOT_ADMITTED；R1 V4 execution_authorized=false；PERFORMANCE_OPEN。
+
+下一步交ChatGPT独立审阅部分基线与Lease故障，由负责人另发最小工程整改/后续测量任务；不自动进入FACTOR-03或补齐Medium。Owner凭证取消决定保持，技术Lease/锁/ResourceGuard不降级。固定镜像仅获准隔离合成使用，完整构建链/Registry分发仍NOT_VERIFIED。
+
+入口：[本轮任务](docs/tasks/BIZ-PERF-FACTOR-02-BASELINE-01.md)、[新Agent交接](docs/NEW_AGENT_HANDOFF.md)、[环境恢复](docs/DEVELOPMENT_ENVIRONMENT_SETUP.md)。
+
+## 历史状态与接续记录（原文保留，以下不是当前执行指针）
+
 <a id="factor02-smoke-retest-current"></a>
 <a id="factor02-execution-auth-simplification-current"></a>
 
@@ -23,7 +45,6 @@
 
 入口：[当前任务](docs/tasks/BIZ-PERF-FACTOR-02-SMOKE-RETEST-01.md)、[环境恢复](docs/DEVELOPMENT_ENVIRONMENT_SETUP.md)、[新Agent交接](docs/NEW_AGENT_HANDOFF.md)。
 
-## 历史状态与接续记录（原文保留，以下不是当前执行指针）
 
 <a id="factor02-execution-auth-simplification-snapshot"></a>
 

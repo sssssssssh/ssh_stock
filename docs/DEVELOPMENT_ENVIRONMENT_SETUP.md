@@ -1,6 +1,6 @@
 # 空间：开发环境恢复
 
-本说明以已提交仓库为接续入口。先核对[当前状态](../PROJECT_STATUS.md#factor02-execution-auth-simplification-current)和[任务索引](tasks/README.md)，不照抄历史实验的批准、Wave或资源名称。
+本说明以已提交仓库为接续入口。先核对[当前状态](../PROJECT_STATUS.md#factor02-baseline-01-current)和[任务索引](tasks/README.md)，不照抄历史实验的批准、Wave或资源名称。
 
 ## 1. 获取代码与基础环境
 
@@ -50,9 +50,9 @@ python -B -m scripts.factor02_runner smoke --vhdx "$factor02Vhdx" --fallback "$f
 
 程序验证最终PG服务/marker/system_identifier后，以已有迁移将新合成数据库升级到 `0058_data_publication`，种入10股票/6650 Raw行，250交易日预热/430自然日支撑，运行真实13块因子链、Job及Publication。不要手动在用户数据库运行种数、清库或降级。成功要求SUCCESS/PUBLISHED、事务确认、输出核验和退出证明；Smoke永远不计正式性能样本。
 
-单臂1800秒、根任务900秒、退出预留330秒、数据库增长512MiB、VHDX单臂两类各1GiB；本轮总资源上限7200秒、两类各4GiB、证据128MiB。失败不自动补跑，保留新资源和安全报告。`factor02-active.lock`存在时先查原PID、Wave及退出证据，不删除锁来绕过活动或未知任务。
+单臂1800秒、根任务900秒、退出预留330秒、数据库增长512MiB、VHDX单臂两类各1GiB；具体Smoke累计资源上限以独立任务书为准；不得将历史7200秒额度用于新的执行。失败不自动补跑，保留新资源和安全报告。`factor02-active.lock`存在时先查原PID、Wave及退出证据，不删除锁来绕过活动或未知任务。
 
-正式 `baseline` 子命令使用同一引擎，要求洁净固定提交、当前v15静态源码合同和原九轮计划；本轮不执行该命令。所有历史已消费Wave永不恢复。
+正式 `baseline` 子命令使用同一引擎，要求洁净固定提交、当前v15静态源码合同和原九轮计划；最近基线已执行一次并封闭：有效7/9，见当前状态；本说明不授权新一次调用。所有历史已消费Wave永不恢复。
 
 ## 4. 工程测试与普通产品部署
 
@@ -72,3 +72,8 @@ git diff --check
 ## 5. 验收边界
 
 干净检出能读取文档/找到任务不等于新电脑已经实际运行。CI、Docker镜像构建、真实Smoke、正式性能和生产许可分别判断。不要复制原电脑23个容器、15个卷或临时目录来伪造恢复。保留必要结论在GitHub，原始安全日志可本地保存。
+
+
+## 6. 当前部分基线与恢复边界
+
+测试SHA7cbe1c8b、Wave03879378-f654-40dd-aaac-faa1ad5033ae有效7/9；Smoke/Small各3次，Medium只有1次。第8臂Lease pending残留/撤销UNCONFIRMED，容器已停且Wave封闭，不运行旧命令来补Medium，不删除锁/Lease材料绕过故障。当前先独立审阅后另行工程整改，正式九轮未完整通过。开发可从Git恢复源码和必要结论，不要求复制旧资源；本次后续文档提交不能冒充实际测量SHA。完整固定镜像供应链/跨电脑运行仍未验收。

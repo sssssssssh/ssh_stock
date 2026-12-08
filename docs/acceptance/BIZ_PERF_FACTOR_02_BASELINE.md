@@ -1,3 +1,72 @@
+<a id="factor02-baseline-01-result"></a>
+
+# FACTOR-02 正式基线：PARTIAL_BASELINE（7/9）
+
+本节为当前结果；下方旧授权/未测量记录保留原时间语境，不作为运行指针。实际测试SHA 7cbe1c8bfb5dd3e7ff8128cb3e22227a06a15d59（原完整pytest9039/0/1、90.04%、四条CI成功），固定业务4f78d02035c55c33bba5f46cbf16a154c1b2ff87。当前技术执行方式已由统一Runner取代Owner凭证；本Wave 03879378-f654-40dd-aaac-faa1ad5033ae仅执行一次、已封闭，不恢复或补轮。测量结束前全工作树原哈希未变；本次之后的治理提交不是实际测量版本。
+
+| Arm | 规模 | 股票 / 请求交易日 / 实际Raw日线行 | 根任务秒 | 业务 / 发布 / 事务 |
+| --- | --- | --- | ---: | --- |
+| 1 | Smoke | 10 / 23 / 6650 | 87.675 | SUCCESS / PUBLISHED / CONFIRMED |
+| 2 | Smoke | 10 / 23 / 6650 | 87.792 | SUCCESS / PUBLISHED / CONFIRMED |
+| 3 | Smoke | 10 / 23 / 6650 | 87.978 | SUCCESS / PUBLISHED / CONFIRMED |
+| 4 | Small | 50 / 23 / 33250 | 121.221 | SUCCESS / PUBLISHED / CONFIRMED |
+| 5 | Small | 50 / 23 / 33250 | 119.479 | SUCCESS / PUBLISHED / CONFIRMED |
+| 6 | Small | 50 / 23 / 33250 | 119.318 | SUCCESS / PUBLISHED / CONFIRMED |
+| 7 | Medium | 150 / 64 / 105900 | 250.858 | SUCCESS / PUBLISHED / CONFIRMED |
+| 8 | Medium | 计划150 / 64；未执行输入 | — | FAILED_BEFORE_BUSINESS |
+| 9 | Medium | 计划150 / 64；未执行输入 | — | NOT_STARTED |
+
+Smoke、Small各3/3真实有效且六项输入/输出摘要一致；Medium仅1/3。第8臂准入失败，第9臂NOT_STARTED，整体不是BASELINE_REVIEW_READY。所有7有效轮均SUCCESS/PUBLISHED、事务CONFIRMED、完整输出及独立退出证明、原自有数据库生命周期确认。
+
+| 指标 | Smoke（三轮中位） | Small（三轮中位） | Medium（唯一有效单次） |
+| --- | ---: | ---: | ---: |
+| 根任务秒 | 87.792 | 119.479 | 250.858 |
+| 根进程CPU秒 | 16.353 | 45.383 | 148.629 |
+| 因子包含阶段秒 | 71.981 | 95.359 | 179.986 |
+| 因子首次输入读取前秒 | 65.505 | 65.996 | 76.580 |
+| 因子引擎秒 | 4.914 | 22.933 | 79.393 |
+| 因子输入读取秒 | 1.085 | 4.755 | 16.702 |
+| DataFrame秒（嵌套） | 0.535 | 1.676 | 5.890 |
+| Publication秒 | 5.441 | 5.552 | 7.131 |
+| 趋势阶段秒 | 1.281 | 5.582 | 22.418 |
+| SQL次数 | 6467.000 | 6794.000 | 10645.000 |
+| 驱动execute累计秒 | 1.997 | 4.189 | 18.778 |
+| candidate.lookup秒 | 0.255 | 1.063 | 9.309 |
+| candidate.prepare秒 | 0.126 | 0.422 | 1.531 |
+| candidate.store秒 | 0.636 | 2.336 | 8.413 |
+| Raw输入行/根wall秒 | 75.748 | 278.292 | 422.152 |
+
+
+前两列均三轮独立中位数，Medium明确为单次；无Medium正式中位。Smoke/Small最小–最大根wall分别87.675–87.978、119.318–121.221秒；不得挑最快值。Smoke→Small股票/Raw5倍，根中位1.361倍、SQL1.051倍；Small→Medium只有单次，不能判定稳定增长规律。
+
+## 因子阶段分解与热点（部分结论）
+
+按原区间边界拆分，首次读取前累计中位65.505/65.996秒，Medium单次76.580秒；因子输入读取1.085/4.755/16.702秒，引擎4.914/22.933/79.393秒。Small因子95.359秒的主要剩余成本已定位到首次读取前区间；源码表明包含ExecutionPolicy.verify_source/runtime_source，但独立耗时未测，具体根因SUSPECTED/UNCONFIRMED，不能写成已确认扫描、Python或数据库成本。
+
+按Small有效三轮中位排序的5个实测热点：前置65.996秒（55.24%根wall）、引擎22.933（19.19%）、趋势5.582（4.67%）、Publication5.552（4.65%）、因子读取4.755（3.98%）。这些是计时区间，低层根因另判；不把父factor.total与子项重复排名。Medium单次引擎79.393与前置76.580最大，但不能宣称九轮稳定TOP5完成。
+
+候选lookup166/236/696次；lookup中位0.255/1.063秒、Medium9.309秒，prepare0.126/0.422/1.531，store0.636/2.336/8.413。500行批次检查不是当前Small主导耗时，Medium有增长线索；无参数/重复指纹证据，不能宣称重复查询是根因。SELECT5937/6191/9211次。七轮driver execute、fetchone/fetchmany/fetchall及domain/stage/kind统计、交付行与patch批次已保存安全机器可读结果，未公开原SQL/bind。
+
+App完整生命周期cgroup峰值三轮中位165.32/220.20MiB，Medium单次365.12MiB；进程ru_maxrss三轮中位197.09/255.94MiB，Medium401.87MiB，两个内存口径不能互换。各成功库终态大小中位31.39/91.26MiB，Medium298.74MiB，精确净增长未测。PG复用累计计数，不写成各臂独占峰值。
+
+所有非顶层业务阶段为包含计时，驱动execute、fetch、DataFrame和候选计时与其重叠，不相加。首次读取前区间按每个factor.total.start到其首个read.factors.*.start求差累加；每臂按不重叠区间核对因子阶段全量分解（7/7通过），不是新增函数计时。源码显示该区间包含ExecutionPolicy.verify_source/runtime_source以及少量入口工作；专属扫描/Git/OS等待成本NOT_MEASURED，只列SUSPECTED。数据转换/排序/合并专属耗时、重复SQL指纹、数据库等待、独立PG服务CPU、wire bytes、监督器独立开销及PG/App独立启动耗时NOT_MEASURED。Raw吞吐只是固定输入行/根wall，不等于唯一扫描行或网络吞吐。
+
+App cgroup memory.peak与进程ru_maxrss均为完整进程生命周期计数（含种数/输出核验）；memory.current和top RSS最大值只代表采样最大值。PG复用同一容器，其memory.peak和CPU为整Wave累计，不冒充每臂独占峰值。数据库最终大小有证据，初始库大小缺失，精确净增长NOT_MEASURED。
+
+## 失败及后续门禁
+
+第8臂（Medium-2）在APP_MONITOR记录FileExistsError / F02_APP_MONITOR_FAILED，未进入业务。五份资源样本后留下lease-8.pending（ADMITTED），正式lease-8.json停留在上一份观测；最终撤销仍UNCONFIRMED，supervisor-8.json未形成。renew_lease使用排他pending创建，遗留pending使随后撤销碰撞；monitor_arm最终撤销位于初始准入异常保护之外、结果持久化之前。这解释了FileExistsError逃逸及缺失单臂回执。首次使pending残留的具体replace/guard异常没有保存，ROOT_CAUSE仍UNCONFIRMED；不推断为Windows共享冲突、权限或Docker故障。App日志为空。未做复现、源码修改、续租、pending删除、重试或新Wave。
+
+App-8退出137、OOMKilled=false、PID0，PG退出0/PID0，Launcher退出CONFIRMED、Wave封闭CONFIRMED、运行锁正常释放；Lease撤销失败与容器停止确认分别记录。ADMITTED旧文件仍保留，不声称已撤销，不授予任何恢复权。无arm-8.start/db-intent/db-created/root-start/root/业务结果记录，7个业务根任务有证据，第9臂未创建。
+
+资源总退出1466.938/28800秒，两类VHDX累计各512MiB，1PG/8App/1卷均停保留，同时峰值2容器，无OOM或重启。历史29容器/18卷、1748个tracked原文件、stash/backup ref及132份前轮证据未变。正式数据已部分记录（7/9），完整基线未完成，不标整体MEASURED或性能目标PASS。
+
+下一步独立审阅当前部分证据与Lease故障；获单独任务后才最小修复工程问题并明确后续测量安排，不恢复本Wave。FACTOR-03建议仅候选：先有限归因身份检查，再评估现有CPU/输入复用开关及趋势、发布热点；当前无业务优化，金融/PIT/事务/预热/发布和原安全负例均保持。S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、R1 V4 execution_authorized=false、PERFORMANCE_OPEN。详见[任务](../tasks/BIZ-PERF-FACTOR-02-BASELINE-01.md)。
+
+---
+
+## 历史基线接续原文（以下不是当前执行入口）
+
 <a id="factor02-live-baseline-wave-02-current"></a>
 
 # FACTOR-02第二次正式合成基线：源码激活，等待最终SHA工程验收及独立运行批准

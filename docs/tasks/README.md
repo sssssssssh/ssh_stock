@@ -1,3 +1,17 @@
+<a id="factor02-baseline-01-current"></a>
+
+# 当前任务入口：正式九轮基线部分完成
+
+唯一任务：**BIZ-PERF-FACTOR-02**。当前子任务 **BIZ-PERF-FACTOR-02-BASELINE-01**。任务：[正式基线](BIZ-PERF-FACTOR-02-BASELINE-01.md)，当前事实：[PROJECT_STATUS](../../PROJECT_STATUS.md#factor02-baseline-01-current)。
+
+固定测试7cbe1c8bfb5dd3e7ff8128cb3e22227a06a15d59（9039/0/1、90.04%、四CI SUCCESS）；退出前代码及工作区始终不变。唯一新Wave03879378-f654-40dd-aaac-faa1ad5033ae，有效7/9：Smoke3/3中位87.792秒，Small3/3中位119.479秒，Medium1/3单次250.858秒、无正式三轮中位。7轮SUCCESS/PUBLISHED、事务/输出/退出通过，两个完整规模输出一致。
+
+第8臂FileExistsError / F02_APP_MONITOR_FAILED、Lease pending残留/撤销UNCONFIRMED；首次残留根因UNCONFIRMED。App8/PG实际停止且Wave封闭；无第8臂业务、无第9臂，无重试/补轮/替代Wave。现为PARTIAL_BASELINE / REVIEW_PENDING；先独立审阅，再另行工程整改及明确测量安排，不启动FACTOR-03。
+
+S3/S4 BLOCKED；W05 HOLD_REAL_EXECUTION；C2 NOT_ADMITTED；R1 V4 execution_authorized=false；PERFORMANCE_OPEN。前轮Smoke失败/成功及所有历史资源和证据保留；原Owner凭证不恢复，技术Lease和资源保护不能解除。后续文档提交与实际测试SHA分别验收。
+
+## 历史任务与接续原文（非当前指针）
+
 <a id="factor02-smoke-retest-current"></a>
 <a id="factor02-execution-auth-simplification-current"></a>
 
@@ -9,7 +23,6 @@
 
 S3/S4 BLOCKED；W05 HOLD_REAL_EXECUTION；C2 NOT_ADMITTED；R1 V4 execution_authorized=false；PERFORMANCE_OPEN。正式基线NOT_MEASURED、0/9。下一步完成本轮工程验收并交独立审阅，再明确安排正式九轮Baseline；不自动启动，不进入FACTOR-03。重复Owner凭证已取消，技术身份、隔离、运行锁、Lease、ResourceGuard及原预算保持；历史资源/证据保留。
 
-## 历史任务与接续原文（非当前指针）
 
 <a id="factor02-execution-auth-simplification-snapshot"></a>
 

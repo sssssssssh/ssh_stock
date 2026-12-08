@@ -966,3 +966,14 @@ Wave只负责唯一批次、计划、样本追溯及防重复；Lease只负责�
 第二轮Wave17ae7113全链COMPLETE，真实SUCCESS/PUBLISHED、事务/输出/OID/退出核验通过；独立证明后仅本轮成功合成库按原合同清理，2PG/2App/2卷均停止保留，第三次未用，历史25容器/16卷和备份不改。根83.093秒、因子总68.064秒、SQL6467次/驱动1.787秒、Publication5.085秒仅为单次Smoke观测；包含计时及未归因等待不宣称CPU/数据库根因，正式0/9、NOT_MEASURED、PERFORMANCE_OPEN。
 
 静态v15/AST v5接续9模块201函数，旧v1–v14和AST v1–v4保留；金融算法/数据库结构/业务身份和资源门槛不改。18项退出回归及493项定向通过；最终SHA工程CI由实际Actions与外置回执绑定，提交时PENDING_AT_COMMIT，不冒用父版本结果或重跑刷绿。完成后交独立审阅，再另行明确正式Baseline；S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED、R1 V4 execution_authorized=false保持，不进入FACTOR-03。
+
+
+<a id="dec-20261208-factor02-baseline-01"></a>
+
+## DEC-20261208-FACTOR02-BASELINE-01：保留七个有效样本，Lease失败后不补轮
+
+负责人授权固定7cbe1c8b干净版本、统一Runner一次串行九轮、原8小时和资源合同；不恢复Owner凭证、不改源码或提前优化。本轮实际Wave03879378-f654-40dd-aaac-faa1ad5033ae，Smoke3/3、Small3/3、Medium1/3，七轮完整SUCCESS/PUBLISHED及事务/输出/退出确认；相应中位87.792/119.479秒，Medium唯一250.858秒不作三轮中位。
+
+第8臂APP_MONITOR的FileExistsError及Lease待发布文件残留导致继续/撤销失败；首次残留底层异常未保存，保持UNCONFIRMED。Wave安全封闭，App8退出137但无OOM，PG停止，Lease撤销UNCONFIRMED单独保留，不删除pending或伪报撤销。选择PARTIAL_BASELINE、保留7样本、停止第9臂，遵守不补轮/重试/热修规则。原29容器/18卷、1748原tracked、备份引用及历史证据保护。
+
+因子首次读取前固定区间占Small根wall约55.24%，但具体源码扫描/Git成本无独立计时，不以推断冒充根因；500行候选查询不是该规模已确认主要瓶颈。先独立审阅工程故障与部分基线，另行明确最小修复及测量安排，FACTOR-03仅候选设计。PERFORMANCE_OPEN及原S3/S4、W05、C2/R1安全状态不变；不重启Native/历史归档。测试SHA与本次后续文档提交分开，实际文档CI由外部回执绑定，不追填自身SHA。

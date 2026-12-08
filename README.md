@@ -1,8 +1,10 @@
 # 空间：开发与接续入口
 
-当前代码版本以本仓库 `git rev-parse HEAD` 和GitHub master为准；当前唯一任务及最新已验收结果见[PROJECT_STATUS](PROJECT_STATUS.md#factor02-execution-auth-simplification-current)。新电脑按[环境恢复](docs/DEVELOPMENT_ENVIRONMENT_SETUP.md)准备，Agent按[交接说明](docs/NEW_AGENT_HANDOFF.md)接续，不需要复制旧容器或临时目录。
+当前版本以Git HEAD和GitHub master为准；唯一任务见[PROJECT_STATUS](PROJECT_STATUS.md#factor02-baseline-01-current)及[任务索引](docs/tasks/README.md#factor02-baseline-01-current)。新电脑按[环境恢复](docs/DEVELOPMENT_ENVIRONMENT_SETUP.md)准备，Agent按[交接说明](docs/NEW_AGENT_HANDOFF.md)接续，不依赖历史聊天。
 
-FACTOR-02合成验证统一使用 `python -m scripts.factor02_runner smoke` 或 `baseline`，并显式提供实际Docker `--vhdx` 与独立物理卷 `--fallback`；完整前提和命令见环境恢复。任务书代表执行意图，不要求Owner Approval文件；程序自动检查身份、隔离、锁、资源和期限。真实Smoke已完成一次完整成功复验，次数和结果见当前状态；正式九轮Baseline尚未执行、NOT_MEASURED、0/9、PERFORMANCE_OPEN，不自动启动，不访问生产或TuShare。
+FACTOR-02正式基线在固定7cbe1c8b上部分完成：Smoke3/3中位87.792秒、Small3/3中位119.479秒，Medium1/3单次250.858秒。第8臂Lease待发布文件冲突后安全停止，撤销UNCONFIRMED，Wave已封闭，第9臂未启动。PARTIAL_BASELINE（7/9），不是完整性能验收；详细数据及限制见[验收记录](docs/acceptance/BIZ_PERF_FACTOR_02_BASELINE.md#factor02-baseline-01-result)。
+
+统一入口仍为factor02_runner smoke/baseline，明确任务即执行意图，无Owner凭证；源码/策略/数据库/容器身份、锁、Lease、资源和超时保护仍强制。当前先独立审阅Lease故障与部分基线，不补轮、不恢复历史Wave、不自动进入FACTOR-03、生产或TuShare。PERFORMANCE_OPEN及S3/S4 BLOCKED、W05 HOLD_REAL_EXECUTION、C2 NOT_ADMITTED保持。
 
 ## 历史说明与现有产品运行文档（生产操作仍需明确授权）
 
