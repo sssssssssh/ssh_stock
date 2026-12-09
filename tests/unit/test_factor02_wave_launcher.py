@@ -73,8 +73,10 @@ class SafetyAstContractTests(unittest.TestCase):
         cls.previous_current = {name: ast.parse(subprocess.check_output(
             ["git", "show", cls.latest["baseline_commit"]+":"+name], timeout=5))
             for name in PROTECTED_SAFETY_MODULES}
-        execution_path = Path("docs/acceptance/factor02_safety_ast_contract_v8.json")
+        execution_path = Path("docs/acceptance/factor02_safety_ast_contract_v9.json")
         cls.execution_contract = json.loads(execution_path.read_text(encoding="utf-8"))
+        cls.v8_contract = json.loads(Path("docs/acceptance/factor02_safety_ast_contract_v8.json")
+                                     .read_text(encoding="utf-8"))
         cls.v7_contract = json.loads(Path("docs/acceptance/factor02_safety_ast_contract_v7.json")
                                      .read_text(encoding="utf-8"))
         cls.v6_contract = json.loads(Path("docs/acceptance/factor02_safety_ast_contract_v6.json")
@@ -83,8 +85,11 @@ class SafetyAstContractTests(unittest.TestCase):
                                     .read_text(encoding="utf-8"))
         cls.v4_contract = json.loads(Path("docs/acceptance/factor02_safety_ast_contract_v4.json")
                                     .read_text(encoding="utf-8"))
-        cls.v7_current = {name: ast.parse(subprocess.check_output(
+        cls.v8_current = {name: ast.parse(subprocess.check_output(
             ["git", "show", cls.execution_contract["baseline_commit"]+":"+name], timeout=5))
+            for name in PROTECTED_SAFETY_MODULES}
+        cls.v7_current = {name: ast.parse(subprocess.check_output(
+            ["git", "show", cls.v8_contract["baseline_commit"]+":"+name], timeout=5))
             for name in PROTECTED_SAFETY_MODULES}
         cls.v6_current = {name: ast.parse(subprocess.check_output(
             ["git", "show", cls.v7_contract["baseline_commit"]+":"+name], timeout=5))
@@ -106,6 +111,15 @@ class SafetyAstContractTests(unittest.TestCase):
                          .hexdigest(), fixed["current_ast_sha256"], name)
         self.assertEqual({key: hashlib.sha256(ast.dump(node, include_attributes=False)
             .encode()).hexdigest() for key,node in qualified_safety_functions(tree).items()},
+            fixed["functions"], name)
+        v8_prev = self.v8_current[name]
+        self.assertEqual(hashlib.sha256(ast.dump(v8_prev, include_attributes=False).encode())
+                         .hexdigest(), fixed["previous_ast_sha256"], name)
+        fixed = self.v8_contract["modules"][name]
+        self.assertEqual(hashlib.sha256(ast.dump(v8_prev, include_attributes=False).encode())
+                         .hexdigest(), fixed["current_ast_sha256"], name)
+        self.assertEqual({key: hashlib.sha256(ast.dump(node, include_attributes=False)
+            .encode()).hexdigest() for key,node in qualified_safety_functions(v8_prev).items()},
             fixed["functions"], name)
         v7_prev = self.v7_current[name]
         self.assertEqual(hashlib.sha256(ast.dump(v7_prev, include_attributes=False).encode())

@@ -1,6 +1,7 @@
 """Deterministic RED/GREEN tests for FACTOR-02 database exit session drain."""
 
 import json
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -407,6 +408,151 @@ class CleanupSessionDrainTests(unittest.TestCase):
         self.assertTrue((primary / "wave.blocked.json").is_file())
         self.assertTrue((primary / "supervisor-1.json").is_file())
         self.assertEqual(runtime.BUSINESS_SHA, measurement.BASE)
+
+    def test_drain_fails_immediately_when_already_past_deadline_before_query(self):
+        clock = _FakeClock(1000.0)
+        calls = []
+
+        def query(sql, db):
+            calls.append((sql, db))
+            return json.dumps([])
+
+        obs = self._observer(query)
+        # deadline - 40 == 1000.0 == started -> zero remaining budget before query
+        with self.assertRaisesRegex(ValueError, "^F02_DATABASE_SESSION_DRAIN_TIMEOUT$"):
+            obs._drain_database_sessions(self.db_name, 1040.0, clock=clock, sleep=clock.sleep)
+        self.assertEqual(len(calls), 0)
+        self.assertEqual(obs.last_session_drain["status"], "TIMEOUT")
+
+    def test_drain_query_crossing_deadline_returns_timeout_not_confirmed(self):
+        clock = _FakeClock(1000.0)
+
+        def slow_zero_query(_sql, _db):
+            clock.now += 10.2  # crosses 1010.0 during the query
+            return json.dumps([])
+
+        obs = self._observer(slow_zero_query)
+        with self.assertRaisesRegex(ValueError, "^F02_DATABASE_SESSION_DRAIN_TIMEOUT$"):
+            obs._drain_database_sessions(self.db_name, 1200.0, clock=clock, sleep=clock.sleep)
+        self.assertEqual(obs.last_session_drain["status"], "TIMEOUT")
+        self.assertEqual(obs.last_session_drain["zero_confirmations"], 0)
+
+    def test_drain_second_zero_confirmation_crossing_deadline_never_confirms(self):
+        clock = _FakeClock(1000.0)
+        call_num = [0]
+
+        def query(_sql, _db):
+            call_num[0] += 1
+            if call_num[0] == 1:
+                clock.now = 1009.5
+                return json.dumps([])
+            # Second zero confirmation finishes at 1010.05 > 1010.0
+            clock.now = 1010.05
+            return json.dumps([])
+
+        obs = self._observer(query)
+        with self.assertRaisesRegex(ValueError, "^F02_DATABASE_SESSION_DRAIN_TIMEOUT$"):
+            obs._drain_database_sessions(self.db_name, 1200.0, clock=clock, sleep=clock.sleep)
+        self.assertEqual(call_num[0], 2)
+        self.assertEqual(obs.last_session_drain["status"], "TIMEOUT")
+
+    def test_drain_binds_docker_deadline_to_stricter_budget_and_restores_context(self):
+        clock = _FakeClock(1000.0)
+        observed_deadlines = []
+
+        def query(_sql, _db):
+            observed_deadlines.append(supervisor.DOCKER_DEADLINE.get())
+            return json.dumps([])
+
+        obs = self._observer(query)
+        # Outer DOCKER_DEADLINE looser (5000.0) -> capped to drain_deadline (1010.0)
+        tok = supervisor.DOCKER_DEADLINE.set(5000.0)
+        try:
+            drain = obs._drain_database_sessions(
+                self.db_name, 1200.0, clock=clock, sleep=clock.sleep
+            )
+            self.assertEqual(drain["status"], "CONFIRMED")
+            self.assertEqual(observed_deadlines, [1010.0, 1010.0])
+            self.assertEqual(supervisor.DOCKER_DEADLINE.get(), 5000.0)
+        finally:
+            supervisor.DOCKER_DEADLINE.reset(tok)
+
+        # Outer DOCKER_DEADLINE tighter (1003.0) -> takes tighter 1003.0 and restores on error
+        observed_deadlines.clear()
+        clock2 = _FakeClock(1000.0)
+        obs2 = self._observer(
+            lambda _s, _d: (
+                observed_deadlines.append(supervisor.DOCKER_DEADLINE.get()),
+                json.dumps([{"backend_type": "client backend", "count": 1}]),
+            )[1]
+        )
+        tok2 = supervisor.DOCKER_DEADLINE.set(1003.0)
+        try:
+            with self.assertRaisesRegex(ValueError, "^F02_DATABASE_SESSION_DRAIN_TIMEOUT$"):
+                obs2._drain_database_sessions(
+                    self.db_name, 1200.0, clock=clock2, sleep=clock2.sleep
+                )
+            self.assertTrue(all(d == 1003.0 for d in observed_deadlines))
+            self.assertLessEqual(clock2() - 1000.0, 3.0 + 1e-6)
+            self.assertEqual(supervisor.DOCKER_DEADLINE.get(), 1003.0)
+        finally:
+            supervisor.DOCKER_DEADLINE.reset(tok2)
+
+    def test_drain_query_timeout_preserves_docker_diagnostic_and_restores_context(self):
+        clock = _FakeClock(1000.0)
+        diag = dict(
+            failure_stage="CLEANUP", docker_operation="exec_psql", target_role="PG",
+            return_code=None, elapsed_ms=1000.0, timeout_ms=1000.0,
+            stdout_bytes=0, stderr_bytes=0, stderr_sha256=None, stderr_class="TIMEOUT",
+        )
+
+        def timeout_query(_sql, _db):
+            err = subprocess.TimeoutExpired("docker", 1.0)
+            err.factor02_docker_diagnostic = diag
+            raise err
+
+        obs = self._observer(timeout_query)
+        self.assertIsNone(supervisor.DOCKER_DEADLINE.get())
+        with self.assertRaises(ValueError) as ctx:
+            obs._drain_database_sessions(self.db_name, 1200.0, clock=clock, sleep=clock.sleep)
+        self.assertEqual(ctx.exception.args, ("F02_DATABASE_SESSION_DRAIN_TIMEOUT",))
+        self.assertEqual(getattr(ctx.exception, "factor02_docker_diagnostic", None), diag)
+        self.assertEqual(obs.last_session_drain["status"], "TIMEOUT")
+        self.assertIsNone(supervisor.DOCKER_DEADLINE.get())
+
+    def test_drain_observation_failure_preserves_original_failure_even_past_deadline(self):
+        clock = _FakeClock(1000.0)
+        diag = dict(
+            failure_stage="CLEANUP", docker_operation="exec_psql", target_role="PG",
+            return_code=2, elapsed_ms=50.0, timeout_ms=5000.0,
+            stdout_bytes=0, stderr_bytes=12, stderr_sha256="a" * 64,
+            stderr_class="CONTAINER_NOT_RUNNING",
+        )
+
+        def fail_query(_sql, _db):
+            clock.now += 11.0
+            err = ValueError("F02_DOCKER_UNAVAILABLE")
+            err.factor02_docker_diagnostic = diag
+            raise err
+
+        obs = self._observer(fail_query)
+        with self.assertRaises(ValueError) as ctx:
+            obs._drain_database_sessions(self.db_name, 1200.0, clock=clock, sleep=clock.sleep)
+        self.assertEqual(ctx.exception.args, ("F02_DATABASE_SESSION_OBSERVATION_FAILED",))
+        self.assertEqual(getattr(ctx.exception, "factor02_docker_diagnostic", None), diag)
+        self.assertEqual(obs.last_session_drain["status"], "OBSERVATION_FAILED")
+
+    def test_drain_f02_deadline_from_docker_maps_to_drain_timeout_and_restores_context(self):
+        clock = _FakeClock(1000.0)
+        obs = self._observer(lambda _sql, _db: (_ for _ in ()).throw(ValueError("F02_DEADLINE")))
+        tok = supervisor.DOCKER_DEADLINE.set(4200.0)
+        try:
+            with self.assertRaisesRegex(ValueError, "^F02_DATABASE_SESSION_DRAIN_TIMEOUT$"):
+                obs._drain_database_sessions(self.db_name, 1200.0, clock=clock, sleep=clock.sleep)
+            self.assertEqual(obs.last_session_drain["status"], "TIMEOUT")
+            self.assertEqual(supervisor.DOCKER_DEADLINE.get(), 4200.0)
+        finally:
+            supervisor.DOCKER_DEADLINE.reset(tok)
 
 
 if __name__ == "__main__":

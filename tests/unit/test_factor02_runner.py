@@ -229,7 +229,7 @@ class CurrentSourceContractTests(unittest.TestCase):
         )
 
         contract = json.loads(
-            Path("docs/acceptance/factor02_safety_ast_contract_v8.json").read_text(encoding="utf-8")
+            Path("docs/acceptance/factor02_safety_ast_contract_v9.json").read_text(encoding="utf-8")
         )
         self.assertEqual(
             set(contract["modules"]), set(PROTECTED_SAFETY_MODULES) | {"scripts/factor02_runner.py"}
@@ -260,7 +260,7 @@ class CurrentSourceContractTests(unittest.TestCase):
         from scripts import factor02_cpd_admission as admission
 
         latest = json.loads(
-            Path("docs/acceptance/factor02_measurement_sources_v18.json").read_text(
+            Path("docs/acceptance/factor02_measurement_sources_v19.json").read_text(
                 encoding="utf-8"
             )
         )
@@ -272,11 +272,18 @@ class CurrentSourceContractTests(unittest.TestCase):
                 digest,
                 name,
             )
+        for path in ("docs/acceptance/factor02_measurement_sources_v18.json",
+                     "docs/acceptance/factor02_safety_ast_contract_v8.json"):
+            self.assertEqual(Path(path).read_bytes().replace(b"\r\n", b"\n"),
+                subprocess.check_output(["git", "show",
+                    latest["prepared_against_commit"]+":"+path], timeout=5))
+        v18 = json.loads(Path("docs/acceptance/factor02_measurement_sources_v18.json")
+                         .read_text(encoding="utf-8"))
         for path in ("docs/acceptance/factor02_measurement_sources_v17.json",
                      "docs/acceptance/factor02_safety_ast_contract_v7.json"):
             self.assertEqual(Path(path).read_bytes().replace(b"\r\n", b"\n"),
                 subprocess.check_output(["git", "show",
-                    latest["prepared_against_commit"]+":"+path], timeout=5))
+                    v18["prepared_against_commit"]+":"+path], timeout=5))
         v17 = json.loads(Path("docs/acceptance/factor02_measurement_sources_v17.json")
                          .read_text(encoding="utf-8"))
         for path in ("docs/acceptance/factor02_measurement_sources_v16.json",

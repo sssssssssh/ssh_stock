@@ -28,8 +28,8 @@ HISTORICAL_PINNED_SOURCES = {
         "c3c0e620825c8cdd0e0ab822687f89b6be65044e97166adf05eb2d60b61319e2",
     "scripts/business_recalc_measure.py": HISTORICAL_EXECUTOR_SHA256,
 }
-SOURCE_CONTRACT_VERSION = 'factor02.measurement-sources.v18'
-EXECUTOR_SHA256 = 'bc555e78699bef3ce6f62b05c6f0845082bdd0128b964db066a4c6e77f74fa89'
+SOURCE_CONTRACT_VERSION = 'factor02.measurement-sources.v19'
+EXECUTOR_SHA256 = '98fa12cff81506f0457939f75aa4ea742fba8010ca8a2f2e971a90fb802ae034'
 HISTORICAL_V2_PINNED_SOURCES = {
     "scripts/factor02_measurement.py":
         "a50de7e9254bf217e3bc85c197dd01e383caaacfebc0f586dad00b008c67d63b",
@@ -212,21 +212,21 @@ HISTORICAL_V13_PINNED_SOURCES = {
 }
 PINNED_SOURCES = {
     'scripts/factor02_measurement.py':
-        '092980d6d14705e518cee24abd70494ec784c0ffb3c5daca208ae8c2f500c99a',
+        'cafc1d46c2bb0274960efeea929e62433e5fbfd17a37efa87509b0d286640324',
     'scripts/factor02_supervisor.py':
-        'd2546a74a2809a636661f0e8519a58646715f177518a8d57ca807dc51d8e4331',
+        '26fc43a0dedea72a073d23c8844f30f5b8e90239beb2f442e5d57d4872903ed2',
     'scripts/business_recalc_measure.py':
-        'bc555e78699bef3ce6f62b05c6f0845082bdd0128b964db066a4c6e77f74fa89',
+        '98fa12cff81506f0457939f75aa4ea742fba8010ca8a2f2e971a90fb802ae034',
     'scripts/factor02_runtime_contract.py':
-        '3d356c510e9c8e45fb97202dd3d379604b03334b745fcc1240c77899d1bf16b1',
+        'a9c9c9bd234948c6280addb48a68a85b8c3ac1dd79f961f9901acae3aa556cac',
     'scripts/business_sql_snapshot.py':
         '04c2807b8de90f862df15b6db740b9c13e4c0f6c6427c89778fe562528af2593',
     'scripts/v14_test_database.py':
         '5a7edc5707b5b21a97e711d043dbcff082739699376be88955f74c6c3625f1ca',
     'scripts/factor02_wave_launcher.py':
-        '3b3eb4cfdccd7b21f1a6f94b4876e00c9150b82e204021652b588af77841bf54',
+        '453a101916df439cc063624e9570c310eb054468f636644973c52290085a751e',
     'scripts/factor02_runner.py':
-        'e6d0b8fed598901864463f44750846bca211f2a18cff0ecb2e8a22a06d2ea5ad',
+        '3ceab62218c48c1881c8348715669cd548c0d4a57a220e782e0ec56af2834b06',
 }
 
 
@@ -464,11 +464,19 @@ def repository_facts(root):
             raise ValueError("CPD_MIGRATION")
         seen.add(current)
         pending.extend(revisions[current])
+    business_diff = [
+        p for p in git("diff", "--name-only", BUSINESS_SHA, "--",
+                       "backend", "config", "migrations").splitlines() if p
+    ]
+    from scripts.factor02_runtime_contract import FACTOR03_ALLOWED_BUSINESS_PATHS
+
     return dict(head=git("rev-parse", "HEAD"), origin_master=git("rev-parse", "origin/master"),
                 dirty_paths=git("status", "--porcelain", "--untracked-files=all").splitlines(),
                 pinned_sources_verified=verified,
-                business_sources_verified=not git("diff", "--name-only", BUSINESS_SHA, "--",
-                                                  "backend", "config", "migrations"),
+                business_sources_verified=not business_diff,
+                factor03_business_sources_verified=(
+                    set(business_diff) <= FACTOR03_ALLOWED_BUSINESS_PATHS
+                ),
                 migration_chain_verified=heads == [MIGRATION_HEAD] and seen == set(revisions),
                 migration_heads=heads)
 

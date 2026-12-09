@@ -815,7 +815,7 @@ def finish_publication(db, job, status):
     policy = active_policy.get()
     if policy is not None:
         budget()
-        policy.verify_source()
+        policy.verify_source(caller="publication", refresh_git=True)
     for input_window in getattr(current, "factor_input_windows", []):
         input_window.verify(publish_budget=budget)
 

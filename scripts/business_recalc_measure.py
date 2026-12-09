@@ -51,6 +51,7 @@ def main():
         parser.add_argument("--run-id")
         parser.add_argument("--supervisor-lease", type=Path)
         parser.add_argument("--execution-identity", type=Path)
+        parser.add_argument("--source-verify-opt", choices=("OFF", "ON"))
         args = parser.parse_args()
         if sum(value == "--arm" or value.startswith("--arm=") for value in sys.argv[1:]) > 1:
             parser.error("only one --arm is allowed")
@@ -68,12 +69,15 @@ def main():
 
         args.execution_expected = executor_identity(
             args.execution_identity, args.run_id, Path.cwd())
+        if args.source_verify_opt != args.execution_expected.values().get("optimization_mode"):
+            raise ValueError("F02_EXECUTION_CONFIG")
         wait_for_supervisor(args.supervisor_lease, args.run_id, expected=args.execution_expected)
         with startup("MEASUREMENT_SETUP"):
             measure = Evidence()
             # Also bounds PG connection/CREATE/migration waits.
             measure.watch_supervisor(None, args)
-    elif any((args.arm, args.run_id, args.supervisor_lease, args.execution_identity)):
+    elif any((args.arm, args.run_id, args.supervisor_lease, args.execution_identity,
+              args.source_verify_opt)):
         parser.error("FACTOR-02 arguments require --factor-02")
     channel = None
     sql_snapshot = None
@@ -212,6 +216,11 @@ def main():
                     from scripts.factor02_measurement import FLAGS
 
                     if {key: getattr(settings, key) for key in FLAGS} != factor02_state["flags"]:
+                        raise ValueError("F02_EFFECTIVE_FLAGS_MISMATCH")
+                    expected_opt_bool = args.source_verify_opt == "ON"
+                    if getattr(settings, "source_verify_optimization_enabled", False) is not (
+                        expected_opt_bool
+                    ):
                         raise ValueError("F02_EFFECTIVE_FLAGS_MISMATCH")
                 with startup("MEASUREMENT_SETUP"):
                     measure.install(monkeypatch, engine)
@@ -511,15 +520,37 @@ def main():
                 if channel:
                     require(identity == job.id, "CLAIM_IDENTITY")
                 execution_started = monotonic() if channel else None
+                source_metrics = None
+                source_verify_opt = getattr(args, "source_verify_opt", None)
+                if measure:
+                    from app.services.calculation_policy import (
+                        SourceVerifyMetrics,
+                        active_source_metrics,
+                    )
+
+                    source_metrics = SourceVerifyMetrics(
+                        optimization_mode=source_verify_opt or "OFF"
+                    )
                 with (measure.phase("business", "worker.execute")
                       if measure else nullcontext()):
-                    if measure:
-                        measure.root_boundary(args, db)
-                    execute_claimed_job(db, identity, expected_worker=job.worker_id,
-                                        expected_token=job.execution_token)
+                    source_metrics_token = (
+                        active_source_metrics.set(source_metrics)
+                        if source_metrics is not None else None
+                    )
+                    try:
+                        if measure:
+                            measure.root_boundary(args, db)
+                        execute_claimed_job(db, identity, expected_worker=job.worker_id,
+                                            expected_token=job.execution_token)
+                    finally:
+                        if source_metrics_token is not None:
+                            active_source_metrics.reset(source_metrics_token)
                 if measure:
                     measure.freeze_root()
                     report["root_measurement"] = measure.serializable_root()
+                    report["source_verify_metrics"] = source_metrics.snapshot()
+                    if source_verify_opt is not None:
+                        report["factor03_source_verify_mode"] = source_verify_opt
                     if report["root_measurement"]["wall_seconds"] >= {
                             10: 900, 50: 1800, 150: 3600}[args.stocks]:
                         raise ValueError("F02_ROOT_TIMEOUT")

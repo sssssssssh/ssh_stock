@@ -77,21 +77,28 @@ def execution_lock(source):
 
 def build_plan(mode, source, vhdx, fallback, *, wave_id=None):
     """Read-only full preflight. Does not create Wave paths or Docker resources."""
-    require(mode in {"smoke", "baseline"}, "F02_SCALE")
+    require(mode in {"smoke", "baseline", "factor03-compare"}, "F02_SCALE")
     root = Path(source).absolute()
     temporary = root.parent / (root.name + ".codex_tmp")
     backup = Path(fallback).absolute()
     supervisor.ADMISSION_STAGE.set("WAVE_VALIDATION")
-    snapshot = runtime.checkout_snapshot(root)
+    snapshot = runtime.checkout_snapshot(
+        root, allow_factor03_business=(mode == "factor03-compare")
+    )
     require(mode == "smoke" or not snapshot["dirty"], "F02_DIRTY_CHECKOUT")
-    # Baseline verifies the static source pins; development records actual bytes.
-    if mode == "baseline":
+    # Baseline verifies static source pins; factor03-compare restricts business diff allowlist.
+    if mode in {"baseline", "factor03-compare"}:
         from scripts.factor02_cpd_admission import repository_facts
 
         facts = repository_facts(root)
+        business_ok = (
+            facts["factor03_business_sources_verified"]
+            if mode == "factor03-compare"
+            else facts["business_sources_verified"]
+        )
         require(
             facts["pinned_sources_verified"]
-            and facts["business_sources_verified"]
+            and business_ok
             and facts["head"] == facts["origin_master"] == snapshot["head"],
             "F02_CHECKOUT_IDENTITY",
         )
@@ -99,11 +106,12 @@ def build_plan(mode, source, vhdx, fallback, *, wave_id=None):
     host = supervisor.host_preflight(vhdx, temporary, backup)
     wave = wave_id or str(uuid4())
     budget = 7200 if mode == "smoke" else 28800
+    serial_apps = 1 if mode == "smoke" else (12 if mode == "factor03-compare" else 9)
     plan = dict(
         schema="factor02.execution-plan.v1",
         execution_mode=mode,
         wave_id=wave,
-        business_sha=runtime.BUSINESS_SHA,
+        business_sha=snapshot["head"] if mode == "factor03-compare" else runtime.BUSINESS_SHA,
         harness_sha=snapshot["head"],
         checkout=snapshot,
         policy_sha256=runtime.require_policy(),
@@ -111,7 +119,7 @@ def build_plan(mode, source, vhdx, fallback, *, wave_id=None):
         resources=dict(
             pg=1,
             volumes=1,
-            serial_apps=1 if mode == "smoke" else 9,
+            serial_apps=serial_apps,
             concurrent_containers=2,
             new_networks=0,
             new_images=0,
@@ -155,7 +163,7 @@ def execute(mode, source, vhdx, fallback):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("smoke", "baseline"))
+    parser.add_argument("mode", choices=("smoke", "baseline", "factor03-compare"))
     parser.add_argument("--vhdx", type=Path, required=True, help="actual configured Docker disk")
     parser.add_argument("--fallback", type=Path, required=True, help="independent physical disk")
     args = parser.parse_args(argv)

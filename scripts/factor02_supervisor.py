@@ -113,7 +113,7 @@ LEASE_IDENTITY_FIELDS = (
     "run_id", "wave_id", "business_sha", "harness_sha", "app_id", "pg_id",
     "app_image", "pg_image", "policy_sha256", "execution_config_sha256",
     "marker", "system_identifier", "hard_deadline_epoch",
-    "execution_mode", "source_fingerprint",
+    "execution_mode", "source_fingerprint", "optimization_mode",
 )
 # Fixed probe only: WAIT denotes documented entrypoint initialization or TCP not ready.
 # No credentials, SQL or dynamic shell arguments. Unexpected process/errors fail closed.
@@ -745,6 +745,9 @@ class LiveObservation:
         sleep = time.sleep if sleep is None else sleep
         started = clock()
         drain_deadline = min(started + DB_SESSION_DRAIN_MAX_SECONDS, deadline - 40)
+        outer_deadline = DOCKER_DEADLINE.get()
+        if outer_deadline is not None:
+            drain_deadline = min(drain_deadline, outer_deadline)
         polls = 0
         zero_confirmations = 0
         client_count = autovacuum_count = other_count = total = 0
@@ -773,54 +776,83 @@ class LiveObservation:
                 zero_confirmations=zero_confirmations,
             )
 
-        while True:
-            polls += 1
-            try:
-                raw = self.query(query_sql, database)
-                rows = json.loads(raw)
-                require(isinstance(rows, list), "F02_DATABASE_SESSION_OBSERVATION_FAILED")
-            except Exception:
-                self.last_session_drain = snapshot("OBSERVATION_FAILED")
-                raise ValueError("F02_DATABASE_SESSION_OBSERVATION_FAILED") from None
-            client_count = autovacuum_count = other_count = 0
-            for row in rows:
-                if not isinstance(row, dict):
+        token = DOCKER_DEADLINE.set(drain_deadline)
+        try:
+            while True:
+                if clock() >= drain_deadline:
+                    self.last_session_drain = snapshot("TIMEOUT")
+                    raise ValueError("F02_DATABASE_SESSION_DRAIN_TIMEOUT")
+                polls += 1
+                try:
+                    raw = self.query(query_sql, database)
+                except Exception as exc:
+                    is_timeout = (
+                        isinstance(exc, subprocess.TimeoutExpired)
+                        or (isinstance(exc, ValueError) and exc.args == ("F02_DEADLINE",))
+                    )
+                    if is_timeout:
+                        self.last_session_drain = snapshot("TIMEOUT")
+                        err = ValueError("F02_DATABASE_SESSION_DRAIN_TIMEOUT")
+                    else:
+                        self.last_session_drain = snapshot("OBSERVATION_FAILED")
+                        err = ValueError("F02_DATABASE_SESSION_OBSERVATION_FAILED")
+                    diagnostic = getattr(exc, "factor02_docker_diagnostic", None)
+                    if diagnostic is not None:
+                        err.factor02_docker_diagnostic = diagnostic
+                    raise err from None
+                try:
+                    rows = json.loads(raw)
+                    require(isinstance(rows, list), "F02_DATABASE_SESSION_OBSERVATION_FAILED")
+                except Exception:
                     self.last_session_drain = snapshot("OBSERVATION_FAILED")
-                    raise ValueError("F02_DATABASE_SESSION_OBSERVATION_FAILED")
-                btype = row.get("backend_type")
-                cnt = row.get("count")
-                if not isinstance(btype, str) or not btype.strip():
-                    self.last_session_drain = snapshot("UNKNOWN_TYPE")
-                    raise ValueError("F02_DATABASE_SESSION_TYPE_UNKNOWN")
-                if type(cnt) is not int or cnt <= 0:
-                    self.last_session_drain = snapshot("OBSERVATION_FAILED")
-                    raise ValueError("F02_DATABASE_SESSION_OBSERVATION_FAILED")
-                if btype == "client backend":
-                    client_count += cnt
-                elif btype == "autovacuum worker":
-                    autovacuum_count += cnt
-                elif btype in KNOWN_OTHER_BACKEND_TYPES:
-                    other_count += cnt
+                    raise ValueError("F02_DATABASE_SESSION_OBSERVATION_FAILED") from None
+                client_count = autovacuum_count = other_count = 0
+                for row in rows:
+                    if not isinstance(row, dict):
+                        self.last_session_drain = snapshot("OBSERVATION_FAILED")
+                        raise ValueError("F02_DATABASE_SESSION_OBSERVATION_FAILED")
+                    btype = row.get("backend_type")
+                    cnt = row.get("count")
+                    if not isinstance(btype, str) or not btype.strip():
+                        self.last_session_drain = snapshot("UNKNOWN_TYPE")
+                        raise ValueError("F02_DATABASE_SESSION_TYPE_UNKNOWN")
+                    if type(cnt) is not int or cnt <= 0:
+                        self.last_session_drain = snapshot("OBSERVATION_FAILED")
+                        raise ValueError("F02_DATABASE_SESSION_OBSERVATION_FAILED")
+                    if btype == "client backend":
+                        client_count += cnt
+                    elif btype == "autovacuum worker":
+                        autovacuum_count += cnt
+                    elif btype in KNOWN_OTHER_BACKEND_TYPES:
+                        other_count += cnt
+                    else:
+                        self.last_session_drain = snapshot("UNKNOWN_TYPE")
+                        raise ValueError("F02_DATABASE_SESSION_TYPE_UNKNOWN")
+                total = client_count + autovacuum_count + other_count
+                max_client = max(max_client, client_count)
+                max_autovacuum = max(max_autovacuum, autovacuum_count)
+                max_other = max(max_other, other_count)
+                max_total = max(max_total, total)
+                if clock() >= drain_deadline:
+                    self.last_session_drain = snapshot("TIMEOUT")
+                    raise ValueError("F02_DATABASE_SESSION_DRAIN_TIMEOUT")
+                if total == 0:
+                    zero_confirmations += 1
+                    if zero_confirmations >= DB_SESSION_DRAIN_ZERO_CONFIRMATIONS:
+                        if clock() >= drain_deadline:
+                            self.last_session_drain = snapshot("TIMEOUT")
+                            raise ValueError("F02_DATABASE_SESSION_DRAIN_TIMEOUT")
+                        self.last_session_drain = snapshot("CONFIRMED")
+                        return self.last_session_drain
                 else:
-                    self.last_session_drain = snapshot("UNKNOWN_TYPE")
-                    raise ValueError("F02_DATABASE_SESSION_TYPE_UNKNOWN")
-            total = client_count + autovacuum_count + other_count
-            max_client = max(max_client, client_count)
-            max_autovacuum = max(max_autovacuum, autovacuum_count)
-            max_other = max(max_other, other_count)
-            max_total = max(max_total, total)
-            if total == 0:
-                zero_confirmations += 1
-                if zero_confirmations >= DB_SESSION_DRAIN_ZERO_CONFIRMATIONS:
-                    self.last_session_drain = snapshot("CONFIRMED")
-                    return self.last_session_drain
-            else:
-                zero_confirmations = 0
-            now = clock()
-            if now >= drain_deadline:
-                self.last_session_drain = snapshot("TIMEOUT")
-                raise ValueError("F02_DATABASE_SESSION_DRAIN_TIMEOUT")
-            sleep(min(DB_SESSION_DRAIN_POLL_SECONDS, drain_deadline - now))
+                    zero_confirmations = 0
+                now = clock()
+                if now >= drain_deadline:
+                    self.last_session_drain = snapshot("TIMEOUT")
+                    raise ValueError("F02_DATABASE_SESSION_DRAIN_TIMEOUT")
+                sleep(min(DB_SESSION_DRAIN_POLL_SECONDS, drain_deadline - now))
+        finally:
+            DOCKER_DEADLINE.reset(token)
 
     def cleanup(self, deadline, guard):
         """New PG connection plus repeated exact-container exit/security observations."""
@@ -922,7 +954,8 @@ def verify_wave_inventory(config, evidence):
                 for v in claims), "F02_MULTIPLE_PG")
     apps = {v["app_id"] for v in claims}
     runs = {v["run_id"] for v in claims}
-    require(len(apps) == len(runs) == len(claims) <= 9, "F02_ATTEMPT_ID_REUSED")
+    max_arms = 12 if config.get("execution_mode") == "factor03-compare" else 9
+    require(len(apps) == len(runs) == len(claims) <= max_arms, "F02_ATTEMPT_ID_REUSED")
     options = ("--no-trunc", "--filter", "label=space.factor02.wave="+config["wave_id"],
                "--format", "{{.ID}}")
     owned = set(docker("ps", "--all", *options).splitlines())
@@ -956,8 +989,14 @@ def monitor_arm(config, evidence, fallback, output):
     """One arm only; provisioning stays an explicit normal Docker operation."""
     wave = json.loads((Path(evidence)/"wave.json").read_text(encoding="utf-8"))
     index = config["arm_index"]
-    require(type(index) is int and 1 <= index <= 9, "F02_ARM_COUNT")
-    expected = ("Smoke", "Small", "Medium")[(index-1)//3]
+    is_f03 = config.get("execution_mode") == "factor03-compare"
+    if is_f03:
+        require(type(index) is int and 1 <= index <= 12, "F02_ARM_COUNT")
+        expected = "Small" if index <= 6 else "Medium"
+        require(config.get("optimization_mode") in {"OFF", "ON"}, "F02_EXECUTION_CONFIG")
+    else:
+        require(type(index) is int and 1 <= index <= 9, "F02_ARM_COUNT")
+        expected = ("Smoke", "Small", "Medium")[(index-1)//3]
     require(not any((Path(p)/"wave.blocked.json").exists() for p in (evidence, fallback)),
             "F02_WAVE_BLOCKED")
     duration = {"Smoke": 1800, "Small": 2700, "Medium": 4500}[expected]
@@ -965,8 +1004,9 @@ def monitor_arm(config, evidence, fallback, output):
     started = config.get("arm_started_monotonic")
     samples = 0
     lease_path = Path(evidence)/config.get("lease_name", "lease.json")
+    lease_pattern = r"lease(?:-(?:[1-9]|1[0-2]))?\.json" if is_f03 else r"lease(?:-[1-9])?\.json"
     require(lease_path.parent == Path(evidence) and re.fullmatch(
-        r"lease(?:-[1-9])?\.json", lease_path.name), "F02_LEASE_PATH")
+        lease_pattern, lease_path.name), "F02_LEASE_PATH")
 
     def emit(value):
         nonlocal samples

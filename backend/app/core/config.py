@@ -44,6 +44,8 @@ class Settings(BaseSettings):
     factor_input_reuse_enabled: bool = False
     raw_preflight_batch_enabled: bool = False
     factor_cpu_optimization_enabled: bool = False
+    # FACTOR-03 source verification optimization (opt-in, off by default until verified).
+    source_verify_optimization_enabled: bool = False
     model_config = SettingsConfigDict(
         env_file=ROOT_DIR / ".env",
         env_file_encoding="utf-8",

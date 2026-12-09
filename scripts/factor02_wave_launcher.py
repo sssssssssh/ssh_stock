@@ -28,6 +28,14 @@ REPO_ROOT = Path(__file__).absolute().parents[1]
 APPROVAL_ROOT = REPO_ROOT.parent / (REPO_ROOT.name+".codex_tmp") / "factor02_approvals"
 APPROVED_SCOPE_PATH = None
 SCALES = ("Smoke",)*3 + ("Small",)*3 + ("Medium",)*3
+FACTOR03_ARMS = (
+    ("Small", "OFF"), ("Small", "ON"),
+    ("Small", "ON"), ("Small", "OFF"),
+    ("Small", "OFF"), ("Small", "ON"),
+    ("Medium", "ON"), ("Medium", "OFF"),
+    ("Medium", "OFF"), ("Medium", "ON"),
+    ("Medium", "ON"), ("Medium", "OFF"),
+)
 CONSUMED_WAVES = frozenset({"f129cd9d-a474-42b8-9f35-1e25a6052583",
     "d12a4e4f-974b-4ba8-8eb1-abb64bc1f743", "16e42bfe-b412-4e0b-b6fc-501fefcb8606"})
 
@@ -37,25 +45,29 @@ def validate_plan(record):
     runtime.require_policy()
     require(record.get("schema") == "factor02.execution-plan.v1", "F02_EXECUTION_IDENTITY")
     mode, wave = record.get("execution_mode"), record.get("wave_id")
-    require(mode in {"smoke", "baseline"}, "F02_SCALE")
+    require(mode in {"smoke", "baseline", "factor03-compare"}, "F02_SCALE")
     require(
         type(wave) is str and str(UUID(wave)) == wave and wave not in CONSUMED_WAVES,
         "F02_WAVE_BLOCKED",
     )
+    expected_business = record.get("harness_sha") if mode == "factor03-compare" else (
+        runtime.BUSINESS_SHA
+    )
     require(
-        record.get("business_sha") == runtime.BUSINESS_SHA
+        record.get("business_sha") == expected_business
         and record.get("policy_sha256") == runtime.policy_identity()
         and re.fullmatch(r"[0-9a-f]{40}", record.get("harness_sha", "")),
         "F02_CHECKOUT_IDENTITY",
     )
     limit = 7200 if mode == "smoke" else 28800
+    expected_apps = 1 if mode == "smoke" else (12 if mode == "factor03-compare" else 9)
     require(
         record.get("budget_seconds") == limit
         and record.get("resources")
         == dict(
             pg=1,
             volumes=1,
-            serial_apps=1 if mode == "smoke" else 9,
+            serial_apps=expected_apps,
             concurrent_containers=2,
             new_networks=0,
             new_images=0,
@@ -202,7 +214,11 @@ def verify_result_equivalence(config, evidence, report):
     fields = ("dataset_sha256", "raw_snapshot", "raw_daily_rows", "windows", "tables",
               "root_row_counts")
     current = {key: report[key] for key in fields}
-    for index in range(((config["arm_index"]-1)//3)*3+1, config["arm_index"]):
+    if config.get("execution_mode") == "factor03-compare":
+        group_start = 1 if config["arm_index"] <= 6 else 7
+    else:
+        group_start = ((config["arm_index"]-1)//3)*3+1
+    for index in range(group_start, config["arm_index"]):
         prior = read_record(Path(evidence)/f"arm-{index}.json", limit=16*1024**2)
         require({key: prior[key] for key in fields} == current, "F02_OUTPUT_EQUIVALENCE")
 
@@ -345,7 +361,10 @@ class Host:
 
         r = self.record
         if r.get("schema") == "factor02.execution-plan.v1":
-            snapshot = runtime.checkout_snapshot(r["source"])
+            snapshot = runtime.checkout_snapshot(
+                r["source"],
+                allow_factor03_business=(r.get("execution_mode") == "factor03-compare"),
+            )
             require(snapshot == r["checkout"] and (r["execution_mode"] == "smoke"
                     or not snapshot["dirty"]), "F02_CHECKOUT_IDENTITY")
         else:
@@ -680,6 +699,8 @@ class Launcher:
             if r.get("schema") == "factor02.execution-plan.v1":
                 config.update(execution_mode=r["execution_mode"],
                               source_fingerprint=r["checkout"]["fingerprint"])
+                if r["execution_mode"] == "factor03-compare":
+                    config["business_sha"] = r["business_sha"]
             token = supervisor.DOCKER_DEADLINE.set(deadline)
             def provision(operation, *args, stage):
                 require(stage in supervisor.FAILURE_STAGES, "F02_UNKNOWN_EXCEPTION")
@@ -697,11 +718,16 @@ class Launcher:
             config.pop("unconfirmed_creation")
             provision(host.start, config, "PG", stage="PG_CONTAINER_START")
             config["system_identifier"] = provision(host.ready, config, stage="PG_FINAL_READINESS")
-            scales = ("Smoke",) if r.get("execution_mode") == "smoke" else SCALES
-            for index, scale in enumerate(scales, 1):
+            if r.get("execution_mode") == "smoke":
+                arm_specs = (("Smoke", None),)
+            elif r.get("execution_mode") == "factor03-compare":
+                arm_specs = FACTOR03_ARMS
+            else:
+                arm_specs = tuple((s, None) for s in SCALES)
+            for index, (scale, opt_mode) in enumerate(arm_specs, 1):
                 require(not any((Path(r[k])/"cancel.request").exists()
                                 for k in ("evidence", "fallback")), "F02_USER_CANCEL")
-                duration = (1800, 2700, 4500)[(index-1)//3]
+                duration = {"Smoke": 1800, "Small": 2700, "Medium": 4500}[scale]
                 arm_started = self.clock()
                 arm_deadline = arm_started+duration
                 require(arm_deadline < deadline, "F02_INSUFFICIENT_REMAINING_BUDGET")
@@ -714,6 +740,10 @@ class Launcher:
                     arm_started_monotonic=arm_started,
                     arm_deadline_monotonic=arm_deadline,
                     hard_deadline_epoch=wave["started_epoch"]+arm_deadline-started-1)
+                if opt_mode is not None:
+                    config["optimization_mode"] = opt_mode
+                else:
+                    config.pop("optimization_mode", None)
                 supervisor.DOCKER_DEADLINE.set(arm_deadline)
                 config.pop("app_id", None)
                 provision(host.arm_preflight, config, wave, stage="FIRST_ARM_PREFLIGHT")
@@ -736,13 +766,19 @@ class Launcher:
                         and report["runs"][0]["job_status"] == "SUCCESS"
                         and report["runs"][0]["publication_state"] == "PUBLISHED",
                         "F02_TERMINAL_NOT_SUCCESS")
+                if opt_mode is not None:
+                    require(report.get("factor03_source_verify_mode") == opt_mode,
+                            "F02_EXECUTION_CONFIG")
                 comparison = {k: report[k] for k in ("dataset_sha256", "raw_snapshot",
                     "raw_daily_rows", "windows", "tables", "root_row_counts")}
                 require(scale not in comparable or comparable[scale] == comparison,
                         "F02_OUTPUT_EQUIVALENCE")
                 comparable[scale] = comparison
-                results.append(dict(arm_index=index, run_id=config["run_id"],
-                                    status="COMPLETE"))
+                entry = dict(arm_index=index, run_id=config["run_id"], status="COMPLETE")
+                if opt_mode is not None:
+                    entry["scale"] = scale
+                    entry["optimization_mode"] = opt_mode
+                results.append(entry)
                 require(self.clock() < arm_deadline, "F02_DEADLINE")
             exit_attempted = True
             supervisor.ADMISSION_STAGE.set("FINAL_EXIT")

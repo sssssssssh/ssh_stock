@@ -41,7 +41,7 @@ class FactorService:
 
         policy = active_policy.get()
         if policy is not None:
-            policy.verify_source()
+            policy.verify_source(caller="factor_recalc", refresh_git=False)
         optimize_cpu = effective_flag(self.settings, "factor_cpu_optimization_enabled")
         lookback_start = start - timedelta(days=430)
         if self.input_window is not None:

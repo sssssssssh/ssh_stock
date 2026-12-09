@@ -18,6 +18,12 @@ from pathlib import Path
 from uuid import UUID
 
 BUSINESS_SHA = "4f78d02035c55c33bba5f46cbf16a154c1b2ff87"
+FACTOR03_ALLOWED_BUSINESS_PATHS = frozenset({
+    "backend/app/core/config.py",
+    "backend/app/services/calculation_policy.py",
+    "backend/app/services/data_publication.py",
+    "backend/app/services/factors/service.py",
+})
 IDENTITY_PATH = "/run/factor02-identity/identity.json"
 CANDIDATE_POLICY = {
     "schema": "factor02.image-policy.v3",
@@ -79,6 +85,8 @@ def configuration_identity(config):
     if "execution_mode" in config:
         fields.update(execution_mode=config["execution_mode"],
                       source_fingerprint=config["source_fingerprint"])
+    if "optimization_mode" in config:
+        fields["optimization_mode"] = config["optimization_mode"]
     return digest(fields)
 
 
@@ -87,12 +95,20 @@ def command(config):
     output = config["output_name"]
     require(re.fullmatch(r"[A-Za-z0-9_-]+\.json", output), "F02_OUTPUT_PATH")
     lease = config["lease_name"]
-    require(re.fullmatch(r"lease-[1-9]\.json", lease), "F02_LEASE_PATH")
-    return ["python", "-m", "scripts.business_recalc_measure", "--factor-02", "--arm",
+    is_f03 = config.get("execution_mode") == "factor03-compare"
+    lease_pattern = r"lease-(?:[1-9]|1[0-2])\.json" if is_f03 else r"lease-[1-9]\.json"
+    require(re.fullmatch(lease_pattern, lease), "F02_LEASE_PATH")
+    impl_sha = config["business_sha"] if is_f03 else BUSINESS_SHA
+    argv = ["python", "-m", "scripts.business_recalc_measure", "--factor-02", "--arm",
             "baseline", "--stocks", str(stocks), "--months", str(months),
-            "--implementation-sha", BUSINESS_SHA, "--run-id", config["run_id"],
+            "--implementation-sha", impl_sha, "--run-id", config["run_id"],
             "--supervisor-lease", "/evidence/" + lease, "--execution-identity", IDENTITY_PATH,
             "--output", "/evidence/" + output]
+    if is_f03:
+        opt_mode = config.get("optimization_mode")
+        require(opt_mode in {"OFF", "ON"}, "F02_EXECUTION_CONFIG")
+        argv.extend(["--source-verify-opt", opt_mode])
+    return argv
 
 
 def finite(value):
@@ -110,13 +126,23 @@ class TrustedIdentity:
 
 
 def validate_identity(value):
-    extra = {"execution_mode", "source_fingerprint"} if "execution_mode" in value else set()
+    extra = set()
+    if "execution_mode" in value:
+        extra |= {"execution_mode", "source_fingerprint"}
+        if value.get("execution_mode") == "factor03-compare":
+            extra.add("optimization_mode")
     require(type(value) is dict and set(value) == set(BINDINGS) | extra)
     if extra:
-        require(value["execution_mode"] in {"smoke", "baseline"})
+        require(value["execution_mode"] in {"smoke", "baseline", "factor03-compare"})
         require(type(value["source_fingerprint"]) is str
                 and re.fullmatch(r"[0-9a-f]{64}", value["source_fingerprint"]))
-    require(value["business_sha"] == BUSINESS_SHA)
+    if value.get("execution_mode") == "factor03-compare":
+        require(value.get("optimization_mode") in {"OFF", "ON"}, "F02_EXECUTION_CONFIG")
+        require(type(value.get("business_sha")) is str
+                and re.fullmatch(r"[0-9a-f]{40}", value["business_sha"])
+                and value["business_sha"] == value.get("harness_sha"))
+    else:
+        require(value["business_sha"] == BUSINESS_SHA)
     for key in ("run_id", "wave_id", "marker"):
         require(type(value[key]) is str and str(UUID(value[key])) == value[key])
     for key, width in (("harness_sha", 40), ("app_id", 64), ("pg_id", 64),
@@ -143,8 +169,16 @@ def identity_from_config(config):
     if "execution_mode" in config:
         value.update(execution_mode=config["execution_mode"],
                      source_fingerprint=config["source_fingerprint"])
-    value.update(business_sha=BUSINESS_SHA, policy_sha256=require_policy(),
-                 execution_config_sha256=configuration_identity(config))
+    if config.get("execution_mode") == "factor03-compare":
+        value.update(
+            business_sha=config["business_sha"],
+            optimization_mode=config["optimization_mode"],
+            policy_sha256=require_policy(),
+            execution_config_sha256=configuration_identity(config),
+        )
+    else:
+        value.update(business_sha=BUSINESS_SHA, policy_sha256=require_policy(),
+                     execution_config_sha256=configuration_identity(config))
     return validate_identity(value)
 
 
@@ -224,19 +258,25 @@ def verify_checkout(expected, root):
         return result.stdout.decode("utf-8").strip()
 
     require(git("rev-parse", "HEAD") == value["harness_sha"], "F02_HARNESS_MISMATCH")
+    is_f03 = value.get("execution_mode") == "factor03-compare"
     if "execution_mode" in value:
-        snapshot = checkout_snapshot(root, deadline=deadline)
+        snapshot = checkout_snapshot(root, deadline=deadline, allow_factor03_business=is_f03)
         require(snapshot["fingerprint"] == value["source_fingerprint"]
                 and (value["execution_mode"] == "smoke" or not snapshot["dirty"]),
                 "F02_CHECKOUT_IDENTITY")
     else:
         require(not git("status", "--porcelain", "--untracked-files=all"), "F02_DIRTY_CHECKOUT")
-    require(not git("diff", BUSINESS_SHA, "--", "backend", "config", "migrations"),
-            "F02_BUSINESS_SOURCE")
+    if is_f03:
+        changed = [p for p in git("diff", "--name-only", BUSINESS_SHA, "--",
+                                  "backend", "config", "migrations").splitlines() if p]
+        require(set(changed) <= FACTOR03_ALLOWED_BUSINESS_PATHS, "F02_BUSINESS_SOURCE")
+    else:
+        require(not git("diff", BUSINESS_SHA, "--", "backend", "config", "migrations"),
+                "F02_BUSINESS_SOURCE")
     require(not (Path(root)/".env").exists(), "F02_ENV_FILE_FORBIDDEN")
 
 
-def checkout_snapshot(root, *, deadline=None):
+def checkout_snapshot(root, *, deadline=None, allow_factor03_business=False):
     """Record development bytes and both diffs; never export diff text or secrets.
 
     LF and CRLF have the same source identity. Symlinks/junctions, ignored secret
@@ -261,10 +301,14 @@ def checkout_snapshot(root, *, deadline=None):
         return result.stdout
 
     require(not (root / ".env").exists(), "F02_ENV_FILE_FORBIDDEN")
-    require(
-        not git("diff", BUSINESS_SHA, "--", "backend", "config", "migrations"),
-        "F02_BUSINESS_SOURCE",
-    )
+    changed = [
+        p for p in git("diff", "--name-only", BUSINESS_SHA, "--",
+                       "backend", "config", "migrations").decode().splitlines() if p
+    ]
+    if allow_factor03_business:
+        require(set(changed) <= FACTOR03_ALLOWED_BUSINESS_PATHS, "F02_BUSINESS_SOURCE")
+    else:
+        require(not changed, "F02_BUSINESS_SOURCE")
     files = git("ls-files", "-z", "--cached", "--others", "--exclude-standard")
     sources = {}
     for name in sorted(set(files.decode("utf-8").rstrip("\0").split("\0"))):
@@ -327,11 +371,16 @@ def executor_identity(path, run_id, root):
 def app_environment(config):
     from scripts.factor02_measurement import FLAGS
 
-    return dict(PYTHONPATH="/workspace/backend:/workspace", PYTHONDONTWRITEBYTECODE="1",
+    env = dict(PYTHONPATH="/workspace/backend:/workspace", PYTHONDONTWRITEBYTECODE="1",
         GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="safe.directory", GIT_CONFIG_VALUE_0="/workspace",
         V14_TEST_INSTANCE=config["marker"], V14_TEST_SYSTEM_IDENTIFIER=config["system_identifier"],
         FACTOR02_CREDENTIAL_FILE="/run/secrets/pg-password", LLM_ENABLED="false",
         **{key.upper(): "false" for key in FLAGS})
+    if config.get("execution_mode") == "factor03-compare":
+        opt_mode = config.get("optimization_mode")
+        require(opt_mode in {"OFF", "ON"}, "F02_EXECUTION_CONFIG")
+        env["SOURCE_VERIFY_OPTIMIZATION_ENABLED"] = "true" if opt_mode == "ON" else "false"
+    return env
 
 
 def prepare_app_environment(run_id):

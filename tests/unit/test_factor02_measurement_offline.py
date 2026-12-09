@@ -450,9 +450,19 @@ def test_database_lifecycle_contains_no_child_drop_and_preserves_all_fixed_files
                     if isinstance(n, ast.FunctionDef) and n.name == "owned_database")
     assert "DROP DATABASE" not in ast.unparse(function)
     assert "finally" in ast.unparse(function) and "engine.dispose()" in ast.unparse(function)
-    manifest = json.loads(Path("docs/acceptance/r1_current_business_sources_v4.json").read_text())
     import hashlib
-    for relative, digest in manifest["sources"].items():
+    import subprocess
+
+    # Historical v4 manifest remains verified against its frozen commit.
+    v4 = json.loads(Path("docs/acceptance/r1_current_business_sources_v4.json").read_text())
+    for relative, digest in v4["sources"].items():
+        raw = subprocess.check_output(
+            ["git", "show", f"92a45c99eb0c916daa91b62db558cc5a32100dde:{relative}"], timeout=5
+        ).replace(b"\r\n", b"\n")
+        assert hashlib.sha256(raw).hexdigest() == digest
+    # Current business sources are verified against the v5 continuation manifest.
+    v5 = json.loads(Path("docs/acceptance/r1_current_business_sources_v5.json").read_text())
+    for relative, digest in v5["sources"].items():
         raw = Path(relative).read_bytes().replace(b"\r\n", b"\n")
         assert hashlib.sha256(raw).hexdigest() == digest
 

@@ -236,7 +236,17 @@ def executor_terminal_metrics():
 def configure(args, environ):
     require(not any((args.optimized, args.biz03_once, args.profile,
                      args.candidate_diagnostics, args.phase_file)), "F02_CONFLICTING_MODE")
-    require(args.implementation_sha == BASE, "F02_BUSINESS_BASE")
+    opt_mode = getattr(args, "source_verify_opt", None)
+    if opt_mode is not None:
+        require(opt_mode in {"OFF", "ON"}, "F02_EXECUTION_CONFIG")
+        require(type(args.implementation_sha) is str
+                and re.fullmatch(r"[0-9a-f]{40}", args.implementation_sha) is not None,
+                "F02_BUSINESS_BASE")
+        expected_env = "true" if opt_mode == "ON" else "false"
+        require(environ.get("SOURCE_VERIFY_OPTIMIZATION_ENABLED") == expected_env,
+                "F02_EXECUTION_CONFIG")
+    else:
+        require(args.implementation_sha == BASE, "F02_BUSINESS_BASE")
     require((args.stocks, args.months) in SCALES, "F02_SCALE")
     require(args.arm in ARMS, "F02_ARM")
     require(args.run_id and str(UUID(args.run_id)) == args.run_id, "F02_RUN_ID")

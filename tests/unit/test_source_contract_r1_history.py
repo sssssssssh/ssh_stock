@@ -193,14 +193,14 @@ def test_current_v3_covers_each_changed_source(historical_v3, monkeypatch, name)
 ])
 @pytest.mark.parametrize("version", [
     "r1.current-business-sources.v2", "r1.current-business-sources.v3",
-    "r1.current-business-sources.v4",
+    "r1.current-business-sources.v4", "r1.current-business-sources.v5",
 ])
 def test_current_versions_reject_link_and_missing_file(
     current_controller, monkeypatch, problem, code, version,
 ):
     from scripts.r1_integration_evidence import verify_business_sources
 
-    target = ROOT / "backend/app/services/data_publication.py"
+    target = ROOT / "backend/app/core/config.py"
     attribute = "is_symlink" if problem == "link" else "is_file"
     original = getattr(Path, attribute)
     monkeypatch.setattr(Path, attribute, lambda p: problem == "link"
@@ -316,7 +316,31 @@ V4_PATHS = tuple(__import__("json").loads(
 )["sources"]) + ("scripts/r1_integration_controller.py", "scripts/r1_integration_seed_loader.py")
 
 
-def test_v4_current_source_accepts_without_relabeling_history():
+@pytest.fixture
+def historical_v4(tmp_path, monkeypatch):
+    """Prepare the actual v4 Git blobs; the verifier itself never invokes Git."""
+    import json
+
+    from scripts import r1_integration_evidence as evidence
+
+    commit = "92a45c99eb0c916daa91b62db558cc5a32100dde"
+    git = business_source_contract.git
+    manifest_path = "docs/acceptance/r1_current_business_sources_v4.json"
+    manifest = json.loads(git(ROOT, "show", commit + ":" + manifest_path))
+    for name in [*manifest["sources"], manifest_path,
+                 "docs/acceptance/r1_current_business_sources_v3.json",
+                 "docs/acceptance/r1_current_business_sources_v2.json",
+                 "docs/acceptance/r1_business_compare_schema_v1.json"]:
+        entry = git(ROOT, "ls-tree", "-z", commit, "--", name)
+        assert entry.startswith(b"100644 blob ") and entry.endswith(("\t" + name + "\0").encode())
+        target = tmp_path / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(git(ROOT, "show", commit + ":" + name))
+    monkeypatch.setattr(evidence, "__file__", str(tmp_path / "scripts/r1_integration_evidence.py"))
+    return tmp_path
+
+
+def test_v4_current_source_accepts_without_relabeling_history(historical_v4):
     import json
 
     from scripts import r1_integration_evidence as evidence
@@ -325,7 +349,7 @@ def test_v4_current_source_accepts_without_relabeling_history():
     with pytest.raises(Refused, match="^INTEGRATION_BUSINESS_DRIFT$"):
         evidence.verify_business_sources(version=evidence.SOURCE_V3_VERSION)
     manifest = json.loads(
-        (ROOT / "docs/acceptance/r1_current_business_sources_v4.json").read_bytes())
+        (historical_v4 / "docs/acceptance/r1_current_business_sources_v4.json").read_bytes())
     assert manifest["purpose"] == "OFFLINE_INTEGRITY_ONLY"
     assert manifest["execution_authorized"] is False
     assert manifest["baseline"] == "e9d011b675f882db38118cccebc84369c3495b7a"
@@ -338,11 +362,11 @@ def test_v4_current_source_accepts_without_relabeling_history():
 
 
 @pytest.mark.parametrize("name", V4_PATHS)
-def test_v4_rejects_each_unapproved_source_change(monkeypatch, name):
+def test_v4_rejects_each_unapproved_source_change(historical_v4, monkeypatch, name):
     from scripts import r1_integration_evidence as evidence
 
     original = Path.read_bytes
-    target = ROOT / name
+    target = historical_v4 / name
     monkeypatch.setattr(Path, "read_bytes", lambda p: original(p) + b"# tamper\n"
                         if p == target else original(p))
     with pytest.raises(Refused, match="^INTEGRATION_BUSINESS_DRIFT$"):
@@ -355,10 +379,10 @@ def test_v4_rejects_each_unapproved_source_change(monkeypatch, name):
     "backend/app/services",  # linked parent, including Windows junctions
 ])
 @pytest.mark.parametrize("attribute", ["is_symlink", "is_junction"])
-def test_v4_rejects_linked_files_and_ancestors(monkeypatch, relative, attribute):
+def test_v4_rejects_linked_files_and_ancestors(historical_v4, monkeypatch, relative, attribute):
     from scripts import r1_integration_evidence as evidence
 
-    target = ROOT / relative
+    target = historical_v4 / relative
     original = getattr(Path, attribute)
     monkeypatch.setattr(Path, attribute, lambda p: True if p == target else original(p))
     with pytest.raises(Refused, match="^INTEGRATION_SOURCE_LINK$"):
@@ -393,13 +417,84 @@ def test_v4_manifest_tamper_and_no_permission_escalation(monkeypatch, mutation, 
         evidence.verify_business_sources(version=evidence.SOURCE_V4_VERSION)
 
 
-def test_current_adapters_select_v4_explicitly_and_cannot_grant_execution(monkeypatch):
+def test_v5_current_source_accepts_without_relabeling_history():
+    import json
+
+    from scripts import r1_integration_evidence as evidence
+
+    assert evidence.verify_business_sources(version=evidence.SOURCE_V5_VERSION) is True
+    with pytest.raises(Refused, match="^INTEGRATION_BUSINESS_DRIFT$"):
+        evidence.verify_business_sources(version=evidence.SOURCE_V4_VERSION)
+    manifest = json.loads(
+        (ROOT / "docs/acceptance/r1_current_business_sources_v5.json").read_bytes())
+    assert manifest["purpose"] == "OFFLINE_INTEGRITY_ONLY"
+    assert manifest["execution_authorized"] is False
+    assert manifest["baseline"] == "92a45c99eb0c916daa91b62db558cc5a32100dde"
+    with pytest.raises(Refused, match="^R1_REAL_EXECUTION_NOT_AUTHORIZED$"):
+        evidence.deny_real(manifest)
+
+
+@pytest.mark.parametrize("name", V4_PATHS)
+def test_v5_rejects_each_unapproved_source_change(monkeypatch, name):
+    from scripts import r1_integration_evidence as evidence
+
+    original = Path.read_bytes
+    target = ROOT / name
+    monkeypatch.setattr(Path, "read_bytes", lambda p: original(p) + b"# tamper\n"
+                        if p == target else original(p))
+    with pytest.raises(Refused, match="^INTEGRATION_BUSINESS_DRIFT$"):
+        evidence.verify_business_sources(version=evidence.SOURCE_V5_VERSION)
+
+
+@pytest.mark.parametrize("relative", [
+    "docs/acceptance/r1_current_business_sources_v5.json",
+    "backend/app/services/data_publication.py",
+    "backend/app/services",
+])
+@pytest.mark.parametrize("attribute", ["is_symlink", "is_junction"])
+def test_v5_rejects_linked_files_and_ancestors(monkeypatch, relative, attribute):
+    from scripts import r1_integration_evidence as evidence
+
+    target = ROOT / relative
+    original = getattr(Path, attribute)
+    monkeypatch.setattr(Path, attribute, lambda p: True if p == target else original(p))
+    with pytest.raises(Refused, match="^INTEGRATION_SOURCE_LINK$"):
+        evidence.verify_business_sources(version=evidence.SOURCE_V5_VERSION)
+
+
+@pytest.mark.parametrize("mutation,code", [
+    ("bytes", "INTEGRATION_CURRENT_MANIFEST_DRIFT"),
+    ("permission", "INTEGRATION_CURRENT_MANIFEST"),
+    ("paths", "INTEGRATION_CURRENT_PATHS"),
+])
+def test_v5_manifest_tamper_and_no_permission_escalation(monkeypatch, mutation, code):
+    import hashlib
+    import json
+
+    from scripts import r1_integration_evidence as evidence
+
+    target = ROOT / "docs/acceptance/r1_current_business_sources_v5.json"
+    original = Path.read_bytes
+    value = json.loads(original(target))
+    if mutation == "permission":
+        value["execution_authorized"] = True
+    if mutation == "paths":
+        value["sources"]["../outside"] = value["sources"].pop(V4_PATHS[0])
+    raw = json.dumps(value, sort_keys=True).encode()
+    if mutation != "bytes":
+        monkeypatch.setattr(evidence, "SOURCE_V5_MANIFEST_SHA256", hashlib.sha256(raw).hexdigest())
+    monkeypatch.setattr(Path, "read_bytes", lambda p: raw if p == target else original(p))
+    with pytest.raises(Refused, match="^" + code + "$"):
+        evidence.verify_business_sources(version=evidence.SOURCE_V5_VERSION)
+
+
+def test_current_adapters_select_v5_explicitly_and_cannot_grant_execution(monkeypatch):
     from scripts import r1_integration_evidence as evidence
     from scripts import r1_integration_seed_loader as seed
     from scripts.r1_integration_controller import OfflineIntegrationComponents
 
-    assert seed.SOURCE_V4_VERSION == evidence.SOURCE_V4_VERSION
-    assert OfflineIntegrationComponents.preflight.__globals__["SOURCE_V4_VERSION"] == (
-        evidence.SOURCE_V4_VERSION)
+    assert seed.SOURCE_V5_VERSION == evidence.SOURCE_V5_VERSION
+    assert OfflineIntegrationComponents.preflight.__globals__["SOURCE_V5_VERSION"] == (
+        evidence.SOURCE_V5_VERSION)
     with pytest.raises(Refused, match="^R1_REAL_EXECUTION_NOT_AUTHORIZED$"):
         seed.deny_real(authorized=True)
