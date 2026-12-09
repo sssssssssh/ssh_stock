@@ -36,6 +36,7 @@
 - **全量一致性与运行安全验收**：Wave `181fb70d` 内部 Smoke 3/3、Small 3/3、Medium 3/3 及跨三轮 Wave（`03879378`、`1d040694`、`181fb70d`）六项摘要 **100% 字节一致**；9/9 `CONFIRMED_OWNED_DATABASE_ABSENT`、9/9 `session_drain = CONFIRMED`（2 次轮询 0.531–0.594s，历史 `1d040694` Arm 7 触发 `backend_type` 仍保持 `UNCONFIRMED`）、9/9 `lease_revocation = CONFIRMED`、0 `.pending` 残留、0 OOM、1 PG + 9 App 全部 `ExitCode=0` 停止保留（VHDX +512 MiB，证据 4.67 MiB，运行中容器 0，运行锁已释放）。
 - **核心性能瓶颈与 FACTOR-03 交接**：（1）因子首次读取前区间按块数线性缩放（4.85–4.93s/块，`CONFIRMED` 区间，Small 占比 56.25%，Medium 占比 31.61%，`runtime_source()` 专属耗时仍 `SUSPECTED / NOT_MEASURED`）；（2）因子引擎计算随规模放大 3.47×（Medium 达 `71.370s / 30.53%`）；（3）趋势（`21.814s`，4.16×）、因子输入读取（`14.827s`，3.54×）、Publication（`7.376s`）及跨阶段重叠高增速项 `candidate.lookup/store`（Medium 合计 `16.669s`，lookup 总耗放大 9.36×）。
 - **门禁**：FACTOR-02 9/9 合成正式基线 **`FACTOR02_BASELINE_PASS_9_OF_9`**，交 ChatGPT 独立审阅批准后正式启动 `FACTOR-03`（本轮未启动）。长期百万行/1-3-12 月配对 -30% 性能目标保持 `PERFORMANCE_OPEN`；`S3/S4 BLOCKED`、`W05 HOLD_REAL_EXECUTION`、`C2 NOT_ADMITTED`、`R1 V4 execution_authorized=false`。详见[本轮任务](../tasks/BIZ-PERF-FACTOR-02-CLEANUP-SESSION-RACE-FIX-01.md)。
+- **后续独立审阅与接续注记**：ChatGPT 已独立验收通过本 9/9 基线（`FACTOR02_BASELINE_INDEPENDENT_REVIEW_PASS`），下一阶段重复源码检查优化与 12 轮配对验收见 [FACTOR-03 验收记录](BIZ_PERF_FACTOR_03_SOURCE_VERIFY.md#factor03-source-verify-optimization-01-result)（本文件 9/9 历史基线结果原样保留，未作覆盖）。
 
 ---
 

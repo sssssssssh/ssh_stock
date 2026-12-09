@@ -1,3 +1,13 @@
+# 当前阶段：FACTOR-03 重复源码检查优化 12/12 配对验收达标，待独立审阅
+
+当前任务 [BIZ-PERF-FACTOR-03-SOURCE-VERIFY-OPTIMIZATION-01](docs/tasks/BIZ-PERF-FACTOR-03-SOURCE-VERIFY-OPTIMIZATION-01.md)，唯一事实见 [PROJECT_STATUS](PROJECT_STATUS.md#factor03-source-verify-optimization-01-current)。FACTOR-02 9/9 基线已通过 ChatGPT 独立审阅（`FACTOR02_BASELINE_INDEPENDENT_REVIEW_PASS`）。本轮候选代码 SHA `256963ce`（仅 3 个 `backend/` 文件，默认 `source_verify_optimization_enabled=False`，`v19`/`AST v9`/`r1 v5`，4/4 CI SUCCESS，`9157 passed` / `90.06%`）完成排空截止边界修复、源码检查归因与安全优化。
+
+正式配对 Wave `e07b67ff-7994-48cc-9ba0-affd3f60f889` 取得 **12/12 COMPLETE（`FACTOR03_SOURCE_VERIFY_OPTIMIZATION_REVIEW_READY`）**：Small 端到端中位 **`110.773s → 46.571s`（-57.96%）**、Medium 端到端中位 **`225.002s → 152.603s`（-32.18%）**，`verify_source` 降低 **92.63% / 93.01%**，因子读取前置降低 **95.60% / 95.65%**；12/12 金融输出与 FACTOR-02 基线 100% 字节一致，业务/控制 SQL 零变化，12/12 退出安全全部确认。
+
+优化后新头号瓶颈转为 **因子引擎 `engine.factors.compute`（Medium ON `69.020s / 45.23%`）**，其次 `trend.total`（`20.378s / 13.35%`）、`opportunity.total` & `candidate.lookup/store`（`18.175s / 16.345s`，超线性增长）与 `read.factors.*`（`13.793s / 9.04%`）。后续路线：（1）ChatGPT 独立审阅本轮 FACTOR-03 并决定是否默认启用本优化；（2）获准后立项 **FACTOR-04**，按单变量 OFF/ON 配对实测仓库既有开关 `factor_cpu_optimization_enabled` 与 `factor_input_reuse_enabled`；（3）按需推进 `trend.total` 与 `candidate.lookup/store` 定向治理，随后验证百万行 / 1-3-12 月端到端中位耗时降低 ≥30% 长期目标。当前 `FACTOR-04=NOT_STARTED`、`PERFORMANCE_OPEN`、`S3/S4 BLOCKED`、`W05 HOLD_REAL_EXECUTION`、`C2 NOT_ADMITTED`、`R1 V4/V5 execution_authorized=false`。
+
+## 上轮路线图快照（以下保留原时间语境）
+
 # 当前阶段：FACTOR-02 9/9 正式性能基线全部通过，待独立审阅后进入 FACTOR-03
 
 当前任务[BIZ-PERF-FACTOR-02-CLEANUP-SESSION-RACE-FIX-01](docs/tasks/BIZ-PERF-FACTOR-02-CLEANUP-SESSION-RACE-FIX-01.md)，唯一事实见[PROJECT_STATUS](PROJECT_STATUS.md#factor02-baseline-pass-9-of-9-current)。代码执行 SHA `a77541ea` 完成数据库退出有界会话排空（10s/0.25s/连续 2 次零会话、零豁免）、数据库创建 30s 迟到截止检查及 Lease 撤销对称身份保护修复，`v18`/`AST v8`、540 项定向测试、PG17.12 实时集成 4/4 与四条 GitHub Actions CI 全部 `attempt 1 SUCCESS`。

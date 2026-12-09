@@ -1,10 +1,10 @@
 # 空间：开发与接续入口
 
-当前版本以 Git HEAD 和 GitHub `master` 为准；唯一任务见 [PROJECT_STATUS](PROJECT_STATUS.md#factor02-baseline-pass-9-of-9-current) 及 [任务索引](docs/tasks/README.md#factor02-baseline-pass-9-of-9-current)。新电脑按 [环境恢复](docs/DEVELOPMENT_ENVIRONMENT_SETUP.md) 准备，Agent 按 [交接说明](docs/NEW_AGENT_HANDOFF.md) 接续，不依赖历史聊天。
+当前版本以 Git HEAD 和 GitHub `master` 为准；唯一任务见 [PROJECT_STATUS](PROJECT_STATUS.md#factor03-source-verify-optimization-01-current) 及 [任务索引](docs/tasks/README.md#factor03-source-verify-optimization-01-current)。新电脑按 [环境恢复](docs/DEVELOPMENT_ENVIRONMENT_SETUP.md) 准备，Agent 按 [交接说明](docs/NEW_AGENT_HANDOFF.md) 接续，不依赖历史聊天。
 
-FACTOR-02 退出会话排空、建库截止与 Lease 对称身份保护整改（代码 SHA `a77541ea`，`v18`/`AST v8`）已通过四条 GitHub Actions CI，并在正式 Wave **`181fb70d-be64-48e5-9a25-e10b91305125`** 完整达成 **9/9 COMPLETE（`FACTOR02_BASELINE_PASS_9_OF_9`）**：Smoke 中位 **`84.080s`**、Small 中位 **`112.902s`**、Medium 中位 **`233.793s`**，9/9 组内及跨三轮 Wave 输出 100% 字节一致，9/9 删库/排空/Lease 撤销全部确认，0 `.pending` 残留，0 OOM。详见 [9/9 基线验收记录](docs/acceptance/BIZ_PERF_FACTOR_02_BASELINE.md#factor02-baseline-pass-9-of-9-result)。
+FACTOR-02 9/9 正式性能基线（Wave `181fb70d`）已通过独立审阅（`FACTOR02_BASELINE_INDEPENDENT_REVIEW_PASS`）。当前 **FACTOR-03 重复源码检查优化**（候选代码 SHA `256963ce`，仅改 3 个允许的 `backend/` 文件，默认 `source_verify_optimization_enabled=False`，`v19`/`AST v9`/`r1 v5`，4/4 CI SUCCESS，`9157 passed` / `90.06%`）已在正式配对 Wave **`e07b67ff-7994-48cc-9ba0-affd3f60f889`** 完整达成 **12/12 COMPLETE（`FACTOR03_SOURCE_VERIFY_OPTIMIZATION_REVIEW_READY`）**：Small E2E **`110.773s → 46.571s`（-57.96%）**、Medium E2E **`225.002s → 152.603s`（-32.18%）**，`verify_source` `-92.63% / -93.01%`，因子前置 `-95.60% / -95.65%`；12/12 金融输出与 FACTOR-02 基线 100% 字节一致，业务/控制 SQL 零变化，12/12 排空/删库/Lease 撤销全确认。详见 [FACTOR-03 验收记录](docs/acceptance/BIZ_PERF_FACTOR_03_SOURCE_VERIFY.md#factor03-source-verify-optimization-01-result) 与 [FACTOR-02 9/9 基线](docs/acceptance/BIZ_PERF_FACTOR_02_BASELINE.md#factor02-baseline-pass-9-of-9-result)。
 
-统一入口仍为 `factor02_runner smoke|baseline`，明确任务即执行意图，无 Owner 凭证；源码/策略/数据库/容器身份、锁、Lease、会话排空、资源和超时保护仍强制。当前停止交 ChatGPT 独立审阅，通过后正式立项启动 `FACTOR-03` 业务性能优化，不擅自修改业务算法、生产或 TuShare。长期百万行目标保持 `PERFORMANCE_OPEN` 及 `S3/S4 BLOCKED`、`W05 HOLD_REAL_EXECUTION`、`C2 NOT_ADMITTED`。
+统一入口为 `factor02_runner smoke|baseline|factor03-compare`，明确任务即执行意图，无 Owner 凭证；源码/策略/数据库/容器身份、锁、Lease、会话排空、资源和超时保护仍强制。当前停止交 ChatGPT 独立审阅，决定是否默认启用本优化并立项 `FACTOR-04`，不擅自修改业务算法、生产或 TuShare。长期百万行目标保持 `PERFORMANCE_OPEN` 及 `S3/S4 BLOCKED`、`W05 HOLD_REAL_EXECUTION`、`C2 NOT_ADMITTED`。
 
 ## 历史说明与现有产品运行文档（生产操作仍需明确授权）
 

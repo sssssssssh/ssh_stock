@@ -1,3 +1,17 @@
+<a id="factor03-source-verify-optimization-01-current"></a>
+
+# 当前任务入口：FACTOR-03 重复源码检查优化 12/12 配对达标，待独立审阅
+
+唯一任务：**BIZ-PERF-FACTOR-03**。当前子任务 **BIZ-PERF-FACTOR-03-SOURCE-VERIFY-OPTIMIZATION-01**。任务：[重复源码检查归因、优化与 12 轮配对验证](BIZ-PERF-FACTOR-03-SOURCE-VERIFY-OPTIMIZATION-01.md)，验收：[FACTOR-03 验收记录](../acceptance/BIZ_PERF_FACTOR_03_SOURCE_VERIFY.md#factor03-source-verify-optimization-01-result)，当前事实：[PROJECT_STATUS](../../PROJECT_STATUS.md#factor03-source-verify-optimization-01-current)。
+
+候选代码 SHA `256963ce3a0d0c6fca2193c1330898e2a7190a89`（仅变更 3 个允许的 `backend/` 文件，`source_verify_optimization_enabled = False` 默认关闭；合同 `v19`/`AST v9`/`r1 v5`，历史合同原字节不变）完成排空截止时间边界修复、微基准与进程内源码检查归因及方向 A+B 安全优化；四条 GitHub Actions CI 全部 SUCCESS（Main `48333405236` `9157 passed, 1 skipped, 0 failed, 0 errors`，覆盖率 `90.06%`）。
+
+正式配对 Wave **`e07b67ff-7994-48cc-9ba0-affd3f60f889`** 达成 **12/12 COMPLETE（`FACTOR03_SOURCE_VERIFY_OPTIMIZATION_REVIEW_READY`）**：Small E2E **`110.773s → 46.571s`（-57.96%）**、Medium E2E **`225.002s → 152.603s`（-32.18%）**，`verify_source` `-92.63% / -93.01%`，因子前置 `-95.60% / -95.65%`；12/12 金融输出与 FACTOR-02 基线 `181fb70d` 100% 字节一致，业务/控制 SQL 零变化，12/12 排空/删库/Lease 撤销全确认、0 `.pending`、0 OOM。
+
+下一步交 ChatGPT 独立审阅（不自动启动 FACTOR-04 或百万行级实验）。`PERFORMANCE_OPEN`（长期百万行 -30% 目标）、`S3/S4 BLOCKED`、`W05 HOLD_REAL_EXECUTION`、`C2 NOT_ADMITTED`、`R1 V4/V5 execution_authorized=false` 保持。
+
+## 历史任务与接续原文（非当前指针）
+
 <a id="factor02-baseline-pass-9-of-9-current"></a>
 
 # 当前任务入口：FACTOR-02 9/9 正式基线验收通过，待独立审阅进入 FACTOR-03

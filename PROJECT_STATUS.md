@@ -1,3 +1,22 @@
+<a id="factor03-source-verify-optimization-01-current"></a>
+
+# 空间：FACTOR-03 重复源码检查优化 12/12 配对验收达标，待独立审阅
+
+唯一任务：**BIZ-PERF-FACTOR-03**。当前子任务 **BIZ-PERF-FACTOR-03-SOURCE-VERIFY-OPTIMIZATION-01**；当前状态 **`FACTOR03_SOURCE_VERIFY_OPTIMIZATION_REVIEW_READY / WAVE_COMPLETE / INDEPENDENT_REVIEW_PENDING`**。只在 master 工作。
+
+承接已通过 ChatGPT 独立审阅（`FACTOR02_BASELINE_INDEPENDENT_REVIEW_PASS`）的 FACTOR-02 9/9 正式性能基线（Wave `181fb70d`，代码 `a77541ea` / 文档 `92a45c99`）。本轮候选代码执行 SHA：**`256963ce3a0d0c6fca2193c1330898e2a7190a89`**（仅修改允许的 3 个 `backend/` 文件：`backend/app/core/config.py`、`backend/app/services/calculation_policy.py`、`backend/app/services/factors/service.py`；`data_publication.py`、`config/`、`migrations/` 零改动；`source_verify_optimization_enabled` 默认保持 `False`，既有 6 项性能优化开关全部 `false`）。合同接续至 [v19 来源合同](docs/acceptance/factor02_measurement_sources_v19.json)、[AST v9](docs/acceptance/factor02_safety_ast_contract_v9.json)（9 模块 208 函数，0 删除）与 [R1 业务来源 v5](docs/acceptance/r1_current_business_sources_v5.json)，全部历史合同（`v1`–`v18`、`AST v1`–`v8`、`r1 v2`–`v4`）原字节不变。候选代码四条 GitHub Actions CI 全部 SUCCESS：Main [48333405236](https://github.com/sssssssssh/ssh_stock/actions/runs/48333405236)（`attempt 2 SUCCESS`，**`9157 passed, 1 skipped, 0 failed, 0 errors`**，覆盖率 **`90.06%`**，Ruff 与前端测试全绿）、A4-1 [48333405403](https://github.com/sssssssssh/ssh_stock/actions/runs/48333405403)（`attempt 1`）、A4-2 [48333405447](https://github.com/sssssssssh/ssh_stock/actions/runs/48333405447)（`attempt 1`）、Publication V1.3 [48333405519](https://github.com/sssssssssh/ssh_stock/actions/runs/48333405519)（`attempt 1`）。最终文档提交与代码 SHA 严格分开并单独核验 4/4 CI，不追填自身 SHA。
+
+本轮完成三项核心交付：（1）**上轮排空截止时间边界修复**：`scripts/factor02_supervisor.py::LiveObservation._drain_database_sessions()` 严格绑定 `DOCKER_DEADLINE` ContextVar 至 `min(started+10s, deadline-40s, outer_deadline)` 并在查询前后及二次零会话确认前复核截止时间（RED 5 failed → GREEN 20/20 passed）；（2）**源码检查真实归因（CONFIRMED）**：隔离 App 容器微基准（`f03-source-verify-attribution-01`）与 12 轮进程内实测共同证实，原 63–74s 因子前置耗时 99.9%+ 来自 15/17 次 `runtime_source()` 在 WSL2 9P 挂载下的放大（`git status` 100% 触发 2s 硬超时占 `30.06s / 34.07s`，`rglob` 扫描占 `26.04s / 29.53s`，串行读 379 文件占 `15.31s / 17.29s`，SHA256 仅 `0.38s / 0.42s` REJECTED）；（3）**安全 opt-in 优化（25 项完整安全与身份回归 PASS）**：方向 A 以 `os.scandir()`（严格拒绝符号链接）+ 有界 8 线程 `O_NOFOLLOW`/`fstat` 并行读 + 串行 SHA256 保持零缓存与 `source_sha256` 100% 等价；方向 B 保留 Worker 启动/`freeze`/`Publication` 实时 Git 审计，仅在 `FactorService.recalc()` 块级执行全字节内容校验并诚实记录 `commit_sha=None, worktree="UNAVAILABLE"`。
+
+在洁净候选 SHA `256963ce` 上单次运行统一 `factor02_runner factor03-compare`，分配唯一 Wave **`e07b67ff-7994-48cc-9ba0-affd3f60f889`**（耗时 `2514.125s / 28800s`，VHDX `+0.500 GiB`，证据 `7.06 MiB`），**完整取得 12/12 有效配对样本（6 组配对全部大幅达标）**：
+- **Small（3 OFF + 3 ON）**：端到端中位 **`110.773s → 46.571s`（-57.96%，目标 ≥-20%）**；`verify_source` `67.407s → 4.971s`（**-92.63%**）；`runtime_source` `72.293s → 7.202s`（**-90.04%**）；因子前置 `62.716s → 2.762s`（**-95.60%**）；Publication `5.206s → 2.758s`（**-47.02%**）。
+- **Medium（3 OFF + 3 ON）**：端到端中位 **`225.002s → 152.603s`（-32.18%，目标 ≥-10%）**；`verify_source` `76.946s → 5.376s`（**-93.01%**）；`runtime_source` `81.850s → 7.617s`（**-90.69%**）；因子前置 `72.091s → 3.135s`（**-95.65%**）；Publication `6.829s → 4.101s`（**-39.94%**）。
+- **全量正确性与运行安全**：12/12 `SUCCESS / PUBLISHED / CONFIRMED`，OFF vs ON 及跨 Wave 对比 FACTOR-02 `181fb70d` 全部 10 张业务表摘要与业务/控制 SQL 次数（Small `6,770`、Medium `10,585`）**100% 字节一致**；12/12 `session_drain = CONFIRMED`（2 次轮询 ~0.55s）、`DATABASE_CLEANUP = CONFIRMED`、`LEASE_REVOCATION = CONFIRMED`、0 `.pending`、0 OOM；退出后运行中容器 0、运行锁已释放、总保留 73 容器 / 23 卷（历史资源零删除）。
+
+优化后 `runtime_source()` 已降至 Medium ON 仅 `4.99%`（`7.617s`），新头号业务瓶颈为 **因子引擎 `engine.factors.compute`（Medium ON `69.020s / 45.23%`）**，其次 `trend.total`（`20.378s / 13.35%`）、`opportunity.total` & `candidate.lookup/store`（`18.175s / 16.345s`，超线性增长）、`read.factors.*`（`13.793s / 9.04%`）。本轮停止等待 ChatGPT 独立审阅，决定是否默认启用本优化并正式立项 `FACTOR-04`（优先单变量实测 `factor_cpu_optimization_enabled` 与 `factor_input_reuse_enabled`）；不自动启动 FACTOR-04 或百万行级实验。长期百万行 / 1-3-12 月配对 -30% 目标保持 **`PERFORMANCE_OPEN`**；`S3/S4 BLOCKED`、`W05 HOLD_REAL_EXECUTION`、`C2 NOT_ADMITTED`、`R1 V4/V5 execution_authorized=false`。入口：[本轮任务](docs/tasks/BIZ-PERF-FACTOR-03-SOURCE-VERIFY-OPTIMIZATION-01.md)、[FACTOR-03 验收记录](docs/acceptance/BIZ_PERF_FACTOR_03_SOURCE_VERIFY.md#factor03-source-verify-optimization-01-result)、[FACTOR-02 9/9 基线](docs/acceptance/BIZ_PERF_FACTOR_02_BASELINE.md#factor02-baseline-pass-9-of-9-result)、[新Agent交接](docs/NEW_AGENT_HANDOFF.md)。
+
+## 历史状态与接续记录（以下不是当前执行指针）
+
 <a id="factor02-baseline-pass-9-of-9-current"></a>
 
 # 空间：FACTOR-02 退出排空修复完成，9/9 正式性能基线全部验收通过
