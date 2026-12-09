@@ -191,6 +191,47 @@ class DatabaseCreationRaceRegressionTests(unittest.TestCase):
             self._collect_once(obs, clock, fake_docker)
         self.assertEqual(obs.db_creation_state, "CREATION_TIMEOUT")
 
+    def test_created_appearing_after_30s_deadline_still_times_out(self):
+        clock = _FakeClock(1000.0)
+        obs, _, fake_docker = self._observer(clock=clock)
+        (self.root / "arm-1.db-intent.json").write_text(
+            json.dumps(self._intent_payload()), encoding="utf-8"
+        )
+        s1 = self._collect_once(obs, clock, fake_docker)
+        self.assertEqual(s1["db_creation_state"], "CREATION_PENDING")
+        # db-created.json appears AFTER 30s deadline (t=1031.0 > 1030.0)
+        clock.advance(31.0)
+        (self.root / "arm-1.db-created.json").write_text(
+            json.dumps(self._created_payload()), encoding="utf-8"
+        )
+        with self.assertRaisesRegex(ValueError, "^F02_DATABASE_CREATION_TIMEOUT$"):
+            self._collect_once(obs, clock, fake_docker)
+        self.assertEqual(obs.db_creation_state, "CREATION_TIMEOUT")
+
+    def test_arm_deadline_stricter_than_30s_is_enforced_for_pending_and_late_created(self):
+        for write_created in (False, True):
+            with self.subTest(write_created=write_created):
+                for name in ("arm-1.db-intent.json", "arm-1.db-created.json"):
+                    p = self.root / name
+                    if p.exists():
+                        p.unlink()
+                # arm_deadline=1340 -> arm_deadline - 330 = 1010 (< first_seen + 30 = 1030)
+                self.config["arm_deadline_monotonic"] = 1340.0
+                clock = _FakeClock(1000.0)
+                obs, _, fake_docker = self._observer(clock=clock)
+                (self.root / "arm-1.db-intent.json").write_text(
+                    json.dumps(self._intent_payload()), encoding="utf-8"
+                )
+                self._collect_once(obs, clock, fake_docker)
+                clock.advance(11.0)  # t = 1011.0 > 1010.0
+                if write_created:
+                    (self.root / "arm-1.db-created.json").write_text(
+                        json.dumps(self._created_payload()), encoding="utf-8"
+                    )
+                with self.assertRaisesRegex(ValueError, "^F02_DATABASE_CREATION_TIMEOUT$"):
+                    self._collect_once(obs, clock, fake_docker)
+                self.assertEqual(obs.db_creation_state, "CREATION_TIMEOUT")
+
     def test_app_exit_or_failure_during_pending_fails_immediately(self):
         clock = _FakeClock(1000.0)
         obs, state_holder, fake_docker = self._observer(clock=clock)

@@ -793,8 +793,14 @@ class Launcher:
                             exit="NOT_CREATED")
             if config.get("app_id") and not exit_confirmed:
                 try:
-                    supervisor.renew_lease(Path(r["evidence"])/config["lease_name"],
-                        dict(state="REVOKED", run_id=config["run_id"]))
+                    revoke = dict(state="REVOKED", run_id=config["run_id"])
+                    id_dir = config.get("identity_host_dir")
+                    id_file = Path(id_dir)/"identity.json" if id_dir else None
+                    if id_file is not None and id_file.is_file():
+                        sealed = runtime.read_identity(id_file).values()
+                        if sealed.get("run_id") == config["run_id"]:
+                            revoke = dict(sealed, state="REVOKED", observed_epoch=self.epoch())
+                    supervisor.renew_lease(Path(r["evidence"])/config["lease_name"], revoke)
                     failure["lease_revocation"] = "CONFIRMED"
                 except Exception:
                     failure["lease_revocation"] = "UNCONFIRMED"

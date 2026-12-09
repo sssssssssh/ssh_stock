@@ -577,13 +577,51 @@ class LeaseCrossRunIdentityRegressionTests(unittest.TestCase):
         supervisor.renew_lease(path, revoked)
         self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["state"], "REVOKED")
         self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["run_id"], run_a)
-        # Same-run idempotent revocation (both full and minimal protocol payloads)
+        # Same-run idempotent revocation with full matching identity succeeds
         supervisor.renew_lease(path, dict(revoked, observed_epoch=time.time()))
-        supervisor.renew_lease(path, {"state": "REVOKED", "run_id": run_a})
         final = json.loads(path.read_text(encoding="utf-8"))
         self.assertEqual(final["state"], "REVOKED")
         self.assertEqual(final["run_id"], run_a)
+        self.assertEqual(final["wave_id"], wave_a)
         self.assertFalse(path.with_suffix(".pending").exists())
+
+        # Both sides omitting optional identity fields stays compatible
+        minimal_path = self.root / "lease-minimal.json"
+        supervisor.renew_lease(minimal_path, {"state": "REVOKED", "run_id": run_a})
+        supervisor.renew_lease(minimal_path, {"state": "REVOKED", "run_id": run_a})
+        self.assertEqual(
+            json.loads(minimal_path.read_text(encoding="utf-8")),
+            {"state": "REVOKED", "run_id": run_a},
+        )
+
+    def test_revoked_missing_or_extra_identity_field_is_rejected(self):
+        path = self.root / "lease-sym.json"
+        run_a, wave_a = str(uuid4()), str(uuid4())
+        full = self._full_lease(state="ADMITTED", run_id=run_a, wave_id=wave_a)
+        supervisor.renew_lease(path, full)
+        raw_full = path.read_bytes()
+
+        # Revocation missing bound identity fields (e.g., stripped to state+run_id) rejected
+        with self.assertRaisesRegex(ValueError, "^F02_EXECUTION_IDENTITY_CHANGED$"):
+            supervisor.renew_lease(path, {"state": "REVOKED", "run_id": run_a})
+        self.assertEqual(path.read_bytes(), raw_full)
+
+        # Revocation dropping a single identity field (wave_id) rejected
+        dropped_wave = dict(full, state="REVOKED")
+        dropped_wave.pop("wave_id")
+        with self.assertRaisesRegex(ValueError, "^F02_EXECUTION_IDENTITY_CHANGED$"):
+            supervisor.renew_lease(path, dropped_wave)
+        self.assertEqual(path.read_bytes(), raw_full)
+
+        # Revocation adding an identity field absent from existing minimal lease rejected
+        minimal_path = self.root / "lease-min-extra.json"
+        supervisor.renew_lease(minimal_path, {"state": "REVOKED", "run_id": run_a})
+        raw_min = minimal_path.read_bytes()
+        with self.assertRaisesRegex(ValueError, "^F02_EXECUTION_IDENTITY_CHANGED$"):
+            supervisor.renew_lease(
+                minimal_path, {"state": "REVOKED", "run_id": run_a, "wave_id": wave_a}
+            )
+        self.assertEqual(minimal_path.read_bytes(), raw_min)
 
     def test_cross_run_revocation_on_admitted_and_revoked_rejected_preserving_original(self):
         run_a, run_b = str(uuid4()), str(uuid4())

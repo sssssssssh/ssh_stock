@@ -98,8 +98,17 @@ SAFE_ERROR_CODES |= frozenset({"F02_PG_READINESS_TIMEOUT", "F02_PG_READINESS_BUD
     "F02_PG_READINESS_PROTOCOL", "F02_PG_STATE", "F02_IMAGE_IDENTITY",
     "F02_PG_COMMAND", "F02_ENVIRONMENT", "F02_LEASE_LINK", "F02_LEASE_PENDING_UNKNOWN",
     "F02_LEASE_REVOKED", "F02_LEASE_CONFIRM_FAILED", "F02_LEASE_REVOCATION_FAILED",
-    "F02_DATABASE_CREATION_TIMEOUT"})
+    "F02_DATABASE_CREATION_TIMEOUT", "F02_DATABASE_SESSION_DRAIN_TIMEOUT",
+    "F02_DATABASE_SESSION_OBSERVATION_FAILED", "F02_DATABASE_SESSION_TYPE_UNKNOWN"})
 DB_CREATION_MAX_SECONDS = 30
+DB_SESSION_DRAIN_MAX_SECONDS = 10
+DB_SESSION_DRAIN_POLL_SECONDS = 0.25
+DB_SESSION_DRAIN_ZERO_CONFIRMATIONS = 2
+KNOWN_OTHER_BACKEND_TYPES = frozenset({
+    "autovacuum launcher", "background worker", "parallel worker",
+    "logical replication worker", "logical replication launcher",
+    "slotsync worker", "walsender", "standalone backend",
+})
 LEASE_IDENTITY_FIELDS = (
     "run_id", "wave_id", "business_sha", "harness_sha", "app_id", "pg_id",
     "app_image", "pg_image", "policy_sha256", "execution_config_sha256",
@@ -414,6 +423,7 @@ class LiveObservation:
         self.db_intent_first_seen = None
         self.db_intent_name = None
         self.db_confirmed = None
+        self.last_session_drain = None
         self.db_facts = {
             "db_bytes": 0,
             "job_running": False,
@@ -558,6 +568,15 @@ class LiveObservation:
                 "db_creation_state": "CREATION_PENDING",
             }
             return
+        if self.db_confirmed is None and self.db_intent_first_seen is not None:
+            require(began >= self.db_intent_first_seen, "F02_SAMPLE_STALE")
+            db_deadline = self.db_intent_first_seen + DB_CREATION_MAX_SECONDS
+            arm_deadline = self.config.get("arm_deadline_monotonic")
+            if type(arm_deadline) in (int, float) and math.isfinite(arm_deadline):
+                db_deadline = min(db_deadline, arm_deadline - 330)
+            if began > db_deadline:
+                self.db_creation_state = "CREATION_TIMEOUT"
+                raise ValueError("F02_DATABASE_CREATION_TIMEOUT")
         try:
             created = json.loads(created_path.read_text(encoding="utf-8"))
         except (OSError, UnicodeDecodeError, ValueError):
@@ -719,6 +738,90 @@ class LiveObservation:
         return (not app["State"]["Running"] and app["State"]["Pid"] == 0
                 and bool(app["State"].get("FinishedAt")))
 
+    def _drain_database_sessions(self, database, deadline, *,
+                                 clock=None, sleep=None):
+        """Bounded drain to consecutive zero sessions without ignoring any backend type."""
+        clock = time.monotonic if clock is None else clock
+        sleep = time.sleep if sleep is None else sleep
+        started = clock()
+        drain_deadline = min(started + DB_SESSION_DRAIN_MAX_SECONDS, deadline - 40)
+        polls = 0
+        zero_confirmations = 0
+        client_count = autovacuum_count = other_count = total = 0
+        max_client = max_autovacuum = max_other = max_total = 0
+        query_sql = (
+            "SELECT COALESCE(json_agg(json_build_object("
+            "'backend_type', backend_type, 'count', cnt) ORDER BY backend_type), '[]'::json) "
+            "FROM (SELECT backend_type, count(*)::bigint AS cnt FROM pg_stat_activity "
+            "WHERE datname=current_database() AND pid<>pg_backend_pid() "
+            "GROUP BY backend_type) s"
+        )
+
+        def snapshot(status):
+            return dict(
+                status=status,
+                polls=polls,
+                elapsed_seconds=round(max(0.0, clock() - started), 3),
+                total_sessions=total,
+                client_backend_count=client_count,
+                autovacuum_worker_count=autovacuum_count,
+                other_backend_count=other_count,
+                max_total_sessions=max_total,
+                max_client_backend_count=max_client,
+                max_autovacuum_worker_count=max_autovacuum,
+                max_other_backend_count=max_other,
+                zero_confirmations=zero_confirmations,
+            )
+
+        while True:
+            polls += 1
+            try:
+                raw = self.query(query_sql, database)
+                rows = json.loads(raw)
+                require(isinstance(rows, list), "F02_DATABASE_SESSION_OBSERVATION_FAILED")
+            except Exception:
+                self.last_session_drain = snapshot("OBSERVATION_FAILED")
+                raise ValueError("F02_DATABASE_SESSION_OBSERVATION_FAILED") from None
+            client_count = autovacuum_count = other_count = 0
+            for row in rows:
+                if not isinstance(row, dict):
+                    self.last_session_drain = snapshot("OBSERVATION_FAILED")
+                    raise ValueError("F02_DATABASE_SESSION_OBSERVATION_FAILED")
+                btype = row.get("backend_type")
+                cnt = row.get("count")
+                if not isinstance(btype, str) or not btype.strip():
+                    self.last_session_drain = snapshot("UNKNOWN_TYPE")
+                    raise ValueError("F02_DATABASE_SESSION_TYPE_UNKNOWN")
+                if type(cnt) is not int or cnt <= 0:
+                    self.last_session_drain = snapshot("OBSERVATION_FAILED")
+                    raise ValueError("F02_DATABASE_SESSION_OBSERVATION_FAILED")
+                if btype == "client backend":
+                    client_count += cnt
+                elif btype == "autovacuum worker":
+                    autovacuum_count += cnt
+                elif btype in KNOWN_OTHER_BACKEND_TYPES:
+                    other_count += cnt
+                else:
+                    self.last_session_drain = snapshot("UNKNOWN_TYPE")
+                    raise ValueError("F02_DATABASE_SESSION_TYPE_UNKNOWN")
+            total = client_count + autovacuum_count + other_count
+            max_client = max(max_client, client_count)
+            max_autovacuum = max(max_autovacuum, autovacuum_count)
+            max_other = max(max_other, other_count)
+            max_total = max(max_total, total)
+            if total == 0:
+                zero_confirmations += 1
+                if zero_confirmations >= DB_SESSION_DRAIN_ZERO_CONFIRMATIONS:
+                    self.last_session_drain = snapshot("CONFIRMED")
+                    return self.last_session_drain
+            else:
+                zero_confirmations = 0
+            now = clock()
+            if now >= drain_deadline:
+                self.last_session_drain = snapshot("TIMEOUT")
+                raise ValueError("F02_DATABASE_SESSION_DRAIN_TIMEOUT")
+            sleep(min(DB_SESSION_DRAIN_POLL_SECONDS, drain_deadline - now))
+
     def cleanup(self, deadline, guard):
         """New PG connection plus repeated exact-container exit/security observations."""
         require(time.monotonic()+40 < deadline, "F02_EXIT_BUDGET")
@@ -741,6 +844,7 @@ class LiveObservation:
         require(intent["app_id"] == self.config["app_id"]
                 and intent["pg_id"] == self.config["pg_id"], "F02_DATABASE_OWNERSHIP")
         require(self.root_id is not None, "F02_ROOT_IDENTITY")
+        session_drain = self._drain_database_sessions(intent["database"], deadline)
         facts = json.loads(self.query("SELECT json_build_object('name',current_database(),"
             "'db_bytes',pg_database_size(current_database()),"
             "'oid',d.oid::bigint,'owner',r.rolname,'marker',"
@@ -782,9 +886,9 @@ class LiveObservation:
         # jointly with final commit and a fresh physical/database/session proof.
         receipt = dict(result["factor02"], app_id=self.config["app_id"])
         write_new(self.output.with_suffix(".exit-proof.json"),
-                  dict(execution=proof, database=facts, db_bytes=db_bytes,
-                       terminal_app=terminal, terminal_pg=pg_metrics, terminal_host=host,
-                       pg_filesystem_free=int(pg_free[1])))
+                  dict(execution=proof, database=facts, session_drain=session_drain,
+                       db_bytes=db_bytes, terminal_app=terminal, terminal_pg=pg_metrics,
+                       terminal_host=host, pg_filesystem_free=int(pg_free[1])))
 
         def drop(name, oid, owner):
             require(owner == "factor02_owner" and type(oid) is int, "F02_DATABASE_OWNER")
@@ -873,6 +977,7 @@ def monitor_arm(config, evidence, fallback, output):
         ADMISSION_STAGE.set("INITIAL_LEASE")
         renew_lease(lease_path, lease)
 
+    lease = None
     try:
         ADMISSION_STAGE.set("WAVE_VALIDATION")
         require(abs((time.monotonic()-wave["started_monotonic"])
@@ -920,7 +1025,10 @@ def monitor_arm(config, evidence, fallback, output):
         # blocking/receipt persistence. Never claim a revocation was confirmed
         # when storage failed; the executor's existing stale-lease watchdog stays.
         try:
-            renew_lease(lease_path, dict(state="REVOKED", run_id=config["run_id"]))
+            revoke_payload = (dict(lease, state="REVOKED", observed_epoch=time.time())
+                              if lease is not None
+                              else dict(state="REVOKED", run_id=config["run_id"]))
+            renew_lease(lease_path, revoke_payload)
             result["lease_revocation"] = "CONFIRMED"
         except Exception:
             result["lease_revocation"] = "UNCONFIRMED"
@@ -960,7 +1068,14 @@ def monitor_arm(config, evidence, fallback, output):
             result["cleanup"] = observer.cleanup(min(end, DOCKER_DEADLINE.get()), guard)
             result["status"] = "COMPLETE"
         except Exception as exc:
-            result.update(status="UNCONFIRMED", cleanup="RETAINED", error_class=type(exc).__name__)
+            result.update(
+                status="UNCONFIRMED",
+                cleanup="RETAINED",
+                error_class=type(exc).__name__,
+                cleanup_failure=safe_failure(exc, "FINAL_EXIT"),
+            )
+            if getattr(observer, "last_session_drain", None) is not None:
+                result["session_drain"] = dict(observer.last_session_drain)
         result["cleanup_seconds"] = time.monotonic()-cleanup_started
     if result["status"] != "COMPLETE" and not result.get("forced_stop_observed"):
         try:
@@ -1048,14 +1163,10 @@ def _check_existing_lease(path, value):
     require(existing_run_id == run_id, "F02_EXECUTION_IDENTITY_CHANGED")
     if state != "REVOKED":
         require(existing_state != "REVOKED", "F02_LEASE_REVOKED")
-        for key in LEASE_IDENTITY_FIELDS:
-            if key in existing or key in value:
-                require(key in existing and key in value and existing[key] == value[key],
-                        "F02_EXECUTION_IDENTITY_CHANGED")
-    else:
-        for key in LEASE_IDENTITY_FIELDS:
-            if key in existing and key in value:
-                require(existing[key] == value[key], "F02_EXECUTION_IDENTITY_CHANGED")
+    for key in LEASE_IDENTITY_FIELDS:
+        if key in existing or key in value:
+            require(key in existing and key in value and existing[key] == value[key],
+                    "F02_EXECUTION_IDENTITY_CHANGED")
 
 
 def _cleanup_owned_pending(pending, guard, expected_id, owned_map):
