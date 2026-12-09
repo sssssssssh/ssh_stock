@@ -218,7 +218,7 @@ PINNED_SOURCES = {
     'scripts/business_recalc_measure.py':
         '98fa12cff81506f0457939f75aa4ea742fba8010ca8a2f2e971a90fb802ae034',
     'scripts/factor02_runtime_contract.py':
-        'a9c9c9bd234948c6280addb48a68a85b8c3ac1dd79f961f9901acae3aa556cac',
+        '7e351c71b2c3b248272834bc0dd36d57382a3557ac7e8f8bbabe4ef3a4d046a9',
     'scripts/business_sql_snapshot.py':
         '04c2807b8de90f862df15b6db740b9c13e4c0f6c6427c89778fe562528af2593',
     'scripts/v14_test_database.py':

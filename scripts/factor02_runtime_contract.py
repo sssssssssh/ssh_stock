@@ -21,7 +21,6 @@ BUSINESS_SHA = "4f78d02035c55c33bba5f46cbf16a154c1b2ff87"
 FACTOR03_ALLOWED_BUSINESS_PATHS = frozenset({
     "backend/app/core/config.py",
     "backend/app/services/calculation_policy.py",
-    "backend/app/services/data_publication.py",
     "backend/app/services/factors/service.py",
 })
 IDENTITY_PATH = "/run/factor02-identity/identity.json"
