@@ -97,7 +97,15 @@ SAFE_ERROR_CODES = frozenset({
 SAFE_ERROR_CODES |= frozenset({"F02_PG_READINESS_TIMEOUT", "F02_PG_READINESS_BUDGET",
     "F02_PG_READINESS_PROTOCOL", "F02_PG_STATE", "F02_IMAGE_IDENTITY",
     "F02_PG_COMMAND", "F02_ENVIRONMENT", "F02_LEASE_LINK", "F02_LEASE_PENDING_UNKNOWN",
-    "F02_LEASE_REVOKED", "F02_LEASE_CONFIRM_FAILED", "F02_LEASE_REVOCATION_FAILED"})
+    "F02_LEASE_REVOKED", "F02_LEASE_CONFIRM_FAILED", "F02_LEASE_REVOCATION_FAILED",
+    "F02_DATABASE_CREATION_TIMEOUT"})
+DB_CREATION_MAX_SECONDS = 30
+LEASE_IDENTITY_FIELDS = (
+    "run_id", "wave_id", "business_sha", "harness_sha", "app_id", "pg_id",
+    "app_image", "pg_image", "policy_sha256", "execution_config_sha256",
+    "marker", "system_identifier", "hard_deadline_epoch",
+    "execution_mode", "source_fingerprint",
+)
 # Fixed probe only: WAIT denotes documented entrypoint initialization or TCP not ready.
 # No credentials, SQL or dynamic shell arguments. Unexpected process/errors fail closed.
 PG_READINESS_PROBE = (
@@ -402,7 +410,15 @@ class LiveObservation:
         require(str(UUID(config["wave_id"])) == config["wave_id"], "F02_WAVE_ID")
         require(re.fullmatch(r"[0-9a-f]{40}", config["harness_sha"]), "F02_HARNESS_ID")
         self.root_id = None
-        self.db_facts = {"db_bytes": 0, "job_running": False}
+        self.db_creation_state = "NO_INTENT"
+        self.db_intent_first_seen = None
+        self.db_intent_name = None
+        self.db_confirmed = None
+        self.db_facts = {
+            "db_bytes": 0,
+            "job_running": False,
+            "db_creation_state": "NO_INTENT",
+        }
         self.last_db = -float("inf")
         self.observer_sql_calls = 0
         self.root_started = None
@@ -458,6 +474,138 @@ class LiveObservation:
             return self._collect()
         finally:
             DOCKER_DEADLINE.reset(token)
+
+    def _validate_db_record(self, record):
+        require(isinstance(record, dict), "F02_DATABASE_CREATION_UNCONFIRMED")
+        require(record.get("run_id") == self.config["run_id"], "F02_DATABASE_OWNERSHIP")
+        name = record.get("database")
+        require(isinstance(name, str) and re.fullmatch(r"f02_[0-9a-f]{32}_test", name)
+                is not None, "F02_DATABASE_NAME")
+        for key in ("app_id", "pg_id", "marker", "system_identifier", "harness_sha"):
+            if key in record and key in self.config:
+                require(record[key] == self.config[key], "F02_DATABASE_OWNERSHIP")
+        if "execution_identity" in record:
+            exec_id = record["execution_identity"]
+            require(isinstance(exec_id, dict), "F02_DATABASE_OWNERSHIP")
+            for key in ("run_id", "wave_id", "app_id", "pg_id", "marker",
+                        "system_identifier", "harness_sha"):
+                if key in self.config:
+                    require(exec_id.get(key) == self.config[key], "F02_DATABASE_OWNERSHIP")
+        return name
+
+    def _observe_database(self, app, began):
+        intent_path = self.output.with_suffix(".db-intent.json")
+        created_path = self.output.with_suffix(".db-created.json")
+        require(not intent_path.is_symlink() and not created_path.is_symlink(),
+                "F02_EVIDENCE_LINK")
+        has_intent = intent_path.exists()
+        has_created = created_path.exists()
+        if not has_intent and not has_created:
+            require(self.db_intent_name is None and self.db_confirmed is None,
+                    "F02_DATABASE_CREATION_UNCONFIRMED")
+            self.db_creation_state = "NO_INTENT"
+            self.db_facts = {
+                "db_bytes": 0,
+                "job_running": False,
+                "db_creation_state": "NO_INTENT",
+            }
+            return
+        if has_created and not has_intent:
+            self.db_creation_state = "CREATION_IDENTITY_INVALID"
+            raise ValueError("F02_DATABASE_CREATION_UNCONFIRMED")
+        try:
+            intent = json.loads(intent_path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, ValueError):
+            self.db_creation_state = "CREATION_IDENTITY_INVALID"
+            raise ValueError("F02_DATABASE_CREATION_UNCONFIRMED") from None
+        try:
+            name = self._validate_db_record(intent)
+        except ValueError:
+            self.db_creation_state = "CREATION_IDENTITY_INVALID"
+            raise
+        if self.db_intent_name is None:
+            self.db_intent_name = name
+        elif self.db_intent_name != name:
+            self.db_creation_state = "CREATION_IDENTITY_INVALID"
+            raise ValueError("F02_DATABASE_IDENTITY")
+        if not has_created:
+            if self.db_confirmed is not None:
+                self.db_creation_state = "CREATION_FAILED"
+                raise ValueError("F02_DATABASE_CREATION_UNCONFIRMED")
+            require(not (self.evidence / "cancel.request").exists(), "F02_USER_CANCEL")
+            app_state = app.get("State", {})
+            pid = app_state.get("Pid")
+            app_alive = (app_state.get("Running") is True
+                         and not app_state.get("OOMKilled")
+                         and (pid is None or (type(pid) is int and pid > 0)))
+            if not app_alive or self.output.with_suffix(".failure.json").exists():
+                self.db_creation_state = "CREATION_FAILED"
+                raise ValueError("F02_DATABASE_CREATION_UNCONFIRMED")
+            if self.db_intent_first_seen is None:
+                self.db_intent_first_seen = began
+            require(began >= self.db_intent_first_seen, "F02_SAMPLE_STALE")
+            db_deadline = self.db_intent_first_seen + DB_CREATION_MAX_SECONDS
+            arm_deadline = self.config.get("arm_deadline_monotonic")
+            if type(arm_deadline) in (int, float) and math.isfinite(arm_deadline):
+                db_deadline = min(db_deadline, arm_deadline - 330)
+            if began > db_deadline:
+                self.db_creation_state = "CREATION_TIMEOUT"
+                raise ValueError("F02_DATABASE_CREATION_TIMEOUT")
+            self.db_creation_state = "CREATION_PENDING"
+            self.db_facts = {
+                "db_bytes": "NOT_YET_AVAILABLE",
+                "job_running": False,
+                "db_creation_state": "CREATION_PENDING",
+            }
+            return
+        try:
+            created = json.loads(created_path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, ValueError):
+            self.db_creation_state = "CREATION_IDENTITY_INVALID"
+            raise ValueError("F02_DATABASE_CREATION_UNCONFIRMED") from None
+        try:
+            created_name = self._validate_db_record(created)
+            require(created_name == name, "F02_DATABASE_IDENTITY")
+            oid = created.get("oid")
+            require(type(oid) is int and oid > 0, "F02_DATABASE_IDENTITY")
+            require(created.get("owner") == "factor02_owner", "F02_DATABASE_OWNERSHIP")
+            if self.db_confirmed is not None:
+                require(self.db_confirmed == (created_name, oid), "F02_DATABASE_IDENTITY")
+        except ValueError:
+            self.db_creation_state = "CREATION_IDENTITY_INVALID"
+            raise
+        if self.db_confirmed is None or time.monotonic() - self.last_db >= 30:
+            raw_db = self.query(
+                "SELECT json_build_object('bytes',pg_database_size(current_database()),"
+                "'oid',(SELECT d.oid::bigint FROM pg_database d "
+                "WHERE d.datname=current_database()),"
+                "'owner',(SELECT r.rolname FROM pg_database d JOIN pg_roles r "
+                "ON r.oid=d.datdba WHERE d.datname=current_database()))",
+                created_name,
+            )
+            try:
+                db = json.loads(raw_db)
+            except (TypeError, ValueError):
+                raise ValueError("F02_DATABASE_IDENTITY") from None
+            require(isinstance(db, dict)
+                    and type(db.get("bytes")) is int and db["bytes"] > 0
+                    and type(db.get("oid")) is int and db["oid"] == oid,
+                    "F02_DATABASE_IDENTITY")
+            require(db.get("owner") == "factor02_owner", "F02_DATABASE_OWNERSHIP")
+            self.db_confirmed = (created_name, oid)
+            self.db_creation_state = "CREATION_CONFIRMED"
+            self.db_facts = {
+                "db_bytes": db["bytes"],
+                "job_running": False,
+                "db_creation_state": "CREATION_CONFIRMED",
+            }
+            if self.root_id:
+                job = json.loads(self.query("SELECT json_build_object('status',status,"
+                    "'heartbeat',extract(epoch from heartbeat_at)) FROM public.job_run "
+                    f"WHERE id='{self.root_id}'::uuid", created_name))
+                self.db_facts.update(job_running=job["status"] == "RUNNING",
+                                     heartbeat_epoch=job["heartbeat"])
+            self.last_db = time.monotonic()
 
     def _collect(self):
         began = time.monotonic()
@@ -526,29 +674,7 @@ class LiveObservation:
             require(record["run_id"] == self.config["run_id"], "F02_ROOT_IDENTITY")
             self.root_id = str(UUID(record["job_id"]))
             require(self.root_started is not None, "F02_ROOT_START_MISSING")
-        intent_path = self.output.with_suffix(".db-created.json")
-        creation = self.output.with_suffix(".db-intent.json")
-        if creation.exists() and not intent_path.exists():
-            # Unknown CREATE outcome cannot be represented as zero database growth.
-            raise ValueError("F02_DATABASE_CREATION_UNCONFIRMED")
-        if time.monotonic()-self.last_db >= 30 and intent_path.exists():
-            intent = json.loads(intent_path.read_text())
-            require(intent["run_id"] == self.config["run_id"], "F02_DATABASE_OWNERSHIP")
-            name = intent["database"]
-            require(re.fullmatch(r"f02_[0-9a-f]{32}_test", name), "F02_DATABASE_NAME")
-            db = self.query("SELECT json_build_object('bytes',pg_database_size(current_database()),"
-                "'oid',(SELECT oid::bigint FROM pg_database WHERE datname=current_database()))",
-                name)
-            db = json.loads(db)
-            require(db["oid"] == intent["oid"], "F02_DATABASE_IDENTITY")
-            self.db_facts = {"db_bytes": db["bytes"], "job_running": False}
-            if self.root_id:
-                job = json.loads(self.query("SELECT json_build_object('status',status,"
-                    "'heartbeat',extract(epoch from heartbeat_at)) FROM public.job_run "
-                    f"WHERE id='{self.root_id}'::uuid", name))
-                self.db_facts.update(job_running=job["status"] == "RUNNING",
-                                     heartbeat_epoch=job["heartbeat"])
-            self.last_db = time.monotonic()
+        self._observe_database(app, began)
         files = list(self.evidence.rglob("*"))
         require(all(not p.is_symlink() for p in files), "F02_EVIDENCE_LINK")
         return dict(host, **self.db_facts, sampled=began,
@@ -900,15 +1026,36 @@ def _lease_file_identity(path):
 
 
 def _check_existing_lease(path, value):
-    if value.get("state") == "REVOKED" or not path.exists():
+    require(isinstance(value, dict), "F02_LEASE_CONFIRM_FAILED")
+    state = value.get("state")
+    require(state in {"ADMITTED", "REVOKED"}, "F02_LEASE_CONFIRM_FAILED")
+    run_id = value.get("run_id")
+    require(isinstance(run_id, str) and bool(run_id.strip()), "F02_EXECUTION_IDENTITY_CHANGED")
+    if not path.exists():
         return
     ident = _lease_file_identity(path)
     require(ident[2] <= 65536, "F02_LEASE_CONFIRM_FAILED")
-    existing = json.loads(path.read_bytes().decode("utf-8"))
+    try:
+        existing = json.loads(path.read_bytes().decode("utf-8"))
+    except (OSError, UnicodeDecodeError, ValueError):
+        raise ValueError("F02_LEASE_CONFIRM_FAILED") from None
     require(isinstance(existing, dict), "F02_LEASE_CONFIRM_FAILED")
-    require(existing.get("state") != "REVOKED", "F02_LEASE_REVOKED")
-    if existing.get("run_id") and value.get("run_id"):
-        require(existing["run_id"] == value["run_id"], "F02_EXECUTION_IDENTITY_CHANGED")
+    existing_state = existing.get("state")
+    existing_run_id = existing.get("run_id")
+    require(existing_state in {"ADMITTED", "REVOKED"}, "F02_LEASE_CONFIRM_FAILED")
+    require(isinstance(existing_run_id, str) and bool(existing_run_id.strip()),
+            "F02_EXECUTION_IDENTITY_CHANGED")
+    require(existing_run_id == run_id, "F02_EXECUTION_IDENTITY_CHANGED")
+    if state != "REVOKED":
+        require(existing_state != "REVOKED", "F02_LEASE_REVOKED")
+        for key in LEASE_IDENTITY_FIELDS:
+            if key in existing or key in value:
+                require(key in existing and key in value and existing[key] == value[key],
+                        "F02_EXECUTION_IDENTITY_CHANGED")
+    else:
+        for key in LEASE_IDENTITY_FIELDS:
+            if key in existing and key in value:
+                require(existing[key] == value[key], "F02_EXECUTION_IDENTITY_CHANGED")
 
 
 def _cleanup_owned_pending(pending, guard, expected_id, owned_map):
@@ -985,7 +1132,7 @@ def renew_lease(path, value):
                         and math.isfinite(observed)):
                     require(0 <= time.time() - observed <= 5, "F02_SAMPLE_STALE")
                 require(time.monotonic() - started <= 1.0, "F02_SAMPLE_STALE")
-                _check_existing_lease(path, value)
+            _check_existing_lease(path, value)
             try:
                 os.replace(pending, path)
                 replaced = True

@@ -845,11 +845,18 @@ class ResourceGuard:
                      "app_oom", "pg_oom", "pg_fs_free", "evidence_free", "fallback_free",
                      "runner_alive", "supervisor_alive", "db_bytes", "evidence_bytes",
                      "app_memory_peak", "pg_memory_peak", "app_cpu_usec", "pg_cpu_usec")
+        db_pending = (not preflight
+                      and sample.get("db_creation_state") == "CREATION_PENDING"
+                      and sample.get("db_bytes") == "NOT_YET_AVAILABLE")
         require(all(k in sample and sample[k] is not None for k in mandatory),
                 "F02_RESOURCE_NOT_MEASURED")
+        require(not (sample.get("db_creation_state") == "CREATION_PENDING"
+                     and sample.get("db_bytes") != "NOT_YET_AVAILABLE"),
+                "F02_RESOURCE_INVALID")
         require(all(type(sample[k]) in (int, float) and math.isfinite(sample[k])
                     and sample[k] >= 0 for k in mandatory if k not in {
-                        "identity", "app_oom", "pg_oom", "runner_alive", "supervisor_alive"}),
+                        "identity", "app_oom", "pg_oom", "runner_alive", "supervisor_alive"}
+                    and not (db_pending and k == "db_bytes")),
                 "F02_RESOURCE_INVALID")
         require(0 <= now-sample["sampled"] <= 10, "F02_SAMPLE_STALE")
         require(min(sample[k] for k in ("app_memory_peak", "pg_memory_peak", "app_rss",
@@ -875,7 +882,8 @@ class ResourceGuard:
                     "F02_ARM_DISK_GROWTH")
             require(0 <= sample[field]-self.wave_growth_start[field] < self.wave_growth_limit,
                     "F02_WAVE_DISK_GROWTH")
-        require(sample["db_bytes"] < self.db_limit, "F02_DATABASE_GROWTH")
+        if not db_pending:
+            require(sample["db_bytes"] < self.db_limit, "F02_DATABASE_GROWTH")
         require(sample["evidence_bytes"] < self.evidence_limit, "F02_EVIDENCE_BUDGET")
         self.app_high_samples = self.app_high_samples+1 if sample["app_bytes"] >= .9*4*GIB else 0
         require(sample["app_rss"] < 2.75*GIB and self.app_high_samples < 2,

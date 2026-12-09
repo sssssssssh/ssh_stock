@@ -80,6 +80,7 @@ class LeaseLifecycleRegressionTests(unittest.TestCase):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
         self.root = Path(self.directory.name)
+        self.default_hard = time.time() + 600
 
     def _lease(self, *, state="ADMITTED", run_id=None, observed=None, hard=None):
         now = time.time()
@@ -87,7 +88,7 @@ class LeaseLifecycleRegressionTests(unittest.TestCase):
             state=state,
             run_id=run_id or str(uuid4()),
             observed_epoch=now if observed is None else observed,
-            hard_deadline_epoch=now + 600 if hard is None else hard,
+            hard_deadline_epoch=self.default_hard if hard is None else hard,
         )
 
     def test_first_create_continuous_updates_and_revocation(self):
@@ -538,6 +539,195 @@ class LeaseLifecycleRegressionTests(unittest.TestCase):
         self.assertEqual(result["receipt_persistence"], "UNCONFIRMED")
         self.assertNotEqual(result.get("wave_closure"), "UNCONFIRMED")
         self.assertTrue((primary / "wave.blocked.json").is_file())
+
+
+class LeaseCrossRunIdentityRegressionTests(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.root = Path(self.directory.name)
+        self.default_hard = time.time() + 600
+
+    def _full_lease(self, *, state="ADMITTED", run_id=None, wave_id=None, app_id=None):
+        now = time.time()
+        return dict(
+            state=state,
+            run_id=run_id or str(uuid4()),
+            wave_id=wave_id or str(uuid4()),
+            business_sha=runtime.BUSINESS_SHA,
+            harness_sha="1" * 40,
+            app_id=app_id or ("2" * 64),
+            pg_id="3" * 64,
+            app_image=runtime.CANDIDATE_POLICY["APP"],
+            pg_image=runtime.CANDIDATE_POLICY["PG"],
+            policy_sha256=runtime.policy_identity(),
+            execution_config_sha256="6" * 64,
+            marker=wave_id or str(uuid4()),
+            system_identifier="123456789",
+            hard_deadline_epoch=self.default_hard,
+            observed_epoch=now,
+        )
+
+    def test_same_run_admitted_to_revoked_and_idempotent_revocation(self):
+        path = self.root / "lease-1.json"
+        run_a, wave_a = str(uuid4()), str(uuid4())
+        initial = self._full_lease(state="ADMITTED", run_id=run_a, wave_id=wave_a)
+        supervisor.renew_lease(path, initial)
+        revoked = dict(initial, state="REVOKED", observed_epoch=time.time())
+        supervisor.renew_lease(path, revoked)
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["state"], "REVOKED")
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["run_id"], run_a)
+        # Same-run idempotent revocation (both full and minimal protocol payloads)
+        supervisor.renew_lease(path, dict(revoked, observed_epoch=time.time()))
+        supervisor.renew_lease(path, {"state": "REVOKED", "run_id": run_a})
+        final = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(final["state"], "REVOKED")
+        self.assertEqual(final["run_id"], run_a)
+        self.assertFalse(path.with_suffix(".pending").exists())
+
+    def test_cross_run_revocation_on_admitted_and_revoked_rejected_preserving_original(self):
+        run_a, run_b = str(uuid4()), str(uuid4())
+        wave_a = str(uuid4())
+        # Case 1: run-A ADMITTED -> run-B REVOKED rejected
+        path1 = self.root / "lease-1.json"
+        admitted_a = self._full_lease(state="ADMITTED", run_id=run_a, wave_id=wave_a)
+        supervisor.renew_lease(path1, admitted_a)
+        raw1 = path1.read_bytes()
+        with self.assertRaisesRegex(ValueError, "^F02_EXECUTION_IDENTITY_CHANGED$"):
+            supervisor.renew_lease(path1, {"state": "REVOKED", "run_id": run_b})
+        self.assertEqual(path1.read_bytes(), raw1)
+        self.assertFalse(path1.with_suffix(".pending").exists())
+
+        # Case 2: run-A REVOKED -> run-B REVOKED rejected
+        revoked_a = dict(admitted_a, state="REVOKED", observed_epoch=time.time())
+        supervisor.renew_lease(path1, revoked_a)
+        raw_rev = path1.read_bytes()
+        with self.assertRaisesRegex(ValueError, "^F02_EXECUTION_IDENTITY_CHANGED$"):
+            supervisor.renew_lease(path1, {"state": "REVOKED", "run_id": run_b})
+        self.assertEqual(path1.read_bytes(), raw_rev)
+        self.assertFalse(path1.with_suffix(".pending").exists())
+
+        # Case 3: run-A REVOKED -> run-B ADMITTED rejected
+        with self.assertRaisesRegex(ValueError, "^F02_EXECUTION_IDENTITY_CHANGED$"):
+            supervisor.renew_lease(
+                path1, self._full_lease(state="ADMITTED", run_id=run_b, wave_id=wave_a)
+            )
+        self.assertEqual(path1.read_bytes(), raw_rev)
+
+        # Case 4: run-A REVOKED -> run-A ADMITTED rejected
+        with self.assertRaisesRegex(ValueError, "^F02_LEASE_REVOKED$"):
+            supervisor.renew_lease(path1, dict(admitted_a, observed_epoch=time.time()))
+        self.assertEqual(path1.read_bytes(), raw_rev)
+        self.assertFalse(path1.with_suffix(".pending").exists())
+
+    def test_unknown_run_id_and_identity_field_mismatch_rejected(self):
+        path = self.root / "lease-2.json"
+        run_a, wave_a = str(uuid4()), str(uuid4())
+        admitted = self._full_lease(state="ADMITTED", run_id=run_a, wave_id=wave_a)
+        supervisor.renew_lease(path, admitted)
+        original_bytes = path.read_bytes()
+
+        for bad_payload in (
+            {"state": "REVOKED"},
+            {"state": "REVOKED", "run_id": ""},
+            {"state": "REVOKED", "run_id": None},
+            {"state": "ADMITTED", "run_id": ""},
+            dict(admitted, wave_id=str(uuid4())),
+            dict(admitted, app_id="9" * 64),
+            dict(admitted, state="REVOKED", wave_id=str(uuid4())),
+            dict(admitted, state="REVOKED", pg_id="8" * 64),
+        ):
+            with self.subTest(bad_payload=bad_payload):
+                with self.assertRaisesRegex(ValueError, "^F02_EXECUTION_IDENTITY_CHANGED$"):
+                    supervisor.renew_lease(path, bad_payload)
+                self.assertEqual(path.read_bytes(), original_bytes)
+                self.assertFalse(path.with_suffix(".pending").exists())
+
+    def test_unknown_or_corrupt_existing_lease_file_preserved_on_revocation(self):
+        run_a = str(uuid4())
+        for idx, raw in enumerate((
+            b'{"unexpected": true}',
+            b'{"state": "UNKNOWN", "run_id": "' + run_a.encode() + b'"}',
+            b"{not-valid-json",
+            b'["not-a-dict"]',
+        )):
+            path = self.root / f"lease-{idx + 3}.json"
+            path.write_bytes(raw)
+            with self.subTest(idx=idx):
+                with self.assertRaises(ValueError):
+                    supervisor.renew_lease(path, {"state": "REVOKED", "run_id": run_a})
+                self.assertEqual(path.read_bytes(), raw)
+                self.assertFalse(path.with_suffix(".pending").exists())
+
+    def test_monitor_arm_revocation_identity_mismatch_marks_unconfirmed(self):
+        primary, fallback = self.root / "primary", self.root / "fallback"
+        primary.mkdir()
+        fallback.mkdir()
+        config, expected, _ = _make_arm_fixture(primary, fallback)
+        other_run = str(uuid4())
+        # Pre-existing lease owned by another run_id -> monitor_arm initial admission
+        # fails AND revocation MUST NOT overwrite other_run's lease or report CONFIRMED.
+        lease_path = primary / "lease-1.json"
+        other_payload = self._full_lease(state="ADMITTED", run_id=other_run)
+        supervisor.renew_lease(lease_path, other_payload)
+        raw_other = lease_path.read_bytes()
+
+        class _Obs:
+            def __init__(self, *args):
+                self.observer_sql_calls = 0
+                self.execution_expected = expected
+
+            def collect(self):
+                return dict(sample(), sampled=time.monotonic())
+
+        with (
+            patch.object(supervisor, "verify_wave_inventory", lambda *a: None),
+            patch.object(supervisor, "LiveObservation", _Obs),
+        ):
+            result = supervisor.monitor(config, primary, fallback, primary / "supervisor-1.json")
+
+        self.assertEqual(result["status"], "UNCONFIRMED")
+        self.assertEqual(result["lease_revocation"], "UNCONFIRMED")
+        self.assertEqual(lease_path.read_bytes(), raw_other)
+        self.assertFalse(lease_path.with_suffix(".pending").exists())
+
+    def test_concurrent_different_runs_cannot_overwrite_winner_identity(self):
+        path = self.root / "lease-9.json"
+        run_a, run_b = str(uuid4()), str(uuid4())
+        wave_a, wave_b = str(uuid4()), str(uuid4())
+        barrier = threading.Barrier(2)
+        outcomes = {}
+
+        def worker(name, run_id, wave_id):
+            barrier.wait()
+            ok = 0
+            rejected = 0
+            for idx in range(25):
+                state = "ADMITTED" if idx % 2 == 0 else "REVOKED"
+                payload = self._full_lease(state=state, run_id=run_id, wave_id=wave_id)
+                try:
+                    supervisor.renew_lease(path, payload)
+                    ok += 1
+                except (ValueError, OSError):
+                    rejected += 1
+            outcomes[name] = (ok, rejected)
+
+        t1 = threading.Thread(target=worker, args=("A", run_a, wave_a))
+        t2 = threading.Thread(target=worker, args=("B", run_b, wave_b))
+        t1.start()
+        t2.start()
+        t1.join(timeout=15)
+        t2.join(timeout=15)
+
+        self.assertTrue(path.is_file())
+        final = json.loads(path.read_text(encoding="utf-8"))
+        self.assertIn(final["run_id"], {run_a, run_b})
+        # Only one run could ever succeed; the losing run must have 0 successes.
+        winner_ok = outcomes["A"][0] if final["run_id"] == run_a else outcomes["B"][0]
+        loser_ok = outcomes["B"][0] if final["run_id"] == run_a else outcomes["A"][0]
+        self.assertGreater(winner_ok, 0)
+        self.assertEqual(loser_ok, 0)
+        self.assertFalse(path.with_suffix(".pending").exists())
 
 
 if __name__ == "__main__":
