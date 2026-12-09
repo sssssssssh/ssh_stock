@@ -1,10 +1,10 @@
 # 空间：开发与接续入口
 
-当前版本以 Git HEAD 和 GitHub `master` 为准；唯一任务见 [PROJECT_STATUS](PROJECT_STATUS.md#factor02-lease-fix-baseline-resume-01-current) 及 [任务索引](docs/tasks/README.md#factor02-lease-fix-baseline-resume-01-current)。新电脑按 [环境恢复](docs/DEVELOPMENT_ENVIRONMENT_SETUP.md) 准备，Agent 按 [交接说明](docs/NEW_AGENT_HANDOFF.md) 接续，不依赖历史聊天。
+当前版本以 Git HEAD 和 GitHub `master` 为准；唯一任务见 [PROJECT_STATUS](PROJECT_STATUS.md#factor02-lease-identity-db-create-race-fix-01-current) 及 [任务索引](docs/tasks/README.md#factor02-lease-identity-db-create-race-fix-01-current)。新电脑按 [环境恢复](docs/DEVELOPMENT_ENVIRONMENT_SETUP.md) 准备，Agent 按 [交接说明](docs/NEW_AGENT_HANDOFF.md) 接续，不依赖历史聊天。
 
-FACTOR-02 Lease 缺陷修复（执行 SHA `71d71d25`，`v16`/`AST v6`）已通过四条 GitHub Actions CI 并在正式 Wave `dccf18a1` 中实测验证 PASS（0 `.pending` 残留、`REVOKED` 确认、主失败零掩盖、安全退出与锁释放确认）。但 Wave `dccf18a1` 在 Arm 1 正常 75ms 建库窗口内暴露既有 `F02_DATABASE_CREATION_UNCONFIRMED` 轮询竞态并安全中止，本轮有效样本 0/9；历史参考基线仍为 Wave `03879378` 的 7/9（Smoke 中位 `87.792s`、Small 中位 `119.479s`、Medium 单次 `250.858s`），当前为 **`FACTOR02_BASELINE_HOLD`**，详见 [验收记录](docs/acceptance/BIZ_PERF_FACTOR_02_BASELINE.md#factor02-lease-fix-baseline-resume-01-result)。
+FACTOR-02 Lease 跨 `run_id`/身份保护与 75ms 建库窗口竞态修复（执行 SHA `b3894a1d`，`v17`/`AST v7`）已通过四条 GitHub Actions CI，并在正式 Wave `1d040694` 中取得 **6/9 有效样本**（Smoke 3/3 中位 `84.437s`、Small 3/3 中位 `112.517s`，组内及跨 Wave 输出 100% 字节一致，7 Arm 全程零 `.pending` 残留、7/7 `REVOKED` 确认、零建库竞态）。Arm 7（Medium-1）业务全部完成（`238.078s`）但退出清理因 PG17 `autovacuum` 导致 `sessions = 1` 安全停机，当前为 **`FACTOR02_FIX_PASS_PARTIAL_BASELINE`**，详见 [验收记录](docs/acceptance/BIZ_PERF_FACTOR_02_BASELINE.md#factor02-lease-identity-db-create-race-fix-01-result)。
 
-统一入口仍为 `factor02_runner smoke|baseline`，明确任务即执行意图，无 Owner 凭证；源码/策略/数据库/容器身份、锁、Lease、资源和超时保护仍强制。当前先独立审阅，再另立最小任务修复建库窗口竞态后补齐 9/9 完整基线，不擅自补轮、不恢复历史 Wave、不自动进入 `FACTOR-03`、生产或 TuShare。`PERFORMANCE_OPEN` 及 `S3/S4 BLOCKED`、`W05 HOLD_REAL_EXECUTION`、`C2 NOT_ADMITTED` 保持。
+统一入口仍为 `factor02_runner smoke|baseline`，明确任务即执行意图，无 Owner 凭证；源码/策略/数据库/容器身份、锁、Lease、资源和超时保护仍强制。当前先独立审阅，再另立最小任务修复退出 `sessions = 1` 瞬态竞争并补齐 9/9 完整基线，不擅自补轮、不恢复历史 Wave、不自动进入 `FACTOR-03`、生产或 TuShare。`PERFORMANCE_OPEN` 及 `S3/S4 BLOCKED`、`W05 HOLD_REAL_EXECUTION`、`C2 NOT_ADMITTED` 保持。
 
 ## 历史说明与现有产品运行文档（生产操作仍需明确授权）
 

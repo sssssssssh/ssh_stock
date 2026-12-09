@@ -1,3 +1,41 @@
+<a id="factor02-lease-identity-db-create-race-fix-01-result"></a>
+
+# FACTOR-02 Lease 身份与建库竞态修复及基线恢复：FACTOR02_FIX_PASS_PARTIAL_BASELINE（新 Wave 6/9；历史参考 7/9）
+
+本节为当前结果；下方历史记录（Wave `dccf18a1` 0/9 与 Wave `03879378` 7/9）均保留原时间语境，严禁跨 Wave 混算。执行 SHA `b3894a1dee585e5d4f60493aca8aa345b1b9afca`，冻结业务 `4f78d02035c55c33bba5f46cbf16a154c1b2ff87`（`backend/`、`config/`、`migrations/` 零改动），合同接续至 `v17`/`AST v7`（9 模块 206 函数，历史 `v1`–`v16`/`AST v1`–`v6` 原字节不变）。执行 SHA 定向 FACTOR-02 524 passed（+15 项回归）、治理/历史/R6 383 passed，四条 GitHub Actions 全部 `attempt 1 SUCCESS`：Main [48209287719](https://github.com/sssssssssh/ssh_stock/actions/runs/48209287719)（`test` 63/63）、A4-1 [48209287754](https://github.com/sssssssssh/ssh_stock/actions/runs/48209287754)、A4-2 [48209287870](https://github.com/sssssssssh/ssh_stock/actions/runs/48209287870)、Publication [48209287765](https://github.com/sssssssssh/ssh_stock/actions/runs/48209287765)。
+
+## 新 Wave `1d040694-bce5-44f2-af27-74454bea8f66` 实测结果（6/9 有效正式样本）
+
+| Arm | 规模 | 股票 / 交易日 / Raw 行 | 根任务秒 | 监督与清理状态 |
+|---:|---|---|---:|---|
+| 1–3 | Smoke | 10 / 23 / 6650 | 83.982 / **84.437** / 85.009 | 3/3 `COMPLETE` / `CONFIRMED_OWNED_DATABASE_ABSENT` |
+| 4–6 | Small | 50 / 23 / 33250 | 113.827 / 111.521 / **112.517** | 3/3 `COMPLETE` / `CONFIRMED_OWNED_DATABASE_ABSENT` |
+| 7 | Medium | 150 / 64 / 105900 | 238.078（观察值，非正式样本） | 业务 `SUCCESS/PUBLISHED/CONFIRMED`，清理因 `sessions=1` 判 `UNCONFIRMED / RETAINED` |
+| 8–9 | Medium | 计划 150 / 64 | — | `NOT_STARTED`（Wave 安全封闭） |
+
+| 指标 | 新 Wave Smoke (3/3 中位) | 新 Wave Small (3/3 中位) | 新 Wave Arm 7 (UNCONFIRMED 观察) | 历史 Wave 03879378 (Smoke/Small/Med单次) |
+|---|---:|---:|---:|---:|
+| 根任务 wall（秒） | **84.437** | **112.517** | 238.078 | 87.792 / 119.479 / 250.858 |
+| 根进程 CPU（秒） | 15.220 | 40.735 | 138.511 | 16.353 / 45.383 / 148.629 |
+| 因子包含总阶段（秒） | 69.406 | 89.610 | 170.300 | 71.981 / 95.359 / 179.986 |
+| 因子首次读取前（秒） | 63.213（13块） | 63.014（13块） | 74.754（15块） | 65.505 / 65.996 / 76.580 |
+| 因子引擎（秒） | 4.591 | 20.431 | 73.898 | 4.914 / 22.933 / 79.393 |
+| 因子输入读取（秒） | 1.052 | 4.139 | 15.133 | 1.085 / 4.755 / 16.702 |
+| 趋势阶段（秒） | 1.078 | 5.225 | 21.790 | 1.281 / 5.582 / 22.418 |
+| Publication（秒） | 5.156 | 5.311 | 6.971 | 5.441 / 5.552 / 7.131 |
+| SQL 次数 / execute（秒） | 6467 / 2.056 | 6794 / 3.660 | 10645 / 17.839 | 6467/1.997 · 6794/4.189 · 10645/18.778 |
+| candidate lookup/prepare/store（秒） | 0.240 / 0.123 / 0.585 | 0.949 / 0.396 / 2.077 | 9.330 / 1.476 / 7.651 | 0.255/0.126/0.636 · 1.063/0.422/2.336 · 9.309/1.531/8.413 |
+| App cgroup 峰值 / ru_maxrss（MiB） | 164.66 / 197.77 | 222.08 / 256.37 | 361.31 / 398.77 | 165.32/197.09 · 220.20/255.94 · 365.12/401.87 |
+| 终态库大小（MiB） | 31.38 | 91.19 | 299.11 | 31.39 / 91.26 / 298.74 |
+
+- **等价性与两项修复验证**：Wave `1d040694` 内部 Smoke 3/3、Small 3/3 以及跨 Wave 对比 `03879378`（含 Arm 7 业务输出）六项摘要 **100% 字节一致**；7 个 Arm 共 252 次续租与撤销 **0 `.pending` 残留**、**7/7 `lease_revocation = CONFIRMED`**、**0 `F02_DATABASE_CREATION_UNCONFIRMED`**，零可观测性能开销。
+- **Arm 7 退出清理失败根因**：`arm-7.exit-proof.json` 证实业务全部成功且 `exit_code = 0`、`prepared_transactions = 0`，仅 `database.sessions = 1`（`pg_stat_activity` 计入 PG17 `autovacuum worker` 或关闭中连接且无有界等待）触发 `cleanup_permitted()` `F02_DATABASE_FACTS`。Wave 在 `1337.813s` 安全封闭，新增 1 PG + 7 App + 1 卷全部 `ExitCode=0`、`OOMKilled=false` 停止保留（VHDX +768 MiB），运行锁释放，历史 40 容器/20 卷完好。
+- **后续门禁**：分级 **`FACTOR02_FIX_PASS_PARTIAL_BASELINE`**（Medium 三轮中位 `NOT_AVAILABLE`，非完整 `MEASURED`）。先独立审阅，再另立最小任务修复 `cleanup()` 退出瞬态 `sessions = 1` 竞争（区分 `client backend` 并在退出预算内有界等待 `sessions == 0`）并补齐 9/9 基线后方可进入 `FACTOR-03`。`PERFORMANCE_OPEN`、`FACTOR-03=NOT_STARTED`、`S3/S4 BLOCKED`、`W05 HOLD_REAL_EXECUTION`、`C2 NOT_ADMITTED`、`R1 V4 execution_authorized=false`。详见[本轮任务](../tasks/BIZ-PERF-FACTOR-02-LEASE-IDENTITY-DB-CREATE-RACE-FIX-01.md)。
+
+---
+
+## 历史基线接续原文（Wave dccf18a1，以下保留原时间语境）
+
 <a id="factor02-lease-fix-baseline-resume-01-result"></a>
 
 # FACTOR-02 Lease 修复与基线恢复：FACTOR02_BASELINE_HOLD（Lease 修复 PASS；本轮 Wave 0/9；历史参考 7/9）

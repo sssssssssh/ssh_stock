@@ -1,3 +1,17 @@
+<a id="factor02-lease-identity-db-create-race-fix-01-current"></a>
+
+# 当前任务入口：Lease 身份与建库竞态修复通过，Baseline 完成 6/9 待审
+
+唯一任务：**BIZ-PERF-FACTOR-02**。当前子任务 **BIZ-PERF-FACTOR-02-LEASE-IDENTITY-DB-CREATE-RACE-FIX-01**。任务：[Lease身份与建库竞态修复](BIZ-PERF-FACTOR-02-LEASE-IDENTITY-DB-CREATE-RACE-FIX-01.md)，当前事实：[PROJECT_STATUS](../../PROJECT_STATUS.md#factor02-lease-identity-db-create-race-fix-01-current)。
+
+执行 SHA `b3894a1dee585e5d4f60493aca8aa345b1b9afca` 完成 Lease 跨 `run_id`/身份保护与 6 状态有限建库等待修复（`v17`/`AST v7`，9 模块 206 函数），定向 FACTOR-02 524 passed、治理 383 passed，四条 GitHub Actions CI 全部 `attempt 1 SUCCESS`。
+
+洁净执行 SHA 上唯一正式 Baseline Wave `1d040694-bce5-44f2-af27-74454bea8f66` 取得 **6/9 有效正式样本**：Smoke 3/3 中位 `84.437s`、Small 3/3 中位 `112.517s`（组内及跨 Wave 6 项输出摘要 100% 字节等价）；全程 7 Arm 252 次续租 0 `.pending` 残留、7/7 `REVOKED CONFIRMED`、0 `F02_DATABASE_CREATION_UNCONFIRMED`。Arm 7（Medium-1）业务全部完成（`238.078s`、`SUCCESS`/`PUBLISHED`/`CONFIRMED`），但退出清理因 PG17 `autovacuum` 导致 `sessions = 1` 触发 `F02_DATABASE_FACTS` 安全中止，Arm 8–9 `NOT_STARTED`。
+
+当前分级 **`FACTOR02_FIX_PASS_PARTIAL_BASELINE`**。下一步交 ChatGPT 独立审阅，另立最小任务修复 `cleanup()` 退出瞬态 `sessions = 1` 竞争并完成完整 9/9 基线后再进入 `FACTOR-03`。`S3/S4 BLOCKED`、`W05 HOLD_REAL_EXECUTION`、`C2 NOT_ADMITTED`、`R1 V4 execution_authorized=false`、`PERFORMANCE_OPEN`。
+
+## 历史任务与接续原文（非当前指针）
+
 <a id="factor02-lease-fix-baseline-resume-01-current"></a>
 
 # 当前任务入口：Lease 修复已实测通过，建库竞态阻塞 9/9 待审

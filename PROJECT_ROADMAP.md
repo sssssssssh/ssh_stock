@@ -1,3 +1,13 @@
+# 当前阶段：Lease 身份与建库竞态修复实测通过，Baseline 6/9 因退出会话竞争停机待审
+
+当前任务[BIZ-PERF-FACTOR-02-LEASE-IDENTITY-DB-CREATE-RACE-FIX-01](docs/tasks/BIZ-PERF-FACTOR-02-LEASE-IDENTITY-DB-CREATE-RACE-FIX-01.md)，唯一事实见[PROJECT_STATUS](PROJECT_STATUS.md#factor02-lease-identity-db-create-race-fix-01-current)。执行 SHA `b3894a1d` 完成 Lease 跨 `run_id`/身份保护与 75ms 数据库创建窗口有限等待修复，`v17`/`AST v7`、524 项定向测试与四条 GitHub Actions CI 全部 `attempt 1 SUCCESS`。
+
+唯一正式 Baseline Wave `1d040694` 取得 **6/9 有效正式样本**（Smoke 3/3 中位 `84.437s`、Small 3/3 中位 `112.517s`，组内及跨 Wave 输出 100% 字节一致），且 7 个真实 Arm 全程验证零 `.pending` 残留、7/7 `REVOKED` 确认、零 `F02_DATABASE_CREATION_UNCONFIRMED`。Arm 7（Medium-1）真实业务 `SUCCESS/PUBLISHED/CONFIRMED`（`238.078s`），但退出清理因 PG17 `autovacuum worker` 导致 `sessions = 1` 触发 `F02_DATABASE_FACTS` 安全停机，Arm 8–9 `NOT_STARTED`，当前分级 **`FACTOR02_FIX_PASS_PARTIAL_BASELINE`**，不跨 Wave 拼凑样本。
+
+后续顺序：（1）ChatGPT 独立审阅；（2）另立最小工程任务修复 `LiveObservation.cleanup()` 退出时 PG17 `autovacuum` 瞬态 `sessions = 1` 竞争（升至 `v18`/`AST v8` + 4/4 CI）；（3）完成完整 9/9 正式 Baseline（补齐 Medium 3/3 稳定中位）；（4）正式进入 `FACTOR-03` 单变量业务性能优化（方向 A 重复源码校验归因与分场景优化 → 方向 B `factor_cpu_optimization_enabled` 与引擎 → 方向 C `factor_input_reuse_enabled`、趋势与候选读写）。`PERFORMANCE_OPEN`、`FACTOR-03=NOT_STARTED`、`S3/S4 BLOCKED`、`W05 HOLD_REAL_EXECUTION`、`C2 NOT_ADMITTED`、`R1 V4 execution_authorized=false`。
+
+## 上轮路线图快照（以下保留原时间语境）
+
 # 当前阶段：Lease 修复实测通过，建库窗口竞态阻塞 9/9 基线待审
 
 当前任务[BIZ-PERF-FACTOR-02-LEASE-FIX-BASELINE-RESUME-01](docs/tasks/BIZ-PERF-FACTOR-02-LEASE-FIX-BASELINE-RESUME-01.md)，唯一事实见[PROJECT_STATUS](PROJECT_STATUS.md#factor02-lease-fix-baseline-resume-01-current)。执行 SHA `71d71d25` 修复 Lease `.pending` 残留与退出撤销掩盖异常缺陷，`v16`/`AST v6`、509 项定向回归与四条 GitHub Actions CI 全部 `attempt 1 SUCCESS`。

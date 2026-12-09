@@ -1,3 +1,23 @@
+<a id="factor02-lease-identity-db-create-race-fix-01-current"></a>
+
+# 空间：Lease 身份与建库竞态修复实测通过，Baseline 完成 6/9 因退出会话竞争停机待审
+
+唯一任务：**BIZ-PERF-FACTOR-02**。当前子任务 **BIZ-PERF-FACTOR-02-LEASE-IDENTITY-DB-CREATE-RACE-FIX-01**；检查点 **FACTOR02_FIX_PASS_PARTIAL_BASELINE / WAVE_CLOSED / INDEPENDENT_REVIEW_PENDING**。只在 master 工作。
+
+执行 SHA：`b3894a1dee585e5d4f60493aca8aa345b1b9afca`；冻结业务 `4f78d02035c55c33bba5f46cbf16a154c1b2ff87`（`backend/`、`config/`、`migrations/` 零改动），合同接续至 `factor02.measurement-sources.v17` 与 `AST v7`（9 模块 206 函数，0 函数删除，历史 `v1`–`v16`/`AST v1`–`v6` 原字节不变）。该执行 SHA 定向 FACTOR-02 9 文件 **524 passed**（+15 项确定性回归）、治理与历史合同 **383 passed**，四条 GitHub Actions CI 全部 `attempt 1 SUCCESS`：Main [48209287719](https://github.com/sssssssssh/ssh_stock/actions/runs/48209287719)（`test` 63/63、`dependency-audit` 10/10、`workflow-contracts` 10/10、`lookup-diagnosis` 18/18、`ci-opt-01-ci` 5/5）、A4-1 [48209287754](https://github.com/sssssssssh/ssh_stock/actions/runs/48209287754)、A4-2 [48209287870](https://github.com/sssssssssh/ssh_stock/actions/runs/48209287870)、Publication [48209287765](https://github.com/sssssssssh/ssh_stock/actions/runs/48209287765)。后续文档提交与执行 SHA 严格分离，不追填自身 SHA 循环提交。
+
+两项最小工程修复均完成 RED/GREEN 验证：（1）`scripts/factor02_supervisor.py` `_check_existing_lease()`/`renew_lease()` 全路径强制校验 `run_id` 与 `LEASE_IDENTITY_FIELDS`，杜绝 `REVOKED` 跳过身份检查导致跨 `run_id` 覆写及未知文件覆写，保留同 `run_id` 幂等撤销、己方 `.pending` 清理与 Windows 瞬态共享冲突有界重试；（2）`LiveObservation._observe_database()` 与 `ResourceGuard.check()` 实现 6 状态有限建库等待（30s 不可重置上限、`CREATION_PENDING` 强制 `db_bytes = "NOT_YET_AVAILABLE"` 严禁记 0、持续 5s 资源采样、双文件与 PG 实时 OID/owner 强核验，`check_terminal`/`cleanup`/`cleanup_permitted` 原字节零放宽）。
+
+在洁净 `b3894a1d` 上仅调用一次统一 `factor02_runner baseline`，分配 Wave **`1d040694-bce5-44f2-af27-74454bea8f66`**。**有效正式性能样本 6/9**：Smoke 3/3 全部 `COMPLETE`（`83.982 / 84.437 / 85.009s`，中位 **`84.437s`**）、Small 3/3 全部 `COMPLETE`（`113.827 / 111.521 / 112.517s`，中位 **`112.517s`**），组内及跨 Wave（对比历史 `03879378`）6 项输出摘要 100% 字节一致、SQL 次数精确匹配（6467 / 6794）。两项修复在 7 个真实 Arm（合计 252 次续租与撤销）中零 `.pending` 残留、7/7 `lease_revocation = CONFIRMED`、零 `F02_DATABASE_CREATION_UNCONFIRMED`、零可观测性能开销。
+
+Arm 7（Medium-1）真实业务 `SUCCESS / PUBLISHED / CONFIRMED`（`238.078s`、6 项输出摘要与历史一致、App 退出码 0、`db_bytes = 313,636,531`），但退出清理阶段 `arm-7.exit-proof.json` 查得 `database.sessions = 1`（`pg_stat_activity` 计入 PG17 `autovacuum worker` 或短暂关闭中连接，且清理仅采样一次无有限等待），被 `cleanup_permitted()` 判为 `F02_DATABASE_FACTS` → `UNCONFIRMED / RETAINED`（不计入正式样本，Arm 8–9 `NOT_STARTED`，Medium 三轮中位仍 `NOT_AVAILABLE`）。Wave 于 `1337.813s` 安全封闭，`exit = CONFIRMED`、`wave_closure = CONFIRMED`、运行锁释放；新增 1 PG + 7 App + 1 卷全部 `ExitCode=0`、`OOMKilled=false` 停止保留（VHDX +768 MiB），历史 40 容器/20 卷及全部历史 Wave 证据完好未改。
+
+TOP5 实测热点两轮 Wave 一致：因子首次读取前区间（Small `63.014s / 56.00%`，13/13/15 块均摊 ~4.85–4.98s/块，区间 `CONFIRMED`，`runtime_source()` 专属耗时仍 `SUSPECTED / NOT_MEASURED`）、因子引擎（Small `20.431s`、Arm 7 观察 `73.898s`）、Publication（`5.311s`）、趋势（`5.225s`→`21.790s`）、因子读取（`4.139s`→`15.133s`）。正式基线仍未完整 9/9，`PERFORMANCE_OPEN`、`FACTOR-03 = NOT_STARTED`、`S3/S4 BLOCKED`、`W05 HOLD_REAL_EXECUTION`、`C2 NOT_ADMITTED`、`R1 V4 execution_authorized=false`。
+
+下一步交 ChatGPT 独立审阅，另立最小任务修复 `cleanup()` 退出时 PG17 `autovacuum worker` 导致 `sessions = 1` 的瞬态竞争（升至 `v18`/`AST v8` + 4/4 CI）并完成完整 9/9 正式 Baseline，随后立即进入 `FACTOR-03`。入口：[本轮任务](docs/tasks/BIZ-PERF-FACTOR-02-LEASE-IDENTITY-DB-CREATE-RACE-FIX-01.md)、[基线验收记录](docs/acceptance/BIZ_PERF_FACTOR_02_BASELINE.md#factor02-lease-identity-db-create-race-fix-01-result)、[新Agent交接](docs/NEW_AGENT_HANDOFF.md)、[环境恢复](docs/DEVELOPMENT_ENVIRONMENT_SETUP.md)。
+
+## 历史状态与接续记录（以下不是当前执行指针）
+
 <a id="factor02-lease-fix-baseline-resume-01-current"></a>
 
 # 空间：Lease 缺陷修复实测通过，Baseline 因新暴露建库竞态安全停止待审
