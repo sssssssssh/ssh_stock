@@ -1,3 +1,46 @@
+<a id="factor02-baseline-pass-9-of-9-result"></a>
+
+# FACTOR-02 正式性能基线最终验收：FACTOR02_BASELINE_PASS_9_OF_9（Wave 181fb70d）
+
+本节为 FACTOR-02 完整 **9/9 正式性能基线**最终验收记录；下方历史部分基线（Wave `1d040694` 6/9、Wave `dccf18a1` 0/9、Wave `03879378` 7/9）均保留原时间语境，严禁跨 Wave 混算。代码执行 SHA **`a77541eab728914a676ea55a1d364d9d328258c3`**，冻结业务 `4f78d02035c55c33bba5f46cbf16a154c1b2ff87`（`backend/`、`config/`、`migrations/` 零改动），合同 `v18`/`AST v8`（9 模块 208 函数，旧 `v1`–`v17`/`AST v1`–`v7` 原字节不变），固定策略 `14931b7c4b0012b7387eb8c1b0cccb6801dfd388f5441c32c943af6ea6ca694c`。代码 SHA 定向 FACTOR-02 540 passed、治理/历史/R6 383 passed、隔离 Docker PG17.12 集成 4/4 passed，四条 GitHub Actions 全部 `attempt 1 SUCCESS`：Main [48242458534](https://github.com/sssssssssh/ssh_stock/actions/runs/48242458534)（`test` 63/63）、A4-1 [48242458475](https://github.com/sssssssssh/ssh_stock/actions/runs/48242458475)、A4-2 [48242458524](https://github.com/sssssssssh/ssh_stock/actions/runs/48242458524)、Publication [48242458457](https://github.com/sssssssssh/ssh_stock/actions/runs/48242458457)。
+
+## 正式 9/9 实测结果（Wave `181fb70d-be64-48e5-9a25-e10b91305125`，总耗时 1968.250s）
+
+| Arm | 规模 | 股票 / 交易日 / Raw 行 / 块数 | 三轮根任务 wall（秒） | **正式中位（秒）** | 业务 / 发布 / 清理 / Lease / 排空 |
+|---|---|---|---:|---:|---|
+| 1–3 | Smoke | 10 / 23 / 6650 / 13 | 83.849 / 84.564 / 84.080 | **84.080** | 3/3 COMPLETE / PUBLISHED / 删库+撤销+排空 CONFIRMED |
+| 4–6 | Small | 50 / 23 / 33250 / 13 | 113.572 / 112.881 / 112.902 | **112.902** | 3/3 COMPLETE / PUBLISHED / 删库+撤销+排空 CONFIRMED |
+| 7–9 | Medium | 150 / 64 / 105900 / 15 | 239.888 / 233.793 / 233.757 | **233.793** | 3/3 COMPLETE / PUBLISHED / 删库+撤销+排空 CONFIRMED |
+
+| 指标 | Smoke (3/3 正式中位) | Small (3/3 正式中位) | Medium (3/3 正式中位) | Small → Medium 倍数 |
+|---|---:|---:|---:|---:|
+| **业务根任务 wall（秒）** | **84.080** | **112.902** | **233.793** | **2.07×** |
+| 根进程 CPU（秒） | 14.997 | 40.855 | 135.904 | 3.33× |
+| 因子包含总阶段（秒，含子项） | 69.053（82.13%） | 90.272（79.96%） | 166.249（71.11%） | 1.84× |
+| **因子首次读取前区间（秒）** | **63.041**（4.85s/块） | **63.511**（4.89s/块） | **73.894**（4.93s/块） | **1.16×**（精确对应 15/13） |
+| **因子引擎计算（秒）** | **4.474** | **20.590** | **71.370** | **3.47×** |
+| **趋势阶段（秒）** | **1.095** | **5.246** | **21.814** | **4.16×** |
+| **因子输入读取（秒）** | **0.987** | **4.183** | **14.827** | **3.54×** |
+| DataFrame 组装（嵌套，秒） | 0.393 | 1.589 | 5.507 | 3.47× |
+| **Publication 阶段（秒）** | **4.944** | **5.438** | **7.376** | **1.36×** |
+| 事务提交（秒，重叠） | 0.223 | 0.372 | 0.502 | 1.35× |
+| SQL 总次数 / SELECT 次数 | 6467 / 5937 | 6794 / 6191 | 10641 / 9207 | 1.57× |
+| SQL 驱动 execute 累计（秒，重叠） | 1.859 | 3.805 | 19.244 | **5.06×** |
+| candidate.lookup（秒 / 次，重叠） | 0.232 / 166 | 0.965 / 236 | **9.031 / 696** | **9.36×**（单次 3.17×） |
+| candidate.prepare（秒，重叠） | 0.110 | 0.389 | 1.359 | 3.49× |
+| candidate.store（秒，重叠） | 0.564 | 2.079 | **7.638** | **3.67×** |
+| Raw 输入行/根 wall（行/秒） | 79.092 | 294.502 | 452.965 | 1.54× |
+| App cgroup 峰值 / ru_maxrss（MiB） | 165.02 / 197.09 | 221.79 / 256.50 | 364.01 / 400.27 | 1.64× / 1.56× |
+| 终态数据库大小（MiB） | 31.44 | 91.25 | 299.11 | 3.28× |
+
+- **全量一致性与运行安全验收**：Wave `181fb70d` 内部 Smoke 3/3、Small 3/3、Medium 3/3 及跨三轮 Wave（`03879378`、`1d040694`、`181fb70d`）六项摘要 **100% 字节一致**；9/9 `CONFIRMED_OWNED_DATABASE_ABSENT`、9/9 `session_drain = CONFIRMED`（2 次轮询 0.531–0.594s，历史 `1d040694` Arm 7 触发 `backend_type` 仍保持 `UNCONFIRMED`）、9/9 `lease_revocation = CONFIRMED`、0 `.pending` 残留、0 OOM、1 PG + 9 App 全部 `ExitCode=0` 停止保留（VHDX +512 MiB，证据 4.67 MiB，运行中容器 0，运行锁已释放）。
+- **核心性能瓶颈与 FACTOR-03 交接**：（1）因子首次读取前区间按块数线性缩放（4.85–4.93s/块，`CONFIRMED` 区间，Small 占比 56.25%，Medium 占比 31.61%，`runtime_source()` 专属耗时仍 `SUSPECTED / NOT_MEASURED`）；（2）因子引擎计算随规模放大 3.47×（Medium 达 `71.370s / 30.53%`）；（3）趋势（`21.814s`，4.16×）、因子输入读取（`14.827s`，3.54×）、Publication（`7.376s`）及跨阶段重叠高增速项 `candidate.lookup/store`（Medium 合计 `16.669s`，lookup 总耗放大 9.36×）。
+- **门禁**：FACTOR-02 9/9 合成正式基线 **`FACTOR02_BASELINE_PASS_9_OF_9`**，交 ChatGPT 独立审阅批准后正式启动 `FACTOR-03`（本轮未启动）。长期百万行/1-3-12 月配对 -30% 性能目标保持 `PERFORMANCE_OPEN`；`S3/S4 BLOCKED`、`W05 HOLD_REAL_EXECUTION`、`C2 NOT_ADMITTED`、`R1 V4 execution_authorized=false`。详见[本轮任务](../tasks/BIZ-PERF-FACTOR-02-CLEANUP-SESSION-RACE-FIX-01.md)。
+
+---
+
+## 历史基线接续原文（Wave 1d040694，以下保留原时间语境）
+
 <a id="factor02-lease-identity-db-create-race-fix-01-result"></a>
 
 # FACTOR-02 Lease 身份与建库竞态修复及基线恢复：FACTOR02_FIX_PASS_PARTIAL_BASELINE（新 Wave 6/9；历史参考 7/9）

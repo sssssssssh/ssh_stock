@@ -1,3 +1,13 @@
+# 当前阶段：FACTOR-02 9/9 正式性能基线全部通过，待独立审阅后进入 FACTOR-03
+
+当前任务[BIZ-PERF-FACTOR-02-CLEANUP-SESSION-RACE-FIX-01](docs/tasks/BIZ-PERF-FACTOR-02-CLEANUP-SESSION-RACE-FIX-01.md)，唯一事实见[PROJECT_STATUS](PROJECT_STATUS.md#factor02-baseline-pass-9-of-9-current)。代码执行 SHA `a77541ea` 完成数据库退出有界会话排空（10s/0.25s/连续 2 次零会话、零豁免）、数据库创建 30s 迟到截止检查及 Lease 撤销对称身份保护修复，`v18`/`AST v8`、540 项定向测试、PG17.12 实时集成 4/4 与四条 GitHub Actions CI 全部 `attempt 1 SUCCESS`。
+
+唯一正式 Baseline Wave `181fb70d-be64-48e5-9a25-e10b91305125` 取得 **9/9 COMPLETE（`FACTOR02_BASELINE_PASS_9_OF_9`）**：Smoke 3/3 中位 **`84.080s`**、Small 3/3 中位 **`112.902s`**、Medium 3/3 中位 **`233.793s`**，组内与跨三轮 Wave 输出 100% 字节等价，9/9 删库/排空/Lease 撤销全部 CONFIRMED，0 `.pending` 残留，0 OOM。FACTOR-02 运行控制准备工程全面收口。
+
+后续路线：（1）ChatGPT 独立审阅 9/9 正式基线报告；（2）获准后正式启动 **FACTOR-03 业务性能优化**（严格单变量配对验证 + 100% 金融语义等价）：方向 A 先归因 `runtime_source()` 并按 4 类场景优化单 Job 内 chunk 级重复源码校验 → 方向 B 单变量实测既有 `factor_cpu_optimization_enabled` 与因子引擎剖析 → 方向 C 单变量实测 `factor_input_reuse_enabled` 并治理 Medium 趋势（21.8s）与 `candidate.lookup/store`（16.7s，lookup 单次放大 3.17×）；（3）推进长期百万行/1-3-12 月端到端中位耗时降低 ≥30% 正式验收，验收后再推进获准部署/现场验证。当前 `FACTOR-03=NOT_STARTED`、`PERFORMANCE_OPEN`、`S3/S4 BLOCKED`、`W05 HOLD_REAL_EXECUTION`、`C2 NOT_ADMITTED`、`R1 V4 execution_authorized=false`。
+
+## 上轮路线图快照（以下保留原时间语境）
+
 # 当前阶段：Lease 身份与建库竞态修复实测通过，Baseline 6/9 因退出会话竞争停机待审
 
 当前任务[BIZ-PERF-FACTOR-02-LEASE-IDENTITY-DB-CREATE-RACE-FIX-01](docs/tasks/BIZ-PERF-FACTOR-02-LEASE-IDENTITY-DB-CREATE-RACE-FIX-01.md)，唯一事实见[PROJECT_STATUS](PROJECT_STATUS.md#factor02-lease-identity-db-create-race-fix-01-current)。执行 SHA `b3894a1d` 完成 Lease 跨 `run_id`/身份保护与 75ms 数据库创建窗口有限等待修复，`v17`/`AST v7`、524 项定向测试与四条 GitHub Actions CI 全部 `attempt 1 SUCCESS`。

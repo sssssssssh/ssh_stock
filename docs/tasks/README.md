@@ -1,3 +1,17 @@
+<a id="factor02-baseline-pass-9-of-9-current"></a>
+
+# 当前任务入口：FACTOR-02 9/9 正式基线验收通过，待独立审阅进入 FACTOR-03
+
+唯一任务：**BIZ-PERF-FACTOR-02**。当前子任务 **BIZ-PERF-FACTOR-02-CLEANUP-SESSION-RACE-FIX-01**。任务：[退出会话排空修复与 9/9 基线验收](BIZ-PERF-FACTOR-02-CLEANUP-SESSION-RACE-FIX-01.md)，当前事实：[PROJECT_STATUS](../../PROJECT_STATUS.md#factor02-baseline-pass-9-of-9-current)。
+
+代码 SHA `a77541eab728914a676ea55a1d364d9d328258c3` 完成 P0 数据库退出有界会话排空、P1-a 30s 迟到建库截止边界与 P1-b Lease 撤销对称身份校验（`v18`/`AST v8`，9 模块 208 函数），定向 540 passed、治理/历史/R6 383 passed、隔离 PG17 集成 4/4 passed，四条 GitHub Actions CI 全部 `attempt 1 SUCCESS`。
+
+正式 Baseline Wave **`181fb70d-be64-48e5-9a25-e10b91305125`** 完整达成 **9/9 COMPLETE（`FACTOR02_BASELINE_PASS_9_OF_9`）**：Smoke 中位 **`84.080s`**、Small 中位 **`112.902s`**、Medium 中位 **`233.793s`**，9/9 组内及跨三轮 Wave 输出 100% 字节一致，9/9 排空/删库/Lease 撤销全部 CONFIRMED、0 `.pending`、0 OOM。
+
+下一步交 ChatGPT 独立审阅，通过后正式立项启动 **FACTOR-03 业务性能优化**（本轮未启动）。`PERFORMANCE_OPEN`（长期百万行 -30% 目标）、`S3/S4 BLOCKED`、`W05 HOLD_REAL_EXECUTION`、`C2 NOT_ADMITTED`、`R1 V4 execution_authorized=false` 保持。
+
+## 历史任务与接续原文（非当前指针）
+
 <a id="factor02-lease-identity-db-create-race-fix-01-current"></a>
 
 # 当前任务入口：Lease 身份与建库竞态修复通过，Baseline 完成 6/9 待审

@@ -1,3 +1,26 @@
+<a id="factor02-baseline-pass-9-of-9-current"></a>
+
+# 空间：FACTOR-02 退出排空修复完成，9/9 正式性能基线全部验收通过
+
+唯一任务：**BIZ-PERF-FACTOR-02**。当前子任务 **BIZ-PERF-FACTOR-02-CLEANUP-SESSION-RACE-FIX-01**；当前状态 **`FACTOR02_BASELINE_PASS_9_OF_9 / WAVE_COMPLETE / INDEPENDENT_REVIEW_PENDING`**。只在 master 工作。
+
+代码执行 SHA：`a77541eab728914a676ea55a1d364d9d328258c3`；冻结业务 `4f78d02035c55c33bba5f46cbf16a154c1b2ff87`（`backend/`、`config/`、`migrations/` 零改动），合同接续至 `factor02.measurement-sources.v18` 与 `AST v8`（9 模块 208 函数，0 删除，历史 `v1`–`v17`/`AST v1`–`v7` 原字节不变）。该代码 SHA 定向 FACTOR-02 10 文件 **540 passed**（+16 项 RED/GREEN 回归）、治理/历史/R6 **383 passed**、真实隔离 Docker PG17.12 集成 **4/4 passed**，四条 GitHub Actions CI 全部 `attempt 1 SUCCESS`：Main [48242458534](https://github.com/sssssssssh/ssh_stock/actions/runs/48242458534)（`test` 63/63、`dependency-audit` 10/10、`workflow-contracts` 10/10、`lookup-diagnosis` 18/18、`ci-opt-01-ci` 5/5）、A4-1 [48242458475](https://github.com/sssssssssh/ssh_stock/actions/runs/48242458475)、A4-2 [48242458524](https://github.com/sssssssssh/ssh_stock/actions/runs/48242458524)、Publication [48242458457](https://github.com/sssssssssh/ssh_stock/actions/runs/48242458457)。后续最终文档提交与代码 SHA 严格分开并单独验证 4/4 CI，不追填自身 SHA。
+
+本轮三项最小工程整改全部通过 RED（15 failed）→ GREEN（47 passed）与真实 PG17 验证：（1）P0：`LiveObservation._drain_database_sessions()` 在 10s 绝对上限（服从 `deadline - 40`）内按 `backend_type` 聚合检查 `pg_stat_activity`，绝不忽略 `autovacuum worker` 或任何后台进程，空/未知类型 fail-closed，须连续 2 次 `total_sessions == 0` 才进入 `cleanup_permitted()`，超期保留库且绝不 `DROP`，`DROP DATABASE` 无 `FORCE` 不重试，独立 `session_drain` 写入 `arm-X.exit-proof.json`；（2）P1-a：`_observe_database()` 对迟到的 `db-created.json` 同样执行 `min(first_seen + 30s, arm_deadline - 330s)` 截止约束；（3）P1-b：`_check_existing_lease()` 对 `ADMITTED`/`REVOKED` 统一执行对称 `LEASE_IDENTITY_FIELDS` 校验，`Launcher._run()` 与 `monitor_arm()` 异常撤销传递完整封印身份。历史 Wave `1d040694` Arm 7 未采集 `backend_type`，历史触发类型保持 `UNCONFIRMED`。
+
+在洁净 `a77541ea` 上仅调用一次统一 `factor02_runner baseline`，分配 Wave **`181fb70d-be64-48e5-9a25-e10b91305125`**（总耗时 `1968.250s / 28800s`，VHDX +512 MiB，证据 4.67 MiB），**完整取得 9/9 正式有效样本**：
+- **Smoke（3/3 COMPLETE）**：`83.849 / 84.564 / 84.080s` → 正式中位 **`84.080s`**
+- **Small（3/3 COMPLETE）**：`113.572 / 112.881 / 112.902s` → 正式中位 **`112.902s`**
+- **Medium（3/3 COMPLETE）**：`239.888 / 233.793 / 233.757s` → 正式中位 **`233.793s`**
+
+全量验收全部 PASS：9/9 `CONFIRMED_OWNED_DATABASE_ABSENT`、9/9 `session_drain = CONFIRMED`（2 次轮询 0.531–0.594s）、9/9 `lease_revocation = CONFIRMED`、0 `.pending` 残留、0 OOM、1 PG + 9 App 全部 `ExitCode = 0` 停止保留（运行中容器 0，总保留 59 容器/22 卷，`factor02-active.lock` 已释放，历史资源零删除）；组内 3/3 及跨三轮 Wave（`03879378`、`1d040694`、`181fb70d`）六项输出摘要 **100% 字节一致**。
+
+核心实测性能瓶颈（Medium 3/3 正式中位）：（1）因子首次输入读取前区间 `73.894s (31.61%)`（Small `63.511s / 56.25%`，按 13/13/15 块精确均摊 4.85–4.93s/块，`runtime_source()` 专属耗时仍 `SUSPECTED / NOT_MEASURED`）；（2）因子引擎 `71.370s (30.53%)`（Small→Medium 3.47×）；（3）趋势阶段 `21.814s (9.33%)`（4.16×）；（4）因子输入读取 `14.827s (6.34%)`（3.54×）；（5）Publication `7.376s (3.15%)`；另有跨阶段重叠显著抬升项 `candidate.lookup/store`（Medium 分别 `9.031s / 7.638s`，lookup 总耗放大 9.36×、单次放大 3.17×）。
+
+当前具备进入 **FACTOR-03** 业务性能优化的全部工程与基线前提；本轮停止等待 ChatGPT 独立审阅批准后正式立项启动 `FACTOR-03`。长期百万行/1-3-12 月配对 -30% 目标保持 `PERFORMANCE_OPEN`；`FACTOR-03 = NOT_STARTED`、`S3/S4 BLOCKED`、`W05 HOLD_REAL_EXECUTION`、`C2 NOT_ADMITTED`、`R1 V4 execution_authorized=false`。入口：[本轮任务](docs/tasks/BIZ-PERF-FACTOR-02-CLEANUP-SESSION-RACE-FIX-01.md)、[9/9 基线验收记录](docs/acceptance/BIZ_PERF_FACTOR_02_BASELINE.md#factor02-baseline-pass-9-of-9-result)、[新Agent交接](docs/NEW_AGENT_HANDOFF.md)、[环境恢复](docs/DEVELOPMENT_ENVIRONMENT_SETUP.md)。
+
+## 历史状态与接续记录（以下不是当前执行指针）
+
 <a id="factor02-lease-identity-db-create-race-fix-01-current"></a>
 
 # 空间：Lease 身份与建库竞态修复实测通过，Baseline 完成 6/9 因退出会话竞争停机待审
