@@ -166,7 +166,10 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "mode",
-        choices=("smoke", "baseline", "factor03-compare", "factor04-compare", "factor05-compare"),
+        choices=(
+            "smoke", "baseline", "factor03-compare", "factor04-compare",
+            "factor05-compare", "factor06-compare",
+        ),
     )
     parser.add_argument("--vhdx", type=Path, required=True, help="actual configured Docker disk")
     parser.add_argument("--fallback", type=Path, required=True, help="independent physical disk")

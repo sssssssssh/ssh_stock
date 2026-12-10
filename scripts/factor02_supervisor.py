@@ -957,7 +957,7 @@ def verify_wave_inventory(config, evidence):
     max_arms = (
         12
         if config.get("execution_mode")
-        in {"factor03-compare", "factor04-compare", "factor05-compare"}
+        in {"factor03-compare", "factor04-compare", "factor05-compare", "factor06-compare"}
         else 9
     )
     require(len(apps) == len(runs) == len(claims) <= max_arms, "F02_ATTEMPT_ID_REUSED")
@@ -995,7 +995,7 @@ def monitor_arm(config, evidence, fallback, output):
     wave = json.loads((Path(evidence)/"wave.json").read_text(encoding="utf-8"))
     index = config["arm_index"]
     is_compare = config.get("execution_mode") in {
-        "factor03-compare", "factor04-compare", "factor05-compare",
+        "factor03-compare", "factor04-compare", "factor05-compare", "factor06-compare",
     }
     if is_compare:
         require(type(index) is int and 1 <= index <= 12, "F02_ARM_COUNT")

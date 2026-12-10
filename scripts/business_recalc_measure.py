@@ -56,6 +56,7 @@ def main():
         parser.add_argument("--source-verify-opt", choices=("OFF", "ON"))
         parser.add_argument("--factor-cpu-opt", choices=("OFF", "ON"))
         parser.add_argument("--factor-input-reuse-opt", choices=("OFF", "ON"))
+        parser.add_argument("--candidate-lookup-opt", choices=("OFF", "ON"))
         args = parser.parse_args()
         if sum(value == "--arm" or value.startswith("--arm=") for value in sys.argv[1:]) > 1:
             parser.error("only one --arm is allowed")
@@ -74,7 +75,14 @@ def main():
         args.execution_expected = executor_identity(
             args.execution_identity, args.run_id, Path.cwd())
         expected_vals = args.execution_expected.values()
-        if args.factor_input_reuse_opt is not None:
+        if args.candidate_lookup_opt is not None:
+            if (expected_vals.get("execution_mode") != "factor06-compare"
+                    or args.source_verify_opt != "ON"
+                    or args.factor_cpu_opt != "ON"
+                    or args.factor_input_reuse_opt != "OFF"
+                    or args.candidate_lookup_opt != expected_vals.get("optimization_mode")):
+                raise ValueError("F02_EXECUTION_CONFIG")
+        elif args.factor_input_reuse_opt is not None:
             if (expected_vals.get("execution_mode") != "factor05-compare"
                     or args.source_verify_opt != "ON"
                     or args.factor_cpu_opt != "ON"
@@ -93,7 +101,8 @@ def main():
             # Also bounds PG connection/CREATE/migration waits.
             measure.watch_supervisor(None, args)
     elif any((args.arm, args.run_id, args.supervisor_lease, args.execution_identity,
-              args.source_verify_opt, args.factor_cpu_opt, args.factor_input_reuse_opt)):
+              args.source_verify_opt, args.factor_cpu_opt, args.factor_input_reuse_opt,
+              args.candidate_lookup_opt)):
         parser.error("FACTOR-02 arguments require --factor-02")
     channel = None
     sql_snapshot = None
@@ -237,6 +246,11 @@ def main():
                     if getattr(settings, "source_verify_optimization_enabled", False) is not (
                         expected_opt_bool
                     ):
+                        raise ValueError("F02_EFFECTIVE_FLAGS_MISMATCH")
+                    expected_lookup_bool = args.candidate_lookup_opt == "ON"
+                    if getattr(
+                        settings, "publication_candidate_lookup_optimization_enabled", False
+                    ) is not expected_lookup_bool:
                         raise ValueError("F02_EFFECTIVE_FLAGS_MISMATCH")
                 with startup("MEASUREMENT_SETUP"):
                     measure.install(monkeypatch, engine)
@@ -628,6 +642,9 @@ def main():
                     factor_reuse_opt = getattr(args, "factor_input_reuse_opt", None)
                     if factor_reuse_opt is not None:
                         report["factor05_input_reuse_mode"] = factor_reuse_opt
+                    candidate_lookup_opt = getattr(args, "candidate_lookup_opt", None)
+                    if candidate_lookup_opt is not None:
+                        report["factor06_candidate_lookup_mode"] = candidate_lookup_opt
                     report["factor_input_reuse_chunks"] = chunk_reuse_records
                     if report["root_measurement"]["wall_seconds"] >= {
                             10: 900, 50: 1800, 150: 3600}[args.stocks]:

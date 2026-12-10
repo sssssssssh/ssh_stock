@@ -21,9 +21,12 @@ BUSINESS_SHA = "4f78d02035c55c33bba5f46cbf16a154c1b2ff87"
 FACTOR03_ALLOWED_BUSINESS_PATHS = frozenset({
     "backend/app/core/config.py",
     "backend/app/services/calculation_policy.py",
+    "backend/app/services/data_publication.py",
     "backend/app/services/factors/service.py",
 })
-COMPARE_MODES = frozenset({"factor03-compare", "factor04-compare", "factor05-compare"})
+COMPARE_MODES = frozenset({
+    "factor03-compare", "factor04-compare", "factor05-compare", "factor06-compare",
+})
 IDENTITY_PATH = "/run/factor02-identity/identity.json"
 CANDIDATE_POLICY = {
     "schema": "factor02.image-policy.v3",
@@ -99,7 +102,8 @@ def command(config):
     is_f03 = mode == "factor03-compare"
     is_f04 = mode == "factor04-compare"
     is_f05 = mode == "factor05-compare"
-    is_compare = is_f03 or is_f04 or is_f05
+    is_f06 = mode == "factor06-compare"
+    is_compare = is_f03 or is_f04 or is_f05 or is_f06
     lease_pattern = r"lease-(?:[1-9]|1[0-2])\.json" if is_compare else r"lease-[1-9]\.json"
     require(re.fullmatch(lease_pattern, lease), "F02_LEASE_PATH")
     impl_sha = config["business_sha"] if is_compare else BUSINESS_SHA
@@ -111,6 +115,9 @@ def command(config):
     elif is_f05:
         require(opt_mode in {"OFF", "ON"}, "F02_EXECUTION_CONFIG")
         arm_name = "cpu-input-reuse" if opt_mode == "ON" else "cpu"
+    elif is_f06:
+        require(opt_mode in {"OFF", "ON"}, "F02_EXECUTION_CONFIG")
+        arm_name = "cpu"
     argv = ["python", "-m", "scripts.business_recalc_measure", "--factor-02", "--arm",
             arm_name, "--stocks", str(stocks), "--months", str(months),
             "--implementation-sha", impl_sha, "--run-id", config["run_id"],
@@ -125,6 +132,11 @@ def command(config):
         argv.extend([
             "--source-verify-opt", "ON", "--factor-cpu-opt", "ON",
             "--factor-input-reuse-opt", opt_mode,
+        ])
+    elif is_f06:
+        argv.extend([
+            "--source-verify-opt", "ON", "--factor-cpu-opt", "ON",
+            "--factor-input-reuse-opt", "OFF", "--candidate-lookup-opt", opt_mode,
         ])
     return argv
 
@@ -409,6 +421,15 @@ def app_environment(config):
         env["SOURCE_VERIFY_OPTIMIZATION_ENABLED"] = "true"
         env["FACTOR_CPU_OPTIMIZATION_ENABLED"] = "true"
         env["FACTOR_INPUT_REUSE_ENABLED"] = "true" if opt_mode == "ON" else "false"
+    elif config.get("execution_mode") == "factor06-compare":
+        opt_mode = config.get("optimization_mode")
+        require(opt_mode in {"OFF", "ON"}, "F02_EXECUTION_CONFIG")
+        env["SOURCE_VERIFY_OPTIMIZATION_ENABLED"] = "true"
+        env["FACTOR_CPU_OPTIMIZATION_ENABLED"] = "true"
+        env["FACTOR_INPUT_REUSE_ENABLED"] = "false"
+        env["PUBLICATION_CANDIDATE_LOOKUP_OPTIMIZATION_ENABLED"] = (
+            "true" if opt_mode == "ON" else "false"
+        )
     return env
 
 

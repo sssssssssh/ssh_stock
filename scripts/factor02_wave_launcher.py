@@ -768,7 +768,15 @@ class Launcher:
                         and report["runs"][0]["publication_state"] == "PUBLISHED",
                         "F02_TERMINAL_NOT_SUCCESS")
                 if opt_mode is not None:
-                    if r.get("execution_mode") == "factor05-compare":
+                    if r.get("execution_mode") == "factor06-compare":
+                        require(
+                            report.get("factor06_candidate_lookup_mode") == opt_mode
+                            and report.get("factor05_input_reuse_mode") == "OFF"
+                            and report.get("factor04_cpu_opt_mode") == "ON"
+                            and report.get("factor03_source_verify_mode") == "ON",
+                            "F02_EXECUTION_CONFIG",
+                        )
+                    elif r.get("execution_mode") == "factor05-compare":
                         require(
                             report.get("factor05_input_reuse_mode") == opt_mode
                             and report.get("factor04_cpu_opt_mode") == "ON"

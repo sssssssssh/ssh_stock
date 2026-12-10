@@ -293,8 +293,9 @@ def test_b2_01_new_job_persists_source_verify_flag_in_v2_record(source_opt):
     policy = cp.ExecutionPolicy.freeze(job, s, source=_src())
 
     rec = job.job_metadata["calculation_execution"]
-    assert rec["schema_version"] == "biz-perf-01.execution.v2"
+    assert rec["schema_version"] == "biz-perf-01.execution.v3"
     assert rec["source_verify_optimization_enabled"] is source_opt
+    assert rec["publication_candidate_lookup_optimization_enabled"] is False
     assert rec["flags"] == dict.fromkeys(cp.FLAGS, False)
     assert policy.record == rec
 
@@ -400,9 +401,10 @@ def test_b2_06_historical_v1_compatibility_distinguished_and_never_silently_defa
         cp.ExecutionPolicy.freeze(job_v1_tainted, _settings(source_opt=False), source=_src())
     assert caught_tainted.value.reason == "JOB_FROZEN_IDENTITY_MISMATCH"
 
-    # 6. Legacy settings namespace without attribute still freezes cleanly as v2 False.
+    # 6. Legacy settings namespace without attribute still freezes cleanly as v3 False.
     new_job = NS(id=uuid4(), job_metadata={})
     cp.ExecutionPolicy.freeze(new_job, _legacy_v1_settings(), source=_src())
     new_exec = new_job.job_metadata["calculation_execution"]
-    assert new_exec["schema_version"] == "biz-perf-01.execution.v2"
+    assert new_exec["schema_version"] == "biz-perf-01.execution.v3"
     assert new_exec["source_verify_optimization_enabled"] is False
+    assert new_exec["publication_candidate_lookup_optimization_enabled"] is False

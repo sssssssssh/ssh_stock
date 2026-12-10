@@ -247,6 +247,27 @@ class PublicationWorkspace:
             f'ELSE p."{col.name}" END AS "{col.name}"' for col in model.__table__.columns
         )
         key_columns = ",".join(f'i."{key}" AS "_key_{n}"' for n, key in enumerate(keys))
+        from app.services.calculation_policy import candidate_lookup_opt_enabled
+
+        if candidate_lookup_opt_enabled():
+            # Opt-in FACTOR-06 V11: point-range on (table_name, row_key) + ORDER BY PK locks
+            # pk_data_publication_row across all table sizes & pg_stats regimes (zero spill).
+            candidate_join = f"""LEFT JOIN LATERAL (
+              SELECT c.publication_id, c.is_deleted, c.row_data
+              FROM public.data_publication_row c
+              WHERE c.publication_id = :publication
+                AND c.table_name >= :table_name
+                AND c.table_name <= :table_name
+                AND c.row_key >= jsonb_build_array({key_sql})
+                AND c.row_key <= jsonb_build_array({key_sql})
+              ORDER BY c.publication_id, c.table_name, c.row_key
+              LIMIT 1
+            ) c ON true"""
+        else:
+            candidate_join = f"""LEFT JOIN public.data_publication_row c
+              ON c.publication_id = :publication
+              AND c.table_name = :table_name
+              AND c.row_key = jsonb_build_array({key_sql})"""
         # Public OFFSET 0 retains its parameterized natural-key probe.
         statement = text(f"""WITH input_keys AS (
             SELECT * FROM jsonb_populate_recordset(NULL::public."{name}",CAST(:keys AS jsonb)))
@@ -255,10 +276,7 @@ class PublicationWorkspace:
                 ELSE p."{keys[0]}" IS NOT NULL END AS _has_current,
               to_jsonb(p) AS _publication_base,now() AS _transaction_now
             FROM input_keys i
-            LEFT JOIN public.data_publication_row c
-              ON c.publication_id = :publication
-              AND c.table_name = :table_name
-              AND c.row_key = jsonb_build_array({key_sql})
+            {candidate_join}
             LEFT JOIN LATERAL (SELECT * FROM public."{name}" p
               WHERE {join} OFFSET 0) p ON true
             CROSS JOIN LATERAL jsonb_populate_record(NULL::public."{name}",c.row_data) r""")

@@ -88,6 +88,7 @@ def verify_business_sources(*, version="r1.business-compare.v1"):
         SOURCE_V4_VERSION,
         SOURCE_V5_VERSION,
         SOURCE_V6_VERSION,
+        SOURCE_V7_VERSION,
     ):
         return verify_current_business_sources(version=version)
     require(version == "r1.business-compare.v1", "INTEGRATION_SOURCE_VERSION")
@@ -158,6 +159,10 @@ SOURCE_V6_VERSION = "r1.current-business-sources.v6"
 SOURCE_V6_BASELINE = "7319e51846df118a07aa84959bb409d3c81637e4"
 SOURCE_V6_MANIFEST_SHA256 = "c9af86cc35333d82470dcdec43da200549daef15bcfa886347e170083b5f7fa5"
 
+SOURCE_V7_VERSION = "r1.current-business-sources.v7"
+SOURCE_V7_BASELINE = "d93d2250c04c954d337e4f5c15f94b3a07f7d720"
+SOURCE_V7_MANIFEST_SHA256 = "cd19fa5adca9622b6317061564a44773360b897dbac84e756ff2a7bad14f8fff"
+
 
 def verify_current_business_sources(*, version=CURRENT_SOURCE_VERSION):
     """Offline integrity only; never an execution permit or a v1 fallback."""
@@ -167,8 +172,12 @@ def verify_current_business_sources(*, version=CURRENT_SOURCE_VERSION):
         SOURCE_V4_VERSION,
         SOURCE_V5_VERSION,
         SOURCE_V6_VERSION,
+        SOURCE_V7_VERSION,
     ), "INTEGRATION_SOURCE_VERSION")
-    if version == SOURCE_V6_VERSION:
+    if version == SOURCE_V7_VERSION:
+        manifest_path = "docs/acceptance/r1_current_business_sources_v7.json"
+        manifest_sha, baseline = SOURCE_V7_MANIFEST_SHA256, SOURCE_V7_BASELINE
+    elif version == SOURCE_V6_VERSION:
         manifest_path = "docs/acceptance/r1_current_business_sources_v6.json"
         manifest_sha, baseline = SOURCE_V6_MANIFEST_SHA256, SOURCE_V6_BASELINE
     elif version == SOURCE_V5_VERSION:
