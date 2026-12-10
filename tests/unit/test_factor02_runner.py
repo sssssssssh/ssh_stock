@@ -229,7 +229,7 @@ class CurrentSourceContractTests(unittest.TestCase):
         )
 
         contract = json.loads(
-            Path("docs/acceptance/factor02_safety_ast_contract_v11.json").read_text(
+            Path("docs/acceptance/factor02_safety_ast_contract_v12.json").read_text(
                 encoding="utf-8"
             )
         )
@@ -262,7 +262,7 @@ class CurrentSourceContractTests(unittest.TestCase):
         from scripts import factor02_cpd_admission as admission
 
         latest = json.loads(
-            Path("docs/acceptance/factor02_measurement_sources_v21.json").read_text(
+            Path("docs/acceptance/factor02_measurement_sources_v22.json").read_text(
                 encoding="utf-8"
             )
         )
@@ -274,11 +274,18 @@ class CurrentSourceContractTests(unittest.TestCase):
                 digest,
                 name,
             )
+        for path in ("docs/acceptance/factor02_measurement_sources_v21.json",
+                     "docs/acceptance/factor02_safety_ast_contract_v11.json"):
+            self.assertEqual(Path(path).read_bytes().replace(b"\r\n", b"\n"),
+                subprocess.check_output(["git", "show",
+                    latest["prepared_against_commit"]+":"+path], timeout=5))
+        v21 = json.loads(Path("docs/acceptance/factor02_measurement_sources_v21.json")
+                         .read_text(encoding="utf-8"))
         for path in ("docs/acceptance/factor02_measurement_sources_v20.json",
                      "docs/acceptance/factor02_safety_ast_contract_v10.json"):
             self.assertEqual(Path(path).read_bytes().replace(b"\r\n", b"\n"),
                 subprocess.check_output(["git", "show",
-                    latest["prepared_against_commit"]+":"+path], timeout=5))
+                    v21["prepared_against_commit"]+":"+path], timeout=5))
         v20 = json.loads(Path("docs/acceptance/factor02_measurement_sources_v20.json")
                          .read_text(encoding="utf-8"))
         for path in ("docs/acceptance/factor02_measurement_sources_v19.json",

@@ -47,12 +47,15 @@ def main():
         parser.add_argument("--biz03-once", action="store_true")
         parser.add_argument("--phase-file", type=Path)
         parser.add_argument("--factor-02", action="store_true")
-        parser.add_argument("--arm", choices=("baseline", "input-reuse", "raw-preflight", "cpu"))
+        parser.add_argument(
+            "--arm", choices=("baseline", "input-reuse", "raw-preflight", "cpu", "cpu-input-reuse")
+        )
         parser.add_argument("--run-id")
         parser.add_argument("--supervisor-lease", type=Path)
         parser.add_argument("--execution-identity", type=Path)
         parser.add_argument("--source-verify-opt", choices=("OFF", "ON"))
         parser.add_argument("--factor-cpu-opt", choices=("OFF", "ON"))
+        parser.add_argument("--factor-input-reuse-opt", choices=("OFF", "ON"))
         args = parser.parse_args()
         if sum(value == "--arm" or value.startswith("--arm=") for value in sys.argv[1:]) > 1:
             parser.error("only one --arm is allowed")
@@ -71,7 +74,13 @@ def main():
         args.execution_expected = executor_identity(
             args.execution_identity, args.run_id, Path.cwd())
         expected_vals = args.execution_expected.values()
-        if args.factor_cpu_opt is not None:
+        if args.factor_input_reuse_opt is not None:
+            if (expected_vals.get("execution_mode") != "factor05-compare"
+                    or args.source_verify_opt != "ON"
+                    or args.factor_cpu_opt != "ON"
+                    or args.factor_input_reuse_opt != expected_vals.get("optimization_mode")):
+                raise ValueError("F02_EXECUTION_CONFIG")
+        elif args.factor_cpu_opt is not None:
             if (expected_vals.get("execution_mode") != "factor04-compare"
                     or args.source_verify_opt != "ON"
                     or args.factor_cpu_opt != expected_vals.get("optimization_mode")):
@@ -84,7 +93,7 @@ def main():
             # Also bounds PG connection/CREATE/migration waits.
             measure.watch_supervisor(None, args)
     elif any((args.arm, args.run_id, args.supervisor_lease, args.execution_identity,
-              args.source_verify_opt, args.factor_cpu_opt)):
+              args.source_verify_opt, args.factor_cpu_opt, args.factor_input_reuse_opt)):
         parser.error("FACTOR-02 arguments require --factor-02")
     channel = None
     sql_snapshot = None
@@ -385,19 +394,74 @@ def main():
             plan_input = {}
             capture_plan = {"lookup": False}
             cache_peak = {"bytes": 0}
+            chunk_reuse_records = []
+            current_chunk_record = {"active": None}
             from app.services.factors.service import FactorService
 
             calculate = FactorService.recalc
+            original_read_input = FactorService._read_input
+
+            @functools.wraps(original_read_input)
+            def observed_read_input(service, statement, *, name, **window):
+                rec = current_chunk_record["active"]
+                if not measure or rec is None:
+                    return original_read_input(service, statement, name=name, **window)
+                win = getattr(service, "input_window", None)
+                prev_entry = win.entries.get(name) if win is not None else None
+                sql_rows_before = measure.delivered_rows.get(name, 0)
+                t0 = monotonic()
+                frame = original_read_input(service, statement, name=name, **window)
+                elapsed = monotonic() - t0
+                sql_rows_fetched = measure.delivered_rows.get(name, 0) - sql_rows_before
+                output_rows = int(len(frame))
+                reused_rows = max(0, output_rows - sql_rows_fetched) if win is not None else 0
+                after_entry = win.entries.get(name) if win is not None else None
+                retained_blocks = len(after_entry[2]) if after_entry is not None else 0
+                cache_mode = (
+                    "disabled" if win is None
+                    else "full_hit" if (window.get("start") is None and prev_entry is not None)
+                    else "incremental" if prev_entry is not None
+                    else "cold_load"
+                )
+                rec["reads"].append(dict(
+                    name=name,
+                    cache_mode=cache_mode,
+                    sql_executed=cache_mode != "full_hit",
+                    sql_rows_fetched=int(sql_rows_fetched),
+                    output_rows=output_rows,
+                    reused_rows=int(reused_rows),
+                    retained_blocks=int(retained_blocks),
+                    read_seconds=round(elapsed, 6),
+                ))
+                return frame
 
             @functools.wraps(calculate)
             def observed_recalc(service, *values, **keywords):
+                rec = None
+                if measure:
+                    start_arg = values[0] if len(values) > 0 else keywords.get("start")
+                    end_arg = values[1] if len(values) > 1 else keywords.get("end")
+                    rec = dict(
+                        chunk_index=len(chunk_reuse_records) + 1,
+                        start=start_arg.isoformat() if hasattr(start_arg, "isoformat") else None,
+                        end=end_arg.isoformat() if hasattr(end_arg, "isoformat") else None,
+                        reads=[],
+                    )
+                    chunk_reuse_records.append(rec)
+                    current_chunk_record["active"] = rec
                 try:
                     return calculate(service, *values, **keywords)
                 finally:
                     window = getattr(service, "input_window", None)
                     cache_peak["bytes"] = max(cache_peak["bytes"],
                         getattr(window, "peak_bytes", 0))
+                    if rec is not None:
+                        rec["retained_bytes_after"] = int(getattr(window, "bytes", 0))
+                        rec["peak_bytes_so_far"] = int(getattr(window, "peak_bytes", 0))
+                        rec["rss_bytes_after"] = int(rss_bytes())
+                    current_chunk_record["active"] = None
 
+            monkeypatch.setattr(FactorService, "_read_input", observed_read_input)
             monkeypatch.setattr(FactorService, "recalc", observed_recalc)
             original_report = ProgressStep.report
 
@@ -561,6 +625,10 @@ def main():
                     factor_cpu_opt = getattr(args, "factor_cpu_opt", None)
                     if factor_cpu_opt is not None:
                         report["factor04_cpu_opt_mode"] = factor_cpu_opt
+                    factor_reuse_opt = getattr(args, "factor_input_reuse_opt", None)
+                    if factor_reuse_opt is not None:
+                        report["factor05_input_reuse_mode"] = factor_reuse_opt
+                    report["factor_input_reuse_chunks"] = chunk_reuse_records
                     if report["root_measurement"]["wall_seconds"] >= {
                             10: 900, 50: 1800, 150: 3600}[args.stocks]:
                         raise ValueError("F02_ROOT_TIMEOUT")
@@ -608,6 +676,17 @@ def main():
                 report["fetches"] = fetches.copy()
                 report["peak_process_rss_bytes"] = rss_bytes()
                 report["peak_retained_input_bytes"] = cache_peak["bytes"]
+                if measure:
+                    with measure.phase("verification", "pg_stat_snapshot"):
+                        pg_stat_row = db.execute(text(
+                            """SELECT numbackends, xact_commit, xact_rollback,
+                            blks_read, blks_hit, tup_returned, tup_fetched, tup_inserted,
+                            tup_updated, tup_deleted, conflicts, temp_files, temp_bytes, deadlocks
+                            FROM pg_stat_database WHERE datname = current_database()"""
+                        )).mappings().one()
+                    report["pg_stat_database_snapshot"] = {
+                        k: int(v) for k, v in pg_stat_row.items()
+                    }
                 report["independent_rr_readers_no_candidate_leak"] = (
                     bool(rr_checks) and all(rr_checks))
                 report["tables"] = {}

@@ -31,7 +31,7 @@ FLAGS = ("factor_input_reuse_enabled", "raw_preflight_batch_enabled",
          "factor_cpu_optimization_enabled", "ab_merge_read_enabled",
          "perf_diagnostics_enabled", "worker_diagnostics_enabled")
 ARMS = {"baseline": (), "input-reuse": (FLAGS[0],), "raw-preflight": (FLAGS[1],),
-        "cpu": (FLAGS[2],)}
+        "cpu": (FLAGS[2],), "cpu-input-reuse": (FLAGS[0], FLAGS[2])}
 SCALES = {(10, 1): (6650, 13), (50, 1): (33250, 13), (150, 3): (105900, 15)}
 scope = ContextVar("factor02_scope", default=("heartbeat_control", "independent_thread"))
 STARTUP_STAGES = frozenset({
@@ -238,6 +238,7 @@ def configure(args, environ):
                      args.candidate_diagnostics, args.phase_file)), "F02_CONFLICTING_MODE")
     opt_mode = getattr(args, "source_verify_opt", None)
     cpu_mode = getattr(args, "factor_cpu_opt", None)
+    reuse_mode = getattr(args, "factor_input_reuse_opt", None)
     if opt_mode is not None:
         require(opt_mode in {"OFF", "ON"}, "F02_EXECUTION_CONFIG")
         require(type(args.implementation_sha) is str
@@ -247,13 +248,22 @@ def configure(args, environ):
         require(environ.get("SOURCE_VERIFY_OPTIMIZATION_ENABLED") == expected_env,
                 "F02_EXECUTION_CONFIG")
     else:
-        require(cpu_mode is None, "F02_EXECUTION_CONFIG")
+        require(cpu_mode is None and reuse_mode is None, "F02_EXECUTION_CONFIG")
         require(args.implementation_sha == BASE, "F02_BUSINESS_BASE")
     require((args.stocks, args.months) in SCALES, "F02_SCALE")
     require(args.arm in ARMS, "F02_ARM")
     require(args.run_id and str(UUID(args.run_id)) == args.run_id, "F02_RUN_ID")
     require(args.supervisor_lease is not None, "F02_SUPERVISOR_REQUIRED")
-    if cpu_mode is not None:
+    if reuse_mode is not None:
+        require(reuse_mode in {"OFF", "ON"} and opt_mode == "ON" and cpu_mode == "ON",
+                "F02_EXECUTION_CONFIG")
+        expected_arm = "cpu-input-reuse" if reuse_mode == "ON" else "cpu"
+        require(args.arm == expected_arm, "F02_EXECUTION_CONFIG")
+        require(environ.get("FACTOR_CPU_OPTIMIZATION_ENABLED") == "true", "F02_EXECUTION_CONFIG")
+        expected_reuse_env = "true" if reuse_mode == "ON" else "false"
+        require(environ.get("FACTOR_INPUT_REUSE_ENABLED") == expected_reuse_env,
+                "F02_EXECUTION_CONFIG")
+    elif cpu_mode is not None:
         require(cpu_mode in {"OFF", "ON"} and opt_mode == "ON", "F02_EXECUTION_CONFIG")
         expected_arm = "cpu" if cpu_mode == "ON" else "baseline"
         require(args.arm == expected_arm, "F02_EXECUTION_CONFIG")
@@ -261,7 +271,7 @@ def configure(args, environ):
         require(environ.get("FACTOR_CPU_OPTIMIZATION_ENABLED") == expected_cpu_env,
                 "F02_EXECUTION_CONFIG")
     else:
-        # Explicit single-arm interfaces exist, but non-FACTOR-04 modes permit baseline only.
+        # Explicit single-arm interfaces exist, but non-compare modes permit baseline only.
         require(args.arm == "baseline", "F02_COMPARISON_NOT_AUTHORIZED")
     flags = {key: key in ARMS[args.arm] for key in FLAGS}
     for key, value in flags.items():
@@ -681,6 +691,9 @@ class Evidence:
             if step.kind == "read" and phase == "complete":
                 self.delivered_rows[step.name] += kwargs.get("completed_rows", 0)
                 self.interval("business", "read."+step.name, step.started, self.clock())
+            if step.kind == "validate" and step.name == "factors.input_verify" \
+                    and phase == "complete":
+                self.interval("business", "validate."+step.name, step.started, self.clock())
             return progress_report(step, phase, **kwargs)
 
         patch.setattr(calculation_progress.ProgressStep, "report", progress)

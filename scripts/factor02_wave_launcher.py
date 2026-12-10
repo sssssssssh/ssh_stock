@@ -45,12 +45,12 @@ def validate_plan(record):
     runtime.require_policy()
     require(record.get("schema") == "factor02.execution-plan.v1", "F02_EXECUTION_IDENTITY")
     mode, wave = record.get("execution_mode"), record.get("wave_id")
-    require(mode in {"smoke", "baseline", "factor03-compare", "factor04-compare"}, "F02_SCALE")
+    require(mode in {"smoke", "baseline"} | runtime.COMPARE_MODES, "F02_SCALE")
     require(
         type(wave) is str and str(UUID(wave)) == wave and wave not in CONSUMED_WAVES,
         "F02_WAVE_BLOCKED",
     )
-    is_compare = mode in {"factor03-compare", "factor04-compare"}
+    is_compare = mode in runtime.COMPARE_MODES
     expected_business = record.get("harness_sha") if is_compare else (
         runtime.BUSINESS_SHA
     )
@@ -215,7 +215,7 @@ def verify_result_equivalence(config, evidence, report):
     fields = ("dataset_sha256", "raw_snapshot", "raw_daily_rows", "windows", "tables",
               "root_row_counts")
     current = {key: report[key] for key in fields}
-    if config.get("execution_mode") in {"factor03-compare", "factor04-compare"}:
+    if config.get("execution_mode") in runtime.COMPARE_MODES:
         group_start = 1 if config["arm_index"] <= 6 else 7
     else:
         group_start = ((config["arm_index"]-1)//3)*3+1
@@ -364,9 +364,7 @@ class Host:
         if r.get("schema") == "factor02.execution-plan.v1":
             snapshot = runtime.checkout_snapshot(
                 r["source"],
-                allow_factor03_business=(
-                    r.get("execution_mode") in {"factor03-compare", "factor04-compare"}
-                ),
+                allow_factor03_business=(r.get("execution_mode") in runtime.COMPARE_MODES),
             )
             require(snapshot == r["checkout"] and (r["execution_mode"] == "smoke"
                     or not snapshot["dirty"]), "F02_CHECKOUT_IDENTITY")
@@ -702,7 +700,7 @@ class Launcher:
             if r.get("schema") == "factor02.execution-plan.v1":
                 config.update(execution_mode=r["execution_mode"],
                               source_fingerprint=r["checkout"]["fingerprint"])
-                if r["execution_mode"] in {"factor03-compare", "factor04-compare"}:
+                if r["execution_mode"] in runtime.COMPARE_MODES:
                     config["business_sha"] = r["business_sha"]
             token = supervisor.DOCKER_DEADLINE.set(deadline)
             def provision(operation, *args, stage):
@@ -723,7 +721,7 @@ class Launcher:
             config["system_identifier"] = provision(host.ready, config, stage="PG_FINAL_READINESS")
             if r.get("execution_mode") == "smoke":
                 arm_specs = (("Smoke", None),)
-            elif r.get("execution_mode") in {"factor03-compare", "factor04-compare"}:
+            elif r.get("execution_mode") in runtime.COMPARE_MODES:
                 arm_specs = FACTOR03_ARMS
             else:
                 arm_specs = tuple((s, None) for s in SCALES)
@@ -770,7 +768,14 @@ class Launcher:
                         and report["runs"][0]["publication_state"] == "PUBLISHED",
                         "F02_TERMINAL_NOT_SUCCESS")
                 if opt_mode is not None:
-                    if r.get("execution_mode") == "factor04-compare":
+                    if r.get("execution_mode") == "factor05-compare":
+                        require(
+                            report.get("factor05_input_reuse_mode") == opt_mode
+                            and report.get("factor04_cpu_opt_mode") == "ON"
+                            and report.get("factor03_source_verify_mode") == "ON",
+                            "F02_EXECUTION_CONFIG",
+                        )
+                    elif r.get("execution_mode") == "factor04-compare":
                         require(
                             report.get("factor04_cpu_opt_mode") == opt_mode
                             and report.get("factor03_source_verify_mode") == "ON",

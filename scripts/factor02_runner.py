@@ -77,8 +77,8 @@ def execution_lock(source):
 
 def build_plan(mode, source, vhdx, fallback, *, wave_id=None):
     """Read-only full preflight. Does not create Wave paths or Docker resources."""
-    require(mode in {"smoke", "baseline", "factor03-compare", "factor04-compare"}, "F02_SCALE")
-    is_compare = mode in {"factor03-compare", "factor04-compare"}
+    require(mode in {"smoke", "baseline"} | runtime.COMPARE_MODES, "F02_SCALE")
+    is_compare = mode in runtime.COMPARE_MODES
     root = Path(source).absolute()
     temporary = root.parent / (root.name + ".codex_tmp")
     backup = Path(fallback).absolute()
@@ -165,7 +165,8 @@ def execute(mode, source, vhdx, fallback):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "mode", choices=("smoke", "baseline", "factor03-compare", "factor04-compare")
+        "mode",
+        choices=("smoke", "baseline", "factor03-compare", "factor04-compare", "factor05-compare"),
     )
     parser.add_argument("--vhdx", type=Path, required=True, help="actual configured Docker disk")
     parser.add_argument("--fallback", type=Path, required=True, help="independent physical disk")

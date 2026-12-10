@@ -1,0 +1,27 @@
+{
+  "schema": "factor02.measurement-sources.v22",
+  "prepared_against_commit": "158040d0dd92e1ee3ec578bc3c38ed95532cb963",
+  "sources": {
+    "scripts/factor02_measurement.py": "96f8d852f4cb78370292085b2ec5626948f376480b80f4675cad40c0c991d9ac",
+    "scripts/factor02_supervisor.py": "635e43f3767b09d8e9850500e166176daf5d03a7422a1ba1aafaf65ae6084b8f",
+    "scripts/business_recalc_measure.py": "fec6c118f10f70d46b00cf55c64eba535d22119b32387aa581c18b0c05498c3a",
+    "scripts/factor02_runtime_contract.py": "6ab970a57c5c1ec887ce4d22b5f65c8bbea4c4b3ce7f53e4a06fa4472ae730ff",
+    "scripts/business_sql_snapshot.py": "04c2807b8de90f862df15b6db740b9c13e4c0f6c6427c89778fe562528af2593",
+    "scripts/v14_test_database.py": "5a7edc5707b5b21a97e711d043dbcff082739699376be88955f74c6c3625f1ca",
+    "scripts/factor02_wave_launcher.py": "0df08f85ece8854b71a4c03b570847a5dd84523b8f7c099bec9d839aacb4cb81",
+    "scripts/factor02_runner.py": "fb47edebb6e687b194627b9791cbce42ab7e4d87871e38629fe2b6541c6a6b62"
+  },
+  "historical_contracts": {
+    "v13": "fc164e1f08028498d76fade256b2f128888b3af5",
+    "v14": "efaa2ca91495838c7e36bf2f98176bdcb700140a",
+    "v15": "992ab2b27149a16dba970ccb7783823977a4117d",
+    "v16": "7ff0f58f94c39bac711b594140b4059a5d7b7f17",
+    "v17": "282ccba159bc0d2dca2d825318e4c4fa5c78352f",
+    "v18": "92a45c99eb0c916daa91b62db558cc5a32100dde",
+    "v19": "7319e51846df118a07aa84959bb409d3c81637e4",
+    "v20": "15768574c1d829aa769812ab5cfbd508dbc98f97",
+    "v21": "158040d0dd92e1ee3ec578bc3c38ed95532cb963"
+  },
+  "execution_authorized": false,
+  "purpose": "OFFLINE_INTEGRITY_ONLY"
+}
