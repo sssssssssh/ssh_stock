@@ -24,6 +24,8 @@ FLAGS = (
     "raw_preflight_batch_enabled",
     "factor_cpu_optimization_enabled",
 )
+EXECUTION_SCHEMA_V1 = "biz-perf-01.execution.v1"
+EXECUTION_SCHEMA_V2 = "biz-perf-01.execution.v2"
 SOURCE_READ_WORKERS = 8
 SOURCE_METRIC_NAMES = (
     "source.verify.total",
@@ -262,24 +264,100 @@ def _source(source=None, *, include_git=True, caller="direct", optimized=None):
         _include_git_audit.reset(git_token)
 
 
-def _scandir_collect(root_str, rel_prefix, suffixes, out_entries):
-    with os.scandir(root_str) as entries:
+def _supports_dir_fd_open():
+    return (
+        hasattr(os, "O_NOFOLLOW")
+        and hasattr(os, "O_DIRECTORY")
+        and os.open in getattr(os, "supports_dir_fd", set())
+    )
+
+
+def _open_dir_nofollow(name, *, dir_fd=None):
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    try:
+        return os.open(name, flags, dir_fd=dir_fd) if dir_fd is not None else os.open(name, flags)
+    except OSError as exc:
+        if exc.errno == errno.ELOOP:
+            raise ValueError("CALCULATION_SOURCE_UNTRUSTED") from None
+        if exc.errno == errno.ENOTDIR:
+            raise ValueError("CALCULATION_SOURCE_UNAVAILABLE") from None
+        raise
+
+
+def _scandir_collect(root_str, rel_prefix, suffixes, out_entries, dir_snapshots=None,
+                     open_fds=None, parent_fd=None, entry_name=None):
+    st_dir = os.lstat(root_str)
+    if stat.S_ISLNK(st_dir.st_mode):
+        raise ValueError("CALCULATION_SOURCE_UNTRUSTED")
+    if not stat.S_ISDIR(st_dir.st_mode):
+        raise ValueError("CALCULATION_SOURCE_UNAVAILABLE")
+    dir_fd = None
+    if open_fds is not None and _supports_dir_fd_open():
+        dir_fd = (
+            _open_dir_nofollow(entry_name, dir_fd=parent_fd)
+            if parent_fd is not None and entry_name is not None
+            else _open_dir_nofollow(root_str)
+        )
+        open_fds.append(dir_fd)
+        st_fd = os.fstat(dir_fd)
+        if not stat.S_ISDIR(st_fd.st_mode) or (st_fd.st_dev, st_fd.st_ino) != (
+            st_dir.st_dev, st_dir.st_ino
+        ):
+            raise ValueError("CALCULATION_SOURCE_UNAVAILABLE")
+    entry_names = []
+    subdirs = []
+    scan_target = dir_fd if dir_fd is not None else root_str
+    with os.scandir(scan_target) as entries:
         for entry in entries:
             if entry.is_symlink():
                 raise ValueError("CALCULATION_SOURCE_UNTRUSTED")
             name = entry.name
+            entry_names.append(name)
             rel = f"{rel_prefix}/{name}"
+            child_path = os.path.join(root_str, name)
             if entry.is_dir(follow_symlinks=False):
-                _scandir_collect(entry.path, rel, suffixes, out_entries)
+                subdirs.append((child_path, rel, name))
             elif entry.is_file(follow_symlinks=False):
                 if os.path.splitext(name)[1] in suffixes:
-                    out_entries.append((rel, entry.path))
+                    out_entries.append((rel, child_path, dir_fd, name))
+    if dir_snapshots is not None:
+        dir_snapshots.append((root_str, (st_dir.st_dev, st_dir.st_ino), frozenset(entry_names)))
+    for child_path, rel, name in subdirs:
+        _scandir_collect(
+            child_path, rel, suffixes, out_entries,
+            dir_snapshots=dir_snapshots, open_fds=open_fds,
+            parent_fd=dir_fd, entry_name=name,
+        )
 
 
-def _read_regular_file_checked(full_path):
+def _verify_directories_unchanged(dir_snapshots):
+    for dir_path, expected_id, expected_names in dir_snapshots:
+        st_now = os.lstat(dir_path)
+        if stat.S_ISLNK(st_now.st_mode):
+            raise ValueError("CALCULATION_SOURCE_UNTRUSTED")
+        if not stat.S_ISDIR(st_now.st_mode) or (st_now.st_dev, st_now.st_ino) != expected_id:
+            raise ValueError("CALCULATION_SOURCE_UNAVAILABLE")
+        if frozenset(os.listdir(dir_path)) != expected_names:
+            raise ValueError("CALCULATION_SOURCE_UNAVAILABLE")
+
+
+def _file_identity(st):
+    return (
+        st.st_dev,
+        st.st_ino,
+        st.st_size,
+        st.st_mtime_ns,
+        getattr(st, "st_ctime_ns", st.st_mtime_ns),
+    )
+
+
+def _read_regular_file_checked(full_path, *, dir_fd=None, entry_name=None):
     if hasattr(os, "O_NOFOLLOW"):
         try:
-            fd = os.open(full_path, os.O_RDONLY | os.O_NOFOLLOW)
+            if dir_fd is not None and entry_name is not None:
+                fd = os.open(entry_name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=dir_fd)
+            else:
+                fd = os.open(full_path, os.O_RDONLY | os.O_NOFOLLOW)
         except OSError as exc:
             if exc.errno == errno.ELOOP:
                 raise ValueError("CALCULATION_SOURCE_UNTRUSTED") from None
@@ -295,33 +373,45 @@ def _read_regular_file_checked(full_path):
                     break
                 chunks.append(chunk)
             st_after = os.fstat(fd)
-            before_id = (
-                st_before.st_dev, st_before.st_ino, st_before.st_size, st_before.st_mtime_ns
-            )
-            after_id = (
-                st_after.st_dev, st_after.st_ino, st_after.st_size, st_after.st_mtime_ns
-            )
             data = b"".join(chunks)
-            if before_id != after_id or len(data) != st_after.st_size:
+            if (
+                _file_identity(st_before) != _file_identity(st_after)
+                or len(data) != st_after.st_size
+            ):
+                raise ValueError("CALCULATION_SOURCE_UNAVAILABLE")
+            st_path = (
+                os.lstat(entry_name, dir_fd=dir_fd)
+                if dir_fd is not None and entry_name is not None
+                else os.lstat(full_path)
+            )
+            if stat.S_ISLNK(st_path.st_mode):
+                raise ValueError("CALCULATION_SOURCE_UNTRUSTED")
+            if (st_path.st_dev, st_path.st_ino) != (st_after.st_dev, st_after.st_ino):
                 raise ValueError("CALCULATION_SOURCE_UNAVAILABLE")
             return data
         finally:
             os.close(fd)
     if os.path.islink(full_path):
         raise ValueError("CALCULATION_SOURCE_UNTRUSTED")
+    st_pre = os.lstat(full_path)
+    if stat.S_ISLNK(st_pre.st_mode):
+        raise ValueError("CALCULATION_SOURCE_UNTRUSTED")
+    if not stat.S_ISREG(st_pre.st_mode):
+        raise ValueError("CALCULATION_SOURCE_UNTRUSTED")
     with open(full_path, "rb") as handle:
         st_before = os.fstat(handle.fileno())
         if not stat.S_ISREG(st_before.st_mode):
             raise ValueError("CALCULATION_SOURCE_UNTRUSTED")
+        if (st_before.st_dev, st_before.st_ino) != (st_pre.st_dev, st_pre.st_ino):
+            raise ValueError("CALCULATION_SOURCE_UNAVAILABLE")
         data = handle.read()
         st_after = os.fstat(handle.fileno())
-        before_id = (
-            st_before.st_dev, st_before.st_ino, st_before.st_size, st_before.st_mtime_ns
-        )
-        after_id = (
-            st_after.st_dev, st_after.st_ino, st_after.st_size, st_after.st_mtime_ns
-        )
-        if before_id != after_id or len(data) != st_after.st_size:
+        if _file_identity(st_before) != _file_identity(st_after) or len(data) != st_after.st_size:
+            raise ValueError("CALCULATION_SOURCE_UNAVAILABLE")
+        st_post = os.lstat(full_path)
+        if stat.S_ISLNK(st_post.st_mode):
+            raise ValueError("CALCULATION_SOURCE_UNTRUSTED")
+        if (st_post.st_dev, st_post.st_ino) != (st_after.st_dev, st_after.st_ino):
             raise ValueError("CALCULATION_SOURCE_UNAVAILABLE")
         return data
 
@@ -375,43 +465,68 @@ def _collect_source_files_legacy():
 
 def _collect_source_files_optimized():
     entries = []
-    for directory, suffixes in (("backend", {".py"}), ("config", {".yaml"})):
-        scan_metric = f"source.scan.{directory}"
-        scan_started = monotonic()
-        scan_failed = False
+    dir_snapshots = []
+    open_fds = []
+    try:
+        for directory, suffixes in (("backend", {".py"}), ("config", {".yaml"})):
+            scan_metric = f"source.scan.{directory}"
+            scan_started = monotonic()
+            scan_failed = False
+            try:
+                base = ROOT_DIR / directory
+                if base.is_symlink():
+                    raise ValueError("CALCULATION_SOURCE_UNTRUSTED")
+                if not base.is_dir():
+                    raise ValueError("CALCULATION_SOURCE_UNAVAILABLE")
+                before = len(entries)
+                _scandir_collect(
+                    str(base), directory, suffixes, entries,
+                    dir_snapshots=dir_snapshots, open_fds=open_fds,
+                )
+                if len(entries) == before:
+                    raise ValueError("CALCULATION_SOURCE_UNAVAILABLE")
+            except BaseException:
+                scan_failed = True
+                raise
+            finally:
+                _emit_metric("record_timing", scan_metric, monotonic() - scan_started,
+                             failed=scan_failed)
+        entries.sort(key=lambda item: item[0])
+        read_started = monotonic()
+        read_failed = False
         try:
-            base = ROOT_DIR / directory
-            if base.is_symlink():
-                raise ValueError("CALCULATION_SOURCE_UNTRUSTED")
-            if not base.is_dir():
-                raise ValueError("CALCULATION_SOURCE_UNAVAILABLE")
-            before = len(entries)
-            _scandir_collect(str(base), directory, suffixes, entries)
-            if len(entries) == before:
-                raise ValueError("CALCULATION_SOURCE_UNAVAILABLE")
+            if len(entries) <= 1:
+                payloads = [
+                    (rel, _read_regular_file_checked(full, dir_fd=dfd, entry_name=ename))
+                    for rel, full, dfd, ename in entries
+                ]
+            else:
+                workers = min(SOURCE_READ_WORKERS, len(entries))
+                with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+                    payloads = list(
+                        pool.map(
+                            lambda item: (
+                                item[0],
+                                _read_regular_file_checked(
+                                    item[1], dir_fd=item[2], entry_name=item[3]
+                                ),
+                            ),
+                            entries,
+                        )
+                    )
+            _verify_directories_unchanged(dir_snapshots)
         except BaseException:
-            scan_failed = True
+            read_failed = True
             raise
         finally:
-            _emit_metric("record_timing", scan_metric, monotonic() - scan_started,
-                         failed=scan_failed)
-    entries.sort(key=lambda item: item[0])
-    read_started = monotonic()
-    read_failed = False
-    try:
-        if len(entries) <= 1:
-            payloads = [(rel, _read_regular_file_checked(full)) for rel, full in entries]
-        else:
-            workers = min(SOURCE_READ_WORKERS, len(entries))
-            with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
-                payloads = list(
-                    pool.map(lambda item: (item[0], _read_regular_file_checked(item[1])), entries)
-                )
-    except BaseException:
-        read_failed = True
-        raise
+            _emit_metric("record_timing", "source.read", monotonic() - read_started,
+                         failed=read_failed)
     finally:
-        _emit_metric("record_timing", "source.read", monotonic() - read_started, failed=read_failed)
+        for fd in open_fds:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
     hash_started = monotonic()
     files = {}
     total_bytes = 0
@@ -548,10 +663,11 @@ class ExecutionPolicy:
                 raise PolicyChanged("JOB_FROZEN_IDENTITY_MISMATCH", parent.source, observed)
             source = deepcopy(parent.source)
         record = dict(
-            schema_version="biz-perf-01.execution.v1",
+            schema_version=EXECUTION_SCHEMA_V2,
             job_id=str(job.id),
             root_job_id=parent.record["root_job_id"] if parent else str(job.id),
             flags=flags,
+            source_verify_optimization_enabled=source_opt,
             source=source,
             commit_status="LOCAL_HEAD_WITH_ACTUAL_SOURCE_DIGEST"
                 if source.get("commit_sha") else "UNAVAILABLE",
@@ -560,13 +676,33 @@ class ExecutionPolicy:
         old = (job.job_metadata or {}).get("calculation_execution")
         if "calculation_execution" in (job.job_metadata or {}):
             try:
-                valid = (isinstance(old, dict)
+                valid = (
+                    isinstance(old, dict)
                     and all(old.get(k) == record[k] for k in (
-                        "schema_version", "job_id", "root_job_id", "flags", "request"))
+                        "job_id", "root_job_id", "flags", "request"))
                     and isinstance(old.get("flags"), dict)
+                    and set(old["flags"]) == set(FLAGS)
                     and all(type(v) is bool for v in old["flags"].values())
                     and calculation_source_identity(old.get("source")) ==
-                        calculation_source_identity(observed))
+                        calculation_source_identity(observed)
+                )
+                if valid:
+                    old_ver = old.get("schema_version")
+                    if old_ver == EXECUTION_SCHEMA_V2:
+                        valid = (
+                            "source_verify_optimization_enabled" in old
+                            and type(old["source_verify_optimization_enabled"]) is bool
+                            and old["source_verify_optimization_enabled"] == source_opt
+                        )
+                    elif old_ver == EXECUTION_SCHEMA_V1:
+                        # Historical v1 records predate source_verify_optimization_enabled.
+                        # Never silently upgrade/mutate v1 metadata or resume under ON mode.
+                        valid = (
+                            "source_verify_optimization_enabled" not in old
+                            and source_opt is False
+                        )
+                    else:
+                        valid = False
             except ValueError:
                 valid = False
             if not valid:

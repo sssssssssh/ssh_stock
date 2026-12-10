@@ -954,7 +954,7 @@ def verify_wave_inventory(config, evidence):
                 for v in claims), "F02_MULTIPLE_PG")
     apps = {v["app_id"] for v in claims}
     runs = {v["run_id"] for v in claims}
-    max_arms = 12 if config.get("execution_mode") == "factor03-compare" else 9
+    max_arms = 12 if config.get("execution_mode") in {"factor03-compare", "factor04-compare"} else 9
     require(len(apps) == len(runs) == len(claims) <= max_arms, "F02_ATTEMPT_ID_REUSED")
     options = ("--no-trunc", "--filter", "label=space.factor02.wave="+config["wave_id"],
                "--format", "{{.ID}}")
@@ -989,8 +989,8 @@ def monitor_arm(config, evidence, fallback, output):
     """One arm only; provisioning stays an explicit normal Docker operation."""
     wave = json.loads((Path(evidence)/"wave.json").read_text(encoding="utf-8"))
     index = config["arm_index"]
-    is_f03 = config.get("execution_mode") == "factor03-compare"
-    if is_f03:
+    is_compare = config.get("execution_mode") in {"factor03-compare", "factor04-compare"}
+    if is_compare:
         require(type(index) is int and 1 <= index <= 12, "F02_ARM_COUNT")
         expected = "Small" if index <= 6 else "Medium"
         require(config.get("optimization_mode") in {"OFF", "ON"}, "F02_EXECUTION_CONFIG")
@@ -1004,7 +1004,9 @@ def monitor_arm(config, evidence, fallback, output):
     started = config.get("arm_started_monotonic")
     samples = 0
     lease_path = Path(evidence)/config.get("lease_name", "lease.json")
-    lease_pattern = r"lease(?:-(?:[1-9]|1[0-2]))?\.json" if is_f03 else r"lease(?:-[1-9])?\.json"
+    lease_pattern = (
+        r"lease(?:-(?:[1-9]|1[0-2]))?\.json" if is_compare else r"lease(?:-[1-9])?\.json"
+    )
     require(lease_path.parent == Path(evidence) and re.fullmatch(
         lease_pattern, lease_path.name), "F02_LEASE_PATH")
 

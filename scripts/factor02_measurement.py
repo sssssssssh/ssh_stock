@@ -237,6 +237,7 @@ def configure(args, environ):
     require(not any((args.optimized, args.biz03_once, args.profile,
                      args.candidate_diagnostics, args.phase_file)), "F02_CONFLICTING_MODE")
     opt_mode = getattr(args, "source_verify_opt", None)
+    cpu_mode = getattr(args, "factor_cpu_opt", None)
     if opt_mode is not None:
         require(opt_mode in {"OFF", "ON"}, "F02_EXECUTION_CONFIG")
         require(type(args.implementation_sha) is str
@@ -246,16 +247,25 @@ def configure(args, environ):
         require(environ.get("SOURCE_VERIFY_OPTIMIZATION_ENABLED") == expected_env,
                 "F02_EXECUTION_CONFIG")
     else:
+        require(cpu_mode is None, "F02_EXECUTION_CONFIG")
         require(args.implementation_sha == BASE, "F02_BUSINESS_BASE")
     require((args.stocks, args.months) in SCALES, "F02_SCALE")
     require(args.arm in ARMS, "F02_ARM")
     require(args.run_id and str(UUID(args.run_id)) == args.run_id, "F02_RUN_ID")
     require(args.supervisor_lease is not None, "F02_SUPERVISOR_REQUIRED")
+    if cpu_mode is not None:
+        require(cpu_mode in {"OFF", "ON"} and opt_mode == "ON", "F02_EXECUTION_CONFIG")
+        expected_arm = "cpu" if cpu_mode == "ON" else "baseline"
+        require(args.arm == expected_arm, "F02_EXECUTION_CONFIG")
+        expected_cpu_env = "true" if cpu_mode == "ON" else "false"
+        require(environ.get("FACTOR_CPU_OPTIMIZATION_ENABLED") == expected_cpu_env,
+                "F02_EXECUTION_CONFIG")
+    else:
+        # Explicit single-arm interfaces exist, but non-FACTOR-04 modes permit baseline only.
+        require(args.arm == "baseline", "F02_COMPARISON_NOT_AUTHORIZED")
     flags = {key: key in ARMS[args.arm] for key in FLAGS}
     for key, value in flags.items():
         environ[key.upper()] = str(value).lower()
-    # Explicit single-arm interfaces exist, but this task only permits baseline.
-    require(args.arm == "baseline", "F02_COMPARISON_NOT_AUTHORIZED")
     return flags
 
 

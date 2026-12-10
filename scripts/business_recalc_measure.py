@@ -52,6 +52,7 @@ def main():
         parser.add_argument("--supervisor-lease", type=Path)
         parser.add_argument("--execution-identity", type=Path)
         parser.add_argument("--source-verify-opt", choices=("OFF", "ON"))
+        parser.add_argument("--factor-cpu-opt", choices=("OFF", "ON"))
         args = parser.parse_args()
         if sum(value == "--arm" or value.startswith("--arm=") for value in sys.argv[1:]) > 1:
             parser.error("only one --arm is allowed")
@@ -69,7 +70,13 @@ def main():
 
         args.execution_expected = executor_identity(
             args.execution_identity, args.run_id, Path.cwd())
-        if args.source_verify_opt != args.execution_expected.values().get("optimization_mode"):
+        expected_vals = args.execution_expected.values()
+        if args.factor_cpu_opt is not None:
+            if (expected_vals.get("execution_mode") != "factor04-compare"
+                    or args.source_verify_opt != "ON"
+                    or args.factor_cpu_opt != expected_vals.get("optimization_mode")):
+                raise ValueError("F02_EXECUTION_CONFIG")
+        elif args.source_verify_opt != expected_vals.get("optimization_mode"):
             raise ValueError("F02_EXECUTION_CONFIG")
         wait_for_supervisor(args.supervisor_lease, args.run_id, expected=args.execution_expected)
         with startup("MEASUREMENT_SETUP"):
@@ -77,7 +84,7 @@ def main():
             # Also bounds PG connection/CREATE/migration waits.
             measure.watch_supervisor(None, args)
     elif any((args.arm, args.run_id, args.supervisor_lease, args.execution_identity,
-              args.source_verify_opt)):
+              args.source_verify_opt, args.factor_cpu_opt)):
         parser.error("FACTOR-02 arguments require --factor-02")
     channel = None
     sql_snapshot = None
@@ -551,6 +558,9 @@ def main():
                     report["source_verify_metrics"] = source_metrics.snapshot()
                     if source_verify_opt is not None:
                         report["factor03_source_verify_mode"] = source_verify_opt
+                    factor_cpu_opt = getattr(args, "factor_cpu_opt", None)
+                    if factor_cpu_opt is not None:
+                        report["factor04_cpu_opt_mode"] = factor_cpu_opt
                     if report["root_measurement"]["wall_seconds"] >= {
                             10: 900, 50: 1800, 150: 3600}[args.stocks]:
                         raise ValueError("F02_ROOT_TIMEOUT")

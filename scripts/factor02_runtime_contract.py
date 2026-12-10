@@ -23,6 +23,7 @@ FACTOR03_ALLOWED_BUSINESS_PATHS = frozenset({
     "backend/app/services/calculation_policy.py",
     "backend/app/services/factors/service.py",
 })
+COMPARE_MODES = frozenset({"factor03-compare", "factor04-compare"})
 IDENTITY_PATH = "/run/factor02-identity/identity.json"
 CANDIDATE_POLICY = {
     "schema": "factor02.image-policy.v3",
@@ -94,19 +95,28 @@ def command(config):
     output = config["output_name"]
     require(re.fullmatch(r"[A-Za-z0-9_-]+\.json", output), "F02_OUTPUT_PATH")
     lease = config["lease_name"]
-    is_f03 = config.get("execution_mode") == "factor03-compare"
-    lease_pattern = r"lease-(?:[1-9]|1[0-2])\.json" if is_f03 else r"lease-[1-9]\.json"
+    mode = config.get("execution_mode")
+    is_f03 = mode == "factor03-compare"
+    is_f04 = mode == "factor04-compare"
+    is_compare = is_f03 or is_f04
+    lease_pattern = r"lease-(?:[1-9]|1[0-2])\.json" if is_compare else r"lease-[1-9]\.json"
     require(re.fullmatch(lease_pattern, lease), "F02_LEASE_PATH")
-    impl_sha = config["business_sha"] if is_f03 else BUSINESS_SHA
+    impl_sha = config["business_sha"] if is_compare else BUSINESS_SHA
+    opt_mode = config.get("optimization_mode") if is_compare else None
+    arm_name = "baseline"
+    if is_f04:
+        require(opt_mode in {"OFF", "ON"}, "F02_EXECUTION_CONFIG")
+        arm_name = "cpu" if opt_mode == "ON" else "baseline"
     argv = ["python", "-m", "scripts.business_recalc_measure", "--factor-02", "--arm",
-            "baseline", "--stocks", str(stocks), "--months", str(months),
+            arm_name, "--stocks", str(stocks), "--months", str(months),
             "--implementation-sha", impl_sha, "--run-id", config["run_id"],
             "--supervisor-lease", "/evidence/" + lease, "--execution-identity", IDENTITY_PATH,
             "--output", "/evidence/" + output]
     if is_f03:
-        opt_mode = config.get("optimization_mode")
         require(opt_mode in {"OFF", "ON"}, "F02_EXECUTION_CONFIG")
         argv.extend(["--source-verify-opt", opt_mode])
+    elif is_f04:
+        argv.extend(["--source-verify-opt", "ON", "--factor-cpu-opt", opt_mode])
     return argv
 
 
@@ -128,14 +138,14 @@ def validate_identity(value):
     extra = set()
     if "execution_mode" in value:
         extra |= {"execution_mode", "source_fingerprint"}
-        if value.get("execution_mode") == "factor03-compare":
+        if value.get("execution_mode") in COMPARE_MODES:
             extra.add("optimization_mode")
     require(type(value) is dict and set(value) == set(BINDINGS) | extra)
     if extra:
-        require(value["execution_mode"] in {"smoke", "baseline", "factor03-compare"})
+        require(value["execution_mode"] in {"smoke", "baseline"} | COMPARE_MODES)
         require(type(value["source_fingerprint"]) is str
                 and re.fullmatch(r"[0-9a-f]{64}", value["source_fingerprint"]))
-    if value.get("execution_mode") == "factor03-compare":
+    if value.get("execution_mode") in COMPARE_MODES:
         require(value.get("optimization_mode") in {"OFF", "ON"}, "F02_EXECUTION_CONFIG")
         require(type(value.get("business_sha")) is str
                 and re.fullmatch(r"[0-9a-f]{40}", value["business_sha"])
@@ -168,7 +178,7 @@ def identity_from_config(config):
     if "execution_mode" in config:
         value.update(execution_mode=config["execution_mode"],
                      source_fingerprint=config["source_fingerprint"])
-    if config.get("execution_mode") == "factor03-compare":
+    if config.get("execution_mode") in COMPARE_MODES:
         value.update(
             business_sha=config["business_sha"],
             optimization_mode=config["optimization_mode"],
@@ -257,15 +267,15 @@ def verify_checkout(expected, root):
         return result.stdout.decode("utf-8").strip()
 
     require(git("rev-parse", "HEAD") == value["harness_sha"], "F02_HARNESS_MISMATCH")
-    is_f03 = value.get("execution_mode") == "factor03-compare"
+    is_compare = value.get("execution_mode") in COMPARE_MODES
     if "execution_mode" in value:
-        snapshot = checkout_snapshot(root, deadline=deadline, allow_factor03_business=is_f03)
+        snapshot = checkout_snapshot(root, deadline=deadline, allow_factor03_business=is_compare)
         require(snapshot["fingerprint"] == value["source_fingerprint"]
                 and (value["execution_mode"] == "smoke" or not snapshot["dirty"]),
                 "F02_CHECKOUT_IDENTITY")
     else:
         require(not git("status", "--porcelain", "--untracked-files=all"), "F02_DIRTY_CHECKOUT")
-    if is_f03:
+    if is_compare:
         changed = [p for p in git("diff", "--name-only", BUSINESS_SHA, "--",
                                   "backend", "config", "migrations").splitlines() if p]
         require(set(changed) <= FACTOR03_ALLOWED_BUSINESS_PATHS, "F02_BUSINESS_SOURCE")
@@ -379,6 +389,11 @@ def app_environment(config):
         opt_mode = config.get("optimization_mode")
         require(opt_mode in {"OFF", "ON"}, "F02_EXECUTION_CONFIG")
         env["SOURCE_VERIFY_OPTIMIZATION_ENABLED"] = "true" if opt_mode == "ON" else "false"
+    elif config.get("execution_mode") == "factor04-compare":
+        opt_mode = config.get("optimization_mode")
+        require(opt_mode in {"OFF", "ON"}, "F02_EXECUTION_CONFIG")
+        env["SOURCE_VERIFY_OPTIMIZATION_ENABLED"] = "true"
+        env["FACTOR_CPU_OPTIMIZATION_ENABLED"] = "true" if opt_mode == "ON" else "false"
     return env
 
 

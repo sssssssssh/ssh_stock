@@ -83,7 +83,11 @@ def source_identity():
 def verify_business_sources(*, version="r1.business-compare.v1"):
     """Read pinned text sources without importing application/settings code."""
     if version in (
-        CURRENT_SOURCE_VERSION, SOURCE_V3_VERSION, SOURCE_V4_VERSION, SOURCE_V5_VERSION
+        CURRENT_SOURCE_VERSION,
+        SOURCE_V3_VERSION,
+        SOURCE_V4_VERSION,
+        SOURCE_V5_VERSION,
+        SOURCE_V6_VERSION,
     ):
         return verify_current_business_sources(version=version)
     require(version == "r1.business-compare.v1", "INTEGRATION_SOURCE_VERSION")
@@ -150,13 +154,24 @@ SOURCE_V5_VERSION = "r1.current-business-sources.v5"
 SOURCE_V5_BASELINE = "92a45c99eb0c916daa91b62db558cc5a32100dde"
 SOURCE_V5_MANIFEST_SHA256 = "a07531272c28c2fceb5c37ffe61cd817ce5f5b2d5856579c71813bf2ca24d149"
 
+SOURCE_V6_VERSION = "r1.current-business-sources.v6"
+SOURCE_V6_BASELINE = "7319e51846df118a07aa84959bb409d3c81637e4"
+SOURCE_V6_MANIFEST_SHA256 = "c9af86cc35333d82470dcdec43da200549daef15bcfa886347e170083b5f7fa5"
+
 
 def verify_current_business_sources(*, version=CURRENT_SOURCE_VERSION):
     """Offline integrity only; never an execution permit or a v1 fallback."""
     require(version in (
-        CURRENT_SOURCE_VERSION, SOURCE_V3_VERSION, SOURCE_V4_VERSION, SOURCE_V5_VERSION
+        CURRENT_SOURCE_VERSION,
+        SOURCE_V3_VERSION,
+        SOURCE_V4_VERSION,
+        SOURCE_V5_VERSION,
+        SOURCE_V6_VERSION,
     ), "INTEGRATION_SOURCE_VERSION")
-    if version == SOURCE_V5_VERSION:
+    if version == SOURCE_V6_VERSION:
+        manifest_path = "docs/acceptance/r1_current_business_sources_v6.json"
+        manifest_sha, baseline = SOURCE_V6_MANIFEST_SHA256, SOURCE_V6_BASELINE
+    elif version == SOURCE_V5_VERSION:
         manifest_path = "docs/acceptance/r1_current_business_sources_v5.json"
         manifest_sha, baseline = SOURCE_V5_MANIFEST_SHA256, SOURCE_V5_BASELINE
     elif version == SOURCE_V4_VERSION:
