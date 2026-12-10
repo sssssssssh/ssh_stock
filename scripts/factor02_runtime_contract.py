@@ -13,6 +13,8 @@ import os
 import re
 import stat
 import subprocess
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from uuid import UUID
@@ -320,14 +322,20 @@ def checkout_snapshot(root, *, deadline=None, allow_factor03_business=False):
     def git(*args):
         remaining = deadline - time.monotonic()
         require(remaining > 0, "F02_CHECKOUT_TIMEOUT")
-        result = subprocess.run(
-            ["git", "-c", "safe.directory=" + str(root), "-c", "core.autocrlf=true", *args],
-            cwd=root,
-            capture_output=True,
-            timeout=remaining,
-            check=False,
-        )
+        try:
+            result = subprocess.run(
+                ["git", "-c", "safe.directory=" + str(root), "-c", "core.autocrlf=true", *args],
+                cwd=root,
+                capture_output=True,
+                timeout=remaining,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            raise ValueError("F02_CHECKOUT_TIMEOUT") from None
+        except (OSError, subprocess.SubprocessError):
+            raise ValueError("F02_CHECKOUT_IDENTITY") from None
         require(result.returncode == 0, "F02_CHECKOUT_IDENTITY")
+        require(time.monotonic() < deadline, "F02_CHECKOUT_TIMEOUT")
         return result.stdout
 
     require(not (root / ".env").exists(), "F02_ENV_FILE_FORBIDDEN")
@@ -340,22 +348,59 @@ def checkout_snapshot(root, *, deadline=None, allow_factor03_business=False):
     else:
         require(not changed, "F02_BUSINESS_SOURCE")
     files = git("ls-files", "-z", "--cached", "--others", "--exclude-standard")
-    sources = {}
-    for name in sorted(set(files.decode("utf-8").rstrip("\0").split("\0"))):
+    unique_names = sorted(set(files.decode("utf-8").rstrip("\0").split("\0")))
+    checked_dirs = set()
+    for name in unique_names:
         path = root / name
         require(
             name and path.is_relative_to(root) and ".." not in Path(name).parts, "F02_IDENTITY_PATH"
         )
-        for parent in (path, *path.parents):
+        for parent in path.parents:
+            if parent in checked_dirs:
+                break
             info = parent.lstat()
             require(
                 not stat.S_ISLNK(info.st_mode)
                 and not getattr(info, "st_file_attributes", 0) & 0x400,
                 "F02_IDENTITY_LINK",
             )
-        raw = path.read_bytes()
-        sources[name] = hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest()
+            checked_dirs.add(parent)
         require(time.monotonic() < deadline, "F02_CHECKOUT_TIMEOUT")
+
+    stop = threading.Event()
+
+    def hash_file(name):
+        if stop.is_set():
+            return name, ""
+        require(time.monotonic() < deadline, "F02_CHECKOUT_TIMEOUT")
+        path = root / name
+        info = path.lstat()
+        require(
+            not stat.S_ISLNK(info.st_mode)
+            and not getattr(info, "st_file_attributes", 0) & 0x400,
+            "F02_IDENTITY_LINK",
+        )
+        raw = path.read_bytes()
+        digest_hex = hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest()
+        require(time.monotonic() < deadline, "F02_CHECKOUT_TIMEOUT")
+        return name, digest_hex
+
+    sources = {}
+    if len(unique_names) <= 1:
+        for name in unique_names:
+            k, v = hash_file(name)
+            sources[k] = v
+    else:
+        pool = ThreadPoolExecutor(max_workers=min(8, len(unique_names)))
+        try:
+            for name, digest_hex in pool.map(hash_file, unique_names):
+                sources[name] = digest_hex
+        except BaseException:
+            stop.set()
+            pool.shutdown(wait=True, cancel_futures=True)
+            raise
+        else:
+            pool.shutdown(wait=True)
     require(not git("ls-files", "--unmerged"), "F02_CHECKOUT_IDENTITY")
     staged, unstaged = git("diff", "--cached", "--binary"), git("diff", "--binary")
     untracked = [

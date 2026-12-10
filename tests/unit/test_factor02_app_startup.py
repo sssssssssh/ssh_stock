@@ -245,3 +245,119 @@ class SafeStartupFailureTests(unittest.TestCase):
             self.assertFalse(measurement.record_executor_failure(
                 ["--output", str(output), "--run-id", RUN], self.configuration_error()))
             self.assertEqual(failure.read_bytes(), b"OFFLINE_SENTINEL")
+
+
+class CheckoutSnapshotPerformanceAndSafetyTests(unittest.TestCase):
+    def _mock_git(self, file_list, *, head=b"a" * 40):
+        def run(command, **kwargs):
+            if "diff" in command and "--name-only" in command:
+                return SimpleNamespace(returncode=0, stdout=b"")
+            if "ls-files" in command and "--cached" in command:
+                return SimpleNamespace(returncode=0, stdout=b"\0".join(file_list) + b"\0")
+            if "ls-files" in command and "--unmerged" in command:
+                return SimpleNamespace(returncode=0, stdout=b"")
+            if "ls-files" in command and "--others" in command:
+                return SimpleNamespace(returncode=0, stdout=b"")
+            if "diff" in command:
+                return SimpleNamespace(returncode=0, stdout=b"")
+            if "rev-parse" in command:
+                return SimpleNamespace(returncode=0, stdout=head)
+            raise AssertionError(f"unexpected git command: {command}")
+
+        return run
+
+    def test_checkout_snapshot_deduplicates_ancestor_lstat_and_matches_hashes(self):
+        import hashlib
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            nested = root / "pkg" / "sub"
+            nested.mkdir(parents=True)
+            names = [f"pkg/sub/f{i}.py" for i in range(6)]
+            expected_sources = {}
+            for idx, rel in enumerate(names):
+                payload = f"line1-{idx}\r\nline2-{idx}\n".encode()
+                (root / rel).write_bytes(payload)
+                expected_sources[rel] = hashlib.sha256(
+                    payload.replace(b"\r\n", b"\n")
+                ).hexdigest()
+
+            lstat_counts = {}
+            real_lstat = Path.lstat
+
+            def counted_lstat(path_obj):
+                key = str(path_obj)
+                lstat_counts[key] = lstat_counts.get(key, 0) + 1
+                return real_lstat(path_obj)
+
+            with patch.object(
+                runtime.subprocess,
+                "run",
+                side_effect=self._mock_git([n.encode() for n in names]),
+            ), patch.object(Path, "lstat", autospec=True, side_effect=counted_lstat):
+                snap = runtime.checkout_snapshot(root)
+
+            self.assertEqual(snap["sources"], expected_sources)
+            self.assertEqual(lstat_counts[str(nested)], 1)
+            self.assertEqual(lstat_counts[str(root / "pkg")], 1)
+            for rel in names:
+                self.assertEqual(lstat_counts[str(root / rel)], 1)
+
+    def test_checkout_snapshot_rejects_symlink_or_reparse_on_dir_and_file(self):
+        import stat as stat_mod
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            nested = root / "pkg"
+            nested.mkdir()
+            target = nested / "mod.py"
+            target.write_bytes(b"x = 1\n")
+            real_lstat = Path.lstat
+
+            def fake_file_symlink(path_obj):
+                info = real_lstat(path_obj)
+                if path_obj == target:
+                    return SimpleNamespace(st_mode=stat_mod.S_IFLNK | 0o777)
+                return info
+
+            def fake_dir_reparse(path_obj):
+                info = real_lstat(path_obj)
+                if path_obj == nested:
+                    return SimpleNamespace(st_mode=info.st_mode, st_file_attributes=0x400)
+                return info
+
+            mock_git = self._mock_git([b"pkg/mod.py"])
+            with patch.object(runtime.subprocess, "run", side_effect=mock_git), \
+                 patch.object(Path, "lstat", autospec=True, side_effect=fake_file_symlink):
+                with self.assertRaisesRegex(ValueError, "^F02_IDENTITY_LINK$"):
+                    runtime.checkout_snapshot(root)
+
+            with patch.object(runtime.subprocess, "run", side_effect=mock_git), \
+                 patch.object(Path, "lstat", autospec=True, side_effect=fake_dir_reparse):
+                with self.assertRaisesRegex(ValueError, "^F02_IDENTITY_LINK$"):
+                    runtime.checkout_snapshot(root)
+
+    def test_checkout_snapshot_git_timeout_maps_to_safe_error_code(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            with patch.object(
+                runtime.subprocess,
+                "run",
+                side_effect=subprocess.TimeoutExpired("private-git", 30),
+            ) as run:
+                with self.assertRaisesRegex(ValueError, "^F02_CHECKOUT_TIMEOUT$"):
+                    runtime.checkout_snapshot(root)
+            self.assertEqual(run.call_count, 1)
+
+    def test_checkout_snapshot_hash_deadline_exceeded_fails_closed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            (root / "a.py").write_bytes(b"a\n")
+            (root / "b.py").write_bytes(b"b\n")
+            with patch.object(
+                runtime.subprocess,
+                "run",
+                side_effect=self._mock_git([b"a.py", b"b.py"]),
+            ):
+                with self.assertRaisesRegex(ValueError, "^F02_CHECKOUT_TIMEOUT$"):
+                    runtime.checkout_snapshot(root, deadline=time.monotonic() - 1.0)
