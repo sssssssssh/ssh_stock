@@ -1,3 +1,17 @@
+<a id="factor04-cpu-optimization-01-current"></a>
+
+# 当前任务入口：FACTOR-04 因子引擎 CPU 优化 12/12 单变量配对达标，待独立审阅
+
+唯一任务：**BIZ-PERF-FACTOR-04**。当前子任务 **BIZ-PERF-FACTOR-04-CPU-OPTIMIZATION-01**。任务：[因子引擎 CPU 优化专项与 12 轮配对验证](BIZ-PERF-FACTOR-04-CPU-OPTIMIZATION-01.md)，验收：[FACTOR-04 验收记录](../acceptance/BIZ_PERF_FACTOR_04_CPU_OPTIMIZATION.md#factor04-cpu-optimization-01-result)，当前事实：[PROJECT_STATUS](../../PROJECT_STATUS.md#factor04-cpu-optimization-01-current)。
+
+候选代码 SHA `23dcf985b1054ed1d402710d4c6905d2df45d3d2`（相比冻结业务 `4f78d020` 仅 3 个 `backend/` 文件有改动，生产默认开关全部 `False`；合同 `v21`/`AST v11`/`r1 v6`，历史合同原字节不变）完成 FACTOR-03 三项遗留问题整改（B1 源码并发安全 7 场景加固、B2 ExecutionPolicy `v1`/`v2` 开关持久化、B3 `48333405236` #1 CI 失败原始取证）与监督器退出 `SIGKILL 137` 时序修复；四条 GitHub Actions CI 全部 `attempt 1 SUCCESS`（Main `48473730351` **`9216 passed, 1 skipped, 0 failed, 0 errors`**，覆盖率 **`90.01%`**）。
+
+严格单变量正式配对 Wave **`099b90ad-d09f-444b-87d9-4728cea79f41`**（固定 `source_verify_optimization_enabled=true`，仅切换 `factor_cpu_optimization_enabled` `false` vs `true`）完整达成 **12/12 COMPLETE（`FACTOR04_CPU_OPTIMIZATION_REVIEW_READY`）**：Small E2E **`47.587s → 31.971s`（-32.81%）**、`engine.factors.compute` **`20.061s → 4.503s`（-77.55%）**；Medium E2E **`154.401s → 106.687s`（-30.90%）**、`engine.factors.compute` **`69.075s → 14.746s`（-78.65%）**；零内存膨胀（Medium `-0.04%`）；12/12 金融输出与 FACTOR-03 `e07b67ff` 及 FACTOR-02 `181fb70d` 100% 字节一致，12/12 排空/删库/Lease 撤销全确认、0 `.pending`、0 OOM。
+
+下一步交 ChatGPT 独立审阅（不自动启动 FACTOR-05 或百万行级实验）。`FACTOR-05=NOT_STARTED`、`PERFORMANCE_OPEN`（长期百万行 -30% 目标）、`S3/S4 BLOCKED`、`W05 HOLD_REAL_EXECUTION`、`C2 NOT_ADMITTED`、`R1 V4/V5/V6 execution_authorized=false` 保持。
+
+## 历史任务与接续原文（非当前指针）
+
 <a id="factor03-source-verify-optimization-01-current"></a>
 
 # 当前任务入口：FACTOR-03 重复源码检查优化 12/12 配对达标，待独立审阅

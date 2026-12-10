@@ -1,3 +1,13 @@
+# 当前阶段：FACTOR-04 因子引擎 CPU 优化 12/12 单变量配对达标，待独立审阅
+
+当前任务 [BIZ-PERF-FACTOR-04-CPU-OPTIMIZATION-01](docs/tasks/BIZ-PERF-FACTOR-04-CPU-OPTIMIZATION-01.md)，唯一事实见 [PROJECT_STATUS](PROJECT_STATUS.md#factor04-cpu-optimization-01-current)。本轮候选代码 SHA `23dcf985`（`v21`/`AST v11`/`r1 v6`，4/4 CI `attempt 1 SUCCESS`，`9216 passed` / `90.01%`，生产默认开关仍全部 `False`）补齐 FACTOR-03 三项遗留问题（B1 源码并发安全边界、B2 ExecutionPolicy `v1`/`v2` 开关持久化、B3 首次 Main CI 失败原始取证）及退出 `SIGKILL 137` 竞态修复。
+
+严格单变量正式配对 Wave `099b90ad-d09f-444b-87d9-4728cea79f41`（固定 `source_verify_optimization_enabled=true`，仅切换 `factor_cpu_optimization_enabled`）完整取得 **12/12 COMPLETE（`FACTOR04_CPU_OPTIMIZATION_REVIEW_READY`）**：Small E2E **`47.587s → 31.971s`（-32.81%，较 F02 累计 -71.68%）**、Medium E2E **`154.401s → 106.687s`（-30.90%，较 F02 累计 -54.37%）**，`engine.factors.compute` 分别降 **-77.55% / -78.65%**，App 内存峰值零增长，12/12 金融输出与 F03/F02 100% 字节一致、安全退出全确认；同时暴露 Medium ON 突发压力下 `candidate.lookup` 回弹 `+7.28s`（`9.40s → 16.68s`）的扩展性风险。
+
+优化后 Medium ON（`106.687s`）新 TOP5 瓶颈转为 `trend.total`（`20.421s / 19.14%`）、`opportunity.total`（`18.052s`）& 跨阶段 `candidate.lookup/store`（`23.717s`，lookup 放大 12.14×）、`engine.factors.compute`（`14.746s / 13.82%`）、`read.factors.*`（`14.021s / 13.14%`）与剩余源码校验/交易状态（`9.370s / 7.680s`）。后续路线：（1）ChatGPT 独立审阅本轮 FACTOR-04 并评估 `source_verify_optimization_enabled` 与 `factor_cpu_optimization_enabled` 后续是否转正；（2）获准后立项 **FACTOR-05**，优先单变量实测仓库既有开关 `factor_input_reuse_enabled`（针对 `read.factors.*`），并对 `candidate.lookup` 突发争用/超线性放大与 `trend.total` 开展定向剖析优化；（3）在解决超线性数据库瓶颈后，再规划百万行 / 1-3-12 月配对 -30% 长期性能验收。当前 `FACTOR-05=NOT_STARTED`、`PERFORMANCE_OPEN`、`S3/S4 BLOCKED`、`W05 HOLD_REAL_EXECUTION`、`C2 NOT_ADMITTED`、`R1 V4/V5/V6 execution_authorized=false`。
+
+## 上轮路线图快照（以下保留原时间语境）
+
 # 当前阶段：FACTOR-03 重复源码检查优化 12/12 配对验收达标，待独立审阅
 
 当前任务 [BIZ-PERF-FACTOR-03-SOURCE-VERIFY-OPTIMIZATION-01](docs/tasks/BIZ-PERF-FACTOR-03-SOURCE-VERIFY-OPTIMIZATION-01.md)，唯一事实见 [PROJECT_STATUS](PROJECT_STATUS.md#factor03-source-verify-optimization-01-current)。FACTOR-02 9/9 基线已通过 ChatGPT 独立审阅（`FACTOR02_BASELINE_INDEPENDENT_REVIEW_PASS`）。本轮候选代码 SHA `256963ce`（仅 3 个 `backend/` 文件，默认 `source_verify_optimization_enabled=False`，`v19`/`AST v9`/`r1 v5`，4/4 CI SUCCESS，`9157 passed` / `90.06%`）完成排空截止边界修复、源码检查归因与安全优化。
