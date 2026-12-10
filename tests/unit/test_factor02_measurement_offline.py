@@ -642,6 +642,56 @@ def test_exit_race_does_not_hide_unrelated_sampling_failures(change):
     assert calls == ["cancel", "stop"]
 
 
+@pytest.mark.parametrize("operation", ["exec_cgroup_cat", "top_rss", "exec_df"])
+def test_mid_exec_sigkill_137_on_normal_app_exit_requires_terminal_verification(operation):
+    calls = []
+    ticks = [0]
+    def collect():
+        if not calls:
+            calls.append("observed")
+            return sample()
+        error = ValueError("F02_DOCKER_UNAVAILABLE")
+        error.factor02_docker_diagnostic = dict(
+            failure_stage="CONTAINER_RESOURCES", docker_operation=operation,
+            target_role="APP", return_code=137, elapsed_ms=156, timeout_ms=5000,
+            stdout_bytes=0, stderr_bytes=0, stderr_sha256="e"*64,
+            stderr_class="OTHER")
+        raise error
+    result = s.observe_loop(guard(), collect, lambda value: None,
+        lambda reason: calls.append("cancel"), lambda reason: calls.append("stop"),
+        clock=lambda: ticks[0], sleep=lambda seconds: ticks.__setitem__(0, ticks[0]+seconds),
+        executor_finished=iter([False, False, True]).__next__)
+    assert result == {"status": "EXIT_REQUIRES_VERIFICATION", "cleanup": "NOT_ATTEMPTED"}
+    assert calls == ["observed"]
+
+
+@pytest.mark.parametrize("change", [
+    {"target_role": "PG"}, {"return_code": 1}, {"stderr_bytes": 12},
+    {"stderr_class": "DAEMON_UNAVAILABLE"}, {"docker_operation": "exec_psql"},
+])
+def test_mid_exec_sigkill_137_rejects_non_exit_or_pg_or_nonzero_stderr(change):
+    ticks, calls = [0], []
+    diagnostic = dict(
+        failure_stage="CONTAINER_RESOURCES", docker_operation="exec_df",
+        target_role="APP", return_code=137, elapsed_ms=156, timeout_ms=5000,
+        stdout_bytes=0, stderr_bytes=0, stderr_sha256="e"*64,
+        stderr_class="OTHER") | change
+    attempts = [0]
+    def collect():
+        attempts[0] += 1
+        if attempts[0] == 1:
+            return sample()
+        error = ValueError("F02_DOCKER_UNAVAILABLE")
+        error.factor02_docker_diagnostic = diagnostic
+        raise error
+    result = s.observe_loop(guard(), collect, lambda value: None,
+        lambda reason: calls.append("cancel"), lambda reason: calls.append("stop"),
+        clock=lambda: ticks[0], sleep=lambda seconds: ticks.__setitem__(0, ticks[0]+seconds),
+        executor_finished=iter([False, False, True]).__next__)
+    assert result["status"] == "UNCONFIRMED" and result["cleanup"] == "RETAINED"
+    assert calls == ["cancel", "stop"]
+
+
 @pytest.mark.parametrize("case", ["first", "running", "identity", "stale", "deadline",
                                   "guard", "emit"])
 def test_app_exit_race_keeps_initial_identity_freshness_budget_and_output_guards(case):

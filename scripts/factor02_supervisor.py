@@ -1362,9 +1362,14 @@ def observe_loop(guard, collect, emit, cancel, stop, *, clock=time.monotonic,
                         and diagnostic["target_role"] == "APP"
                         and diagnostic["docker_operation"] in {
                             "exec_cgroup_cat", "top_rss", "exec_df"}
-                        and diagnostic["stderr_class"] == "CONTAINER_NOT_RUNNING"
                         and type(diagnostic["return_code"]) is int
-                        and diagnostic["return_code"] != 0
+                        and (
+                            (diagnostic["stderr_class"] == "CONTAINER_NOT_RUNNING"
+                             and diagnostic["return_code"] != 0)
+                            or (diagnostic["stderr_class"] == "OTHER"
+                                and diagnostic.get("stderr_bytes") == 0
+                                and diagnostic["return_code"] == 137)
+                        )
                         and 0 <= clock()-began <= 10 and clock() < deadline-330
                         and executor_finished()):
                     return {"status": "EXIT_REQUIRES_VERIFICATION", "cleanup": "NOT_ATTEMPTED"}
