@@ -3,6 +3,7 @@ task identity, Git audit semantics, and bounded instrumentation safety."""
 
 import errno
 import os
+import stat
 import subprocess
 from copy import deepcopy
 from pathlib import Path
@@ -232,6 +233,8 @@ def test_optimized_rejects_concurrent_modification_during_read(tmp_path, monkeyp
 
     def _drifting_fstat(fd):
         st = real_fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            return st
         calls[0] += 1
         if calls[0] == 2:
             return NS(
@@ -240,6 +243,7 @@ def test_optimized_rejects_concurrent_modification_during_read(tmp_path, monkeyp
                 st_ino=st.st_ino,
                 st_size=st.st_size,
                 st_mtime_ns=st.st_mtime_ns + 1,
+                st_ctime_ns=getattr(st, "st_ctime_ns", st.st_mtime_ns) + 1,
             )
         return st
 

@@ -221,6 +221,8 @@ def test_b1_06_file_content_modified_during_read(tmp_path, monkeypatch):
     def mutated_fstat(fd):
         nonlocal calls
         st = real_fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            return st
         calls += 1
         if calls % 2 == 0:
             # Deterministically simulate content & mtime change during read.
