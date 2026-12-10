@@ -260,7 +260,7 @@ class PublicationWorkspace:
                 AND c.table_name <= :table_name
                 AND c.row_key >= jsonb_build_array({key_sql})
                 AND c.row_key <= jsonb_build_array({key_sql})
-              ORDER BY c.publication_id, c.table_name, c.row_key
+              ORDER BY c.table_name, c.row_key
               LIMIT 1
             ) c ON true"""
         else:

@@ -168,10 +168,18 @@ def test_changed_source_and_cgroup_fail_closed(monkeypatch):
 def test_exact_pinned_baseline_to_r5_source_equivalence():
     baseline = subprocess.check_output(["git", "show", c.HEAD+":"+runner.PUBLICATION],
                                        cwd=ROOT, text=True, encoding="utf-8")
-    current = (ROOT / runner.PUBLICATION).read_text(encoding="utf-8")
-    runner.check_baseline(baseline, current)
+    # Historical R5 contract stays verified against its frozen business commit.
+    r5_frozen = subprocess.check_output(
+        ["git", "show", "4f78d02035c55c33bba5f46cbf16a154c1b2ff87:"+runner.PUBLICATION],
+        cwd=ROOT, text=True, encoding="utf-8",
+    )
+    runner.check_baseline(baseline, r5_frozen)
     with pytest.raises(ValueError, match="R6_BASELINE_NOT_EXACT_R5_DIFF"):
-        runner.check_baseline(baseline, current+"\nUNRELATED_CHANGE = True\n")
+        runner.check_baseline(baseline, r5_frozen+"\nUNRELATED_CHANGE = True\n")
+    # Current FACTOR-06 opt-in source must NOT silently pass the historical R5 guard.
+    current = (ROOT / runner.PUBLICATION).read_text(encoding="utf-8")
+    with pytest.raises(ValueError, match="R6_BASELINE_NOT_EXACT_R5_DIFF"):
+        runner.check_baseline(baseline, current)
 
 
 @pytest.mark.parametrize("old,new", [

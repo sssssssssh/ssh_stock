@@ -241,7 +241,7 @@ def test_f06_lookup_batch_emits_expected_sql_for_all_registered_models(
         assert "c.table_name <= :table_name" in sql_text
         assert "c.row_key >= jsonb_build_array(" in sql_text
         assert "c.row_key <= jsonb_build_array(" in sql_text
-        assert "ORDER BY c.publication_id, c.table_name, c.row_key" in sql_text
+        assert "ORDER BY c.table_name, c.row_key" in sql_text
         assert "LIMIT 1" in sql_text
     else:
         assert "LEFT JOIN public.data_publication_row c" in sql_text

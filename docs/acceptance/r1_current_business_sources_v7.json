@@ -11,7 +11,7 @@
     "backend/app/repositories/job_run.py": "599f7275f5e58d96bc25c1a8a343389e96326fd976be48b45002f04ed6381624",
     "backend/app/services/calculation_policy.py": "c7f54955cc1048b6e7b4f65323a9480fd5b2d6d22f97912b6bc6deae156f6fae",
     "backend/app/services/calculation_progress.py": "0086476cf51480281701a4bd4c10e0327d41004ebb0d9849444fa7772d0fdc1a",
-    "backend/app/services/data_publication.py": "29dc2862804edf1f42144af28424dc8c26fbea9a063ac21c13c868e6ba4b6edc",
+    "backend/app/services/data_publication.py": "4d6dc8c0909ae92f4f62559030445a4cb9a0ff9cd0f7a609b53c6aff836538a9",
     "backend/app/services/job_guard.py": "e9654107d525ca03bf412c3199f2add1ed0b376b648a9a20af5590b2cd80462b",
     "backend/app/services/job_worker.py": "7f137e4db226711697b4128028d2e6b4a495da1508d740c1215e0420870b2d44",
     "backend/app/services/recalculation.py": "ac3d9625079277b0e4031f3b1b43a167905230458cf1958e3b1862564c76ae4c",
