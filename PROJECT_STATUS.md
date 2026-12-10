@@ -1,3 +1,21 @@
+<a id="factor05-input-reuse-01-current"></a>
+
+# 空间：FACTOR-05 因子输入复用 12/12 单变量实测收口（局部读取达标、整体未达目标），待独立审阅
+
+唯一任务：**BIZ-PERF-FACTOR-05**。当前子任务 **BIZ-PERF-FACTOR-05-INPUT-REUSE-OPTIMIZATION-01**；当前状态 **`FACTOR05_LOCAL_READ_PASS_E2E_NOT_MET / WAVE_COMPLETE / INDEPENDENT_REVIEW_PENDING`**。只在 master 工作。
+
+承接 FACTOR-04 因子引擎 CPU 优化（Wave `099b90ad`，代码 `23dcf985` / 文档 `158040d0`）。本轮候选代码执行 SHA：**`4fe2731a4be67ab80a9747faa31a9777c904f398`**（`backend/`、`config/`、`migrations/` 较 FACTOR-04 零改动，生产默认优化开关全部保持 `False` 未改；仅最小适配 `factor05-compare` 单变量模式与零侵入被动分块复用/`input_verify`/`pg_stat_database` 观测）。合同接续至 [v22 来源合同](docs/acceptance/factor02_measurement_sources_v22.json)、[AST v12](docs/acceptance/factor02_safety_ast_contract_v12.json)（9 模块 209 函数，0 删除），[R1 业务来源 v6](docs/acceptance/r1_current_business_sources_v6.json) 保持不变，全部历史合同（`v1`–`v21`、`AST v1`–`v11`、`r1 v2`–`v6`）原字节不变。候选代码四条 GitHub Actions CI 全部 **`attempt 1 SUCCESS`**：Main [48497405424](https://github.com/sssssssssh/ssh_stock/actions/runs/48497405424)（直接核验 **`9222 passed, 1 skipped, 0 failed, 0 errors`**，覆盖率 **`90.01%`**，Ruff 全绿）、A4-1 [48497405606](https://github.com/sssssssssh/ssh_stock/actions/runs/48497405606)、A4-2 [48497405617](https://github.com/sssssssssh/ssh_stock/actions/runs/48497405617)、Publication V1.3 [48497405465](https://github.com/sssssssssh/ssh_stock/actions/runs/48497405465)。最终文档提交与代码 SHA 严格分开并单独核验 4/4 CI，不追填自身 SHA。
+
+源码审计证实 `factor_input_reuse_enabled`（`FactorInputWindow`）实现完整且根任务隔离、零跨任务缓存、零 DataFrame 原地污染。在洁净 SHA `4fe2731a` 上以严格单变量协议（固定 `source_verify_optimization_enabled=true`、`factor_cpu_optimization_enabled=true`，其余 4 项开关固定 `false`，仅切换 `factor_input_reuse_enabled` `false` vs `true`）运行 `factor02_runner factor05-compare`，正式 Wave **`1afa2889-7c15-475c-9334-6121df5268e1`**（耗时 `1786.734s / 28800s`，VHDX `+0.469 GiB`，证据 `7.16 MiB`，宿主机可用内存 `11.74–12.90 GiB`）**一次完整达成 12/12 `COMPLETE`**：
+- **第一层（因子输入读取 — PASS）**：Small `read.factors.*` **`4.033s → 0.901s`（-77.67%, 3/3 配对）**、因子块 SQL 读取行数 `-86.19%`（复用 `458,258` 行）；Medium `read.factors.*` **`14.218s → 2.384s`（-83.23%, 3/3 配对）**、因子块 SQL 读取行数 `-87.34%`（复用 `1,624,506` 行）；App 进程 CPU 降 `-10.67% / -14.00%`；缓存峰值仅 `1.49 / 4.52 MiB`，App RSS 增幅仅 `+0.04% / +2.30%`。
+- **第二层（端到端耗时 — 未达 -5% 目标）**：Small `wall_seconds` **`32.592s → 33.405s`（+2.49%）**；Medium `wall_seconds` **`109.513s → 108.491s`（-0.93%）**。精确归因证实 `FactorInputWindow._verify()` 每块及发布前重复执行 `LOCK TABLE` + 6 条扩张窗口 `to_jsonb` SHA256 哈希校验（Small 14 次 `3.319s` 抵消读取节省 `-3.132s` 的 106%；Medium 16 次 `11.854s` 抵消读取节省 `-11.834s` 的 100.2%），同步推高 SQL 执行总耗时 `+82.86% / +45.81%` 与 PG CPU `+31.40% / +26.04%`。
+- **第三层（候选查询与 PG17 临时溢写突破发现）**：`candidate.lookup` 次数与耗时未受复用开关改善（Medium `16.860s → 17.045s`，`696` 次，`24.22→24.49 ms/次`）；终态 `pg_stat_database` 快照证实 12/12 `deadlocks=0`、`conflicts=0`、缓冲命中 `>99.998%`，但 Medium 单轮在 `work_mem=4MB` 下产生 **`1,849` 个临时文件 / `6.30 GiB` 临时磁盘溢写**（ON `1,867` 个 / `6.80 GiB`），且与 `candidate.lookup` 耗时呈 1:1 强相关。
+- **全量等价与安全退出**：12/12 `SUCCESS / PUBLISHED / CONFIRMED`，与 FACTOR-04 `099b90ad`、FACTOR-03 `e07b67ff`、FACTOR-02 `181fb70d` 全部 10 张业务表摘要 **100% 字节一致**，12/12 排空/删库/Lease 撤销全确认、0 `.pending`、0 OOM；退出后运行中容器 0、总保留 109 容器 / 27 卷（历史资源零删除）、运行锁已释放。
+
+**结论**：按冻结三层标准正式定级为 **`LOCAL_READ_OPTIMIZATION_PASS / OVERALL_E2E_TARGET_NOT_MET`（局部优化成功、整体收益未达目标）**，**当前不建议在生产启用 `factor_input_reuse_enabled`**。本轮停止等待 ChatGPT 独立审阅，强烈建议 **FACTOR-06** 优先开展数据库查询、`candidate.lookup` 与 `6.30 GiB` 临时溢写专项诊断优化（及轻量替代 `_verify()` 评估）；不自动启动 FACTOR-06 或百万行级实验。长期百万行 / 1-3-12 月配对 -30% 目标保持 **`PERFORMANCE_OPEN`**；`FACTOR-06=NOT_STARTED`、`S3/S4 BLOCKED`、`W05 HOLD_REAL_EXECUTION`、`C2 NOT_ADMITTED`、`R1 V4/V5/V6 execution_authorized=false`。入口：[本轮任务](docs/tasks/BIZ-PERF-FACTOR-05-INPUT-REUSE-OPTIMIZATION-01.md)、[FACTOR-05 验收记录](docs/acceptance/BIZ_PERF_FACTOR_05_INPUT_REUSE.md#factor05-input-reuse-01-result)、[FACTOR-04 验收记录](docs/acceptance/BIZ_PERF_FACTOR_04_CPU_OPTIMIZATION.md#factor04-cpu-optimization-01-result)、[新Agent交接](docs/NEW_AGENT_HANDOFF.md)。
+
+## 历史状态与接续记录（以下不是当前执行指针）
+
 <a id="factor04-cpu-optimization-01-current"></a>
 
 # 空间：FACTOR-04 因子引擎 CPU 优化 12/12 单变量配对达标，待独立审阅

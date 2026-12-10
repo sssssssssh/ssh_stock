@@ -1,3 +1,13 @@
+# 当前阶段：FACTOR-05 因子输入复用 12/12 实测收口（局部达标、整体未达目标），待审进入数据库优化
+
+当前任务 [BIZ-PERF-FACTOR-05-INPUT-REUSE-OPTIMIZATION-01](docs/tasks/BIZ-PERF-FACTOR-05-INPUT-REUSE-OPTIMIZATION-01.md)，唯一事实见 [PROJECT_STATUS](PROJECT_STATUS.md#factor05-input-reuse-01-current)。本轮候选代码 SHA `4fe2731a`（`backend/` 零改动，`v22`/`AST v12`/`r1 v6`，4/4 CI `attempt 1 SUCCESS`，`9222 passed` / `90.01%`，生产默认开关全 `False`）在正式单变量配对 Wave `1afa2889-7c15-475c-9334-6121df5268e1` 达成 **12/12 COMPLETE**，金融输出与 F04/F03/F02 100% 字节一致。
+
+实测结论：**`LOCAL_READ_OPTIMIZATION_PASS / OVERALL_E2E_TARGET_NOT_MET`**。`factor_input_reuse_enabled` 将 `read.factors.*` 大幅降低 **-77.67%（Small）/ -83.23%（Medium）**（SQL 读取行数降 86.2%–87.3%，缓存仅占 1.49 / 4.52 MiB），但 `FactorInputWindow._verify()` 每块及发布前重复执行全历史 `to_jsonb` SHA256 哈希校验（`3.319s / 11.854s`）100% 抵消读取收益并推高 PG CPU `+26%–31%`，导致端到端仅 `+2.49% / -0.93%`（未达 `-5%`），当前不建议生产开启。同时通过 `pg_stat_database` 首次发现 Medium 单轮存在 **`6.30–6.80 GiB`（1,849–1,867 文件）PG17 临时磁盘溢写**，与 `candidate.lookup`（`16.86–17.05s`）高度正相关。
+
+后续路线：（1）ChatGPT 独立审阅 FACTOR-05 实测结论，确认不开启当前版 `factor_input_reuse_enabled`；（2）获准后立项 **FACTOR-06 数据库查询与临时溢写专项优化**，先在隔离 PG17 中对 `candidate.lookup`/`candidate.store` 做只读 `EXPLAIN (ANALYZE, BUFFERS)` 定位 `6.30 GiB` 溢写根因，并评估轻量替代 `_verify()` 释放 `-11.8s` 读取收益；（3）推进 `trend.total`（`20.8s`）引擎剖析，随后再规划百万行 / 1-3-12 月配对 -30% 长期性能验收。当前 `FACTOR-06=NOT_STARTED`、`PERFORMANCE_OPEN`、`S3/S4 BLOCKED`、`W05 HOLD_REAL_EXECUTION`、`C2 NOT_ADMITTED`、`R1 V4/V5/V6 execution_authorized=false`。
+
+## 上轮路线图快照（以下保留原时间语境）
+
 # 当前阶段：FACTOR-04 因子引擎 CPU 优化 12/12 单变量配对达标，待独立审阅
 
 当前任务 [BIZ-PERF-FACTOR-04-CPU-OPTIMIZATION-01](docs/tasks/BIZ-PERF-FACTOR-04-CPU-OPTIMIZATION-01.md)，唯一事实见 [PROJECT_STATUS](PROJECT_STATUS.md#factor04-cpu-optimization-01-current)。本轮候选代码 SHA `23dcf985`（`v21`/`AST v11`/`r1 v6`，4/4 CI `attempt 1 SUCCESS`，`9216 passed` / `90.01%`，生产默认开关仍全部 `False`）补齐 FACTOR-03 三项遗留问题（B1 源码并发安全边界、B2 ExecutionPolicy `v1`/`v2` 开关持久化、B3 首次 Main CI 失败原始取证）及退出 `SIGKILL 137` 竞态修复。
