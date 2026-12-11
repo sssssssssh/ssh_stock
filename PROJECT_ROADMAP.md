@@ -1,3 +1,13 @@
+# 当前阶段：FACTOR-06 PG17 临时溢写消除 -99.64% 实测收口（局部达标、E2E 未达目标），待审进入 FACTOR-07 上界键补全
+
+当前任务 [BIZ-PERF-FACTOR-06-PG-QUERY-ATTRIBUTION-OPTIMIZATION-01](docs/tasks/BIZ-PERF-FACTOR-06-PG-QUERY-ATTRIBUTION-OPTIMIZATION-01.md)，唯一事实见 [PROJECT_STATUS](PROJECT_STATUS.md#factor06-pg-query-optimization-01-current)。本轮业务代码 SHA `7c912216`（仅改 3 个允许的 `backend/` 文件，默认 `publication_candidate_lookup_optimization_enabled=False`，`EXECUTION_SCHEMA_V3` 持久化）与执行 SHA `afcc2fcf`（修复 `checkout_snapshot` 9p 30s 启动超时，`v24`/`AST v14`/`r1 v7`，4/4 CI `attempt 1 SUCCESS`，`9300 passed` / `90.03%`）在正式单变量配对 Wave **`540fecc3-cc8d-4f96-a65a-6f7d9c383820`** 达成 **12/12 COMPLETE**，100% 金融输出等价（组内与 F02/F03/F04/F05 全一致），12/12 安全退出。
+
+实测结论：**`FACTOR06_LOCAL_QUERY_PASS_E2E_TARGET_NOT_MET`**。P0 归因与实测双重证实 `candidate.lookup` 占全库临时溢写 `99.6%+`；`V11` 将 Medium PG17 临时溢写由 **`4,761.18 MiB / 1,377 文件` 降至 `17.25 MiB / 3 文件`（-99.64% / -99.78%）**、Small 降 **`-97.49%`**、`tup_fetched` 降 **`-61.29%`**，并将按 `row_key` 序写入的 `trade_status`/`trend` lookup 压低 **`-78.11%` / `-82.71%`**；但分列不等式导致非 `row_key` 序分块写入的 `factor.total`/`opportunity.total` 在 B-tree 上界退化为 `Filter`，回补 `+4.09s / +1.98s` 锯齿抵消收益，致汇总 `candidate.lookup` `+1.23%`、端到端 `-0.15% / -0.09%` 未达 `-30% / -5% / -10%` 门禁，当前不建议生产开启。
+
+后续路线：（1）ChatGPT 独立审阅 FACTOR-06 归因、12/12 实测与 B-tree 上界机理；（2）获准后立项 **FACTOR-07**：第一步将 `_lookup_batch()` 中 `V11` 分列不等式升级为 PostgreSQL 原生组合 `RowCompareExpr` `(c.table_name, c.row_key) >= ... AND <= ...` 补齐 B-tree 上界停止键，彻底释放 Medium `candidate.lookup`（预计 `-85%+`）与 E2E（预计 `-11%`–`-12%`）收益；（3）随后继续推进 `trend.total`（`~17s`）、`opportunity.total`（`~18.5s`）、轻量 `_verify()` 输入复用与 `engine.factors.compute`，最终达成百万行 / 1-3-12 月配对 -30% 长期验收。当前 `FACTOR-07=NOT_STARTED`、`PERFORMANCE_OPEN`、`S3/S4 BLOCKED`、`W05 HOLD_REAL_EXECUTION`、`C2 NOT_ADMITTED`、`R1 V4/V5/V6/V7 execution_authorized=false`。
+
+## 上轮路线图快照（以下保留原时间语境）
+
 # 当前阶段：FACTOR-05 因子输入复用 12/12 实测收口（局部达标、整体未达目标），待审进入数据库优化
 
 当前任务 [BIZ-PERF-FACTOR-05-INPUT-REUSE-OPTIMIZATION-01](docs/tasks/BIZ-PERF-FACTOR-05-INPUT-REUSE-OPTIMIZATION-01.md)，唯一事实见 [PROJECT_STATUS](PROJECT_STATUS.md#factor05-input-reuse-01-current)。本轮候选代码 SHA `4fe2731a`（`backend/` 零改动，`v22`/`AST v12`/`r1 v6`，4/4 CI `attempt 1 SUCCESS`，`9222 passed` / `90.01%`，生产默认开关全 `False`）在正式单变量配对 Wave `1afa2889-7c15-475c-9334-6121df5268e1` 达成 **12/12 COMPLETE**，金融输出与 F04/F03/F02 100% 字节一致。

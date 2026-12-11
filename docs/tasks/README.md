@@ -1,3 +1,17 @@
+<a id="factor06-pg-query-optimization-01-current"></a>
+
+# 当前任务入口：FACTOR-06 PG17 临时溢写消除 -99.64%，12/12 单变量实测收口（局部达标、E2E 未达目标），待独立审阅
+
+唯一任务：**BIZ-PERF-FACTOR-06**。当前子任务 **BIZ-PERF-FACTOR-06-PG-QUERY-ATTRIBUTION-OPTIMIZATION-01**。任务：[PG 查询归因、临时溢写治理与候选查询优化](BIZ-PERF-FACTOR-06-PG-QUERY-ATTRIBUTION-OPTIMIZATION-01.md)，验收：[FACTOR-06 验收记录](../acceptance/BIZ_PERF_FACTOR_06_PG_QUERY_OPTIMIZATION.md#factor06-pg-query-optimization-01-result)，当前事实：[PROJECT_STATUS](../../PROJECT_STATUS.md#factor06-pg-query-optimization-01-current)。
+
+业务代码提交 SHA `7c91221680f50ba153c8c80235b934bc5041facd`（仅改 3 个 `backend/` 文件，新增默认 `False` 开关 `publication_candidate_lookup_optimization_enabled`、`EXECUTION_SCHEMA_V3` 持久化及 `_lookup_batch()` 门控 `V11` SQL）与正式执行 SHA `afcc2fcfc3ac3bdbc545c0d3744f7f4c1f478129`（修复 `checkout_snapshot` 9p 30s 启动超时，业务零改动；合同 `v24`/`AST v14`/`r1 v7`，历史合同原字节不变）均获四条 GitHub Actions CI `attempt 1 SUCCESS`（Main `48599422471` **`9300 passed, 1 skipped, 0 failed`**，覆盖率恢复至 **`90.03%`**）。
+
+严格单变量正式配对 Wave **`540fecc3-cc8d-4f96-a65a-6f7d9c383820`**（固定 `source_verify=ON`、`factor_cpu=ON`、`factor_input_reuse=OFF`、其余开关 `OFF`，固定 `work_mem=4MB`，仅切换 `publication_candidate_lookup_optimization_enabled`）完整达成 **12/12 COMPLETE**，金融输出与 F02/F03/F04/F05 100% 字节一致，12/12 安全退出全确认：PG17 临时文件溢写大幅消除（Medium **`-99.64%` / `4,761.18 → 17.25 MiB`**、Small **`-97.49%`**），`trade_status`/`trend` lookup 降 **`-78.11%` / `-82.71%`**；但 `V11` 分列范围条件在非 `row_key` 序分块写入的 `factor.total`/`opportunity.total` 上因 B-tree 上界退化为 `Filter` 产生 `+4.09s / +1.98s` 锯齿抵消，导致汇总 `candidate.lookup` `+1.23%` 与 E2E `-0.15% / -0.09%` 未达 `-30% / -5% / -10%` 门禁。
+
+官方定级 **`FACTOR06_LOCAL_QUERY_PASS_E2E_TARGET_NOT_MET`**，生产默认开关保持 `False`（不建议生产开启当前版）。下一步交 ChatGPT 独立审阅，建议 **FACTOR-07** 以 PostgreSQL 原生组合 `RowCompareExpr` `(c.table_name, c.row_key) >= ... AND <= ...` 补齐 B-tree 上界停止键，彻底解锁 `candidate.lookup` 与 Medium E2E 收益（不自动启动 FACTOR-07）。`FACTOR-07=NOT_STARTED`、`PERFORMANCE_OPEN`、`S3/S4 BLOCKED`、`W05 HOLD_REAL_EXECUTION`、`C2 NOT_ADMITTED`、`R1 V4/V5/V6/V7 execution_authorized=false` 保持。
+
+## 历史任务与接续原文（非当前指针）
+
 <a id="factor05-input-reuse-01-current"></a>
 
 # 当前任务入口：FACTOR-05 因子输入复用 12/12 单变量实测收口（局部达标、整体未达目标），待独立审阅

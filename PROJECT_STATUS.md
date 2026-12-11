@@ -1,3 +1,20 @@
+<a id="factor06-pg-query-optimization-01-current"></a>
+
+# 空间：FACTOR-06 PG17 临时溢写消除 -99.64%，12/12 单变量实测收口（局部达标、E2E 未达目标），待独立审阅
+
+唯一任务：**BIZ-PERF-FACTOR-06**。当前子任务 **BIZ-PERF-FACTOR-06-PG-QUERY-ATTRIBUTION-OPTIMIZATION-01**；当前状态 **`FACTOR06_LOCAL_QUERY_PASS_E2E_TARGET_NOT_MET / WAVE_COMPLETE / INDEPENDENT_REVIEW_PENDING`**。只在 master 工作。
+
+承接 FACTOR-05（Wave `1afa2889`，代码 `4fe2731a`/文档 `d93d2250`）。业务提交 SHA `7c91221680f50ba153c8c80235b934bc5041facd`（仅改 3 个 `backend/` 文件：`config.py` 默认 `False` 开关 `publication_candidate_lookup_optimization_enabled`、`calculation_policy.py` 向后兼容 `v3` 持久化、`data_publication.py` 门控 `V11` SQL；`config/`、`migrations/` 零改动）；执行 SHA `afcc2fcfc3ac3bdbc545c0d3744f7f4c1f478129`（仅修复 `checkout_snapshot` 1,787 文件 9p 启动 30s 超时，业务零改动）。合同接续至 [v24](docs/acceptance/factor02_measurement_sources_v24.json)、[AST v14](docs/acceptance/factor02_safety_ast_contract_v14.json)（210 函数）与 [R1 v7](docs/acceptance/r1_current_business_sources_v7.json)，历史合同原字节不变。两次代码提交 4/4 CI 全 `attempt 1 SUCCESS`：`7c912216` Main [48578093257](https://github.com/sssssssssh/ssh_stock/actions/runs/48578093257)（`9296 passed/1 skipped/90.03%`）、A4-1/A4-2/Pub `48578093355/48578093311/48578093186`；`afcc2fcf` Main [48599422471](https://github.com/sssssssssh/ssh_stock/actions/runs/48599422471)（`9300 passed/1 skipped/90.03%`）、A4-1/A4-2/Pub `48599422465/48599423285/48599423869`。文档与代码分开提交验收，不追填自身 SHA。
+
+P0 隔离 PG17 归因与 `work_mem`（`4/8/16/32MB`）矩阵证实：98%–99.6% 临时溢写来自 `_lookup_batch()` 在空表/陈旧统计下将 `data_publication_row` 置入 `Hash Left Join` 内表（亦解释 FACTOR-04 ON 反弹悖论），`work_mem=4MB` 为放大器而非根因。在洁净 `afcc2fcf` 上严格单变量运行 `factor02_runner factor06-compare`（固定 `source_verify=ON`、`factor_cpu=ON`、`factor_input_reuse=OFF`、`work_mem=4MB`），正式 Wave **`540fecc3-cc8d-4f96-a65a-6f7d9c383820`**（`1698.797s/28800s`，VHDX `+0.2188 GiB`，证据 `7.11 MiB`，空闲内存 `10.71–12.21 GiB`）**12/12 `COMPLETE`**（前置未完成 Wave `2644352e`、`7c357aba` 已封闭保留不混入）：
+- **PG17 临时溢写（PASS，目标 ≥-50%）**：Small `90/255.80 MiB → 2/6.43 MiB`（`-97.78%/-97.49%`）；Medium **`1,377/4,761.18 MiB → 3/17.25 MiB`（`-99.78%/-99.64%`）**，`tup_fetched -61.29%`、`tup_returned -48.15%`。
+- **分阶段 lookup 与 E2E 未达门禁根因**：`trade_status` 降 `-78.11%`（`2.970→0.650s`）、`trend` lookup 降 `-82.71%`（`4.128→0.714s`）；但 `V11` 分列范围使 PG17 B-tree 上界 `row_key <= K` 退化为 `Filter`，致非 `row_key` 序分块写入的 `factor.total`（`6.006→10.099s`）与 `opportunity.total`（`0.269→2.251s`）每块锯齿抵消收益。Medium 汇总 lookup `+1.23%`（未达 `-30%`），Small/Medium E2E `34.223→34.172s`（`-0.15%`）/ `107.772→107.677s`（`-0.09%`）（未达 `-5%/-10%`，无 >3% 回退，零内存膨胀）。
+- **等价与安全**：12/12 金融输出组内及跨 F02/F03/F04/F05 **100% 一致**，0 错配/0 泄漏/0 死锁，12/12 排空/删库/Lease 撤销确认、0 `.pending`、0 OOM；退出后运行中容器 0、总保留 `128` 容器/`31` 卷（历史零删除）、锁已释放。
+
+**结论**：定级 **`FACTOR06_LOCAL_QUERY_PASS_E2E_TARGET_NOT_MET`**，**生产默认保持 `False`（暂不建议开启）**。停止交 ChatGPT 独立审阅，建议 **FACTOR-07** 以组合 `RowCompareExpr` `(c.table_name, c.row_key) >= ... AND <= ...` 补齐 B-tree 上界停止键，彻底释放 lookup 与 Medium E2E 收益。`FACTOR-07=NOT_STARTED`、`PERFORMANCE_OPEN`、`S3/S4 BLOCKED`、`W05 HOLD_REAL_EXECUTION`、`C2 NOT_ADMITTED`、`R1 V4/V5/V6/V7 execution_authorized=false`。入口：[任务](docs/tasks/BIZ-PERF-FACTOR-06-PG-QUERY-ATTRIBUTION-OPTIMIZATION-01.md)、[验收](docs/acceptance/BIZ_PERF_FACTOR_06_PG_QUERY_OPTIMIZATION.md#factor06-pg-query-optimization-01-result)、[交接](docs/NEW_AGENT_HANDOFF.md)。
+
+## 历史状态与接续记录（以下不是当前执行指针）
+
 <a id="factor05-input-reuse-01-current"></a>
 
 # 空间：FACTOR-05 因子输入复用 12/12 单变量实测收口（局部读取达标、整体未达目标），待独立审阅
