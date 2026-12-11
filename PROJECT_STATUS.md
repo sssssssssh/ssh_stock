@@ -1,3 +1,15 @@
+<a id="factor07-candidate-lookup-index-bound-fix-01-current"></a>
+
+# 空间：FACTOR-07 第一阶段 PG17 `RowCompareExpr` 证伪停机（零代码修改），待审
+
+唯一任务：**BIZ-PERF-FACTOR-07**。子任务 **BIZ-PERF-FACTOR-07-CANDIDATE-LOOKUP-INDEX-BOUND-FIX-01**；状态 **`STAGE1_SQL_VERIFICATION_FAILED_STOP / NO_CODE_CHANGE / INDEPENDENT_REVIEW_PENDING`**。只在 master 工作。
+
+起点 `095a30ad6c4923ef816bac0b65b8e9057d9cb4c0`。在隔离 PG17.12（1 PG + 1 App + 1 卷 + 1 内部网，已停止）完成 22 组场景（R1/R2/R3 47K、9K 未提交、非单调分块锯齿 Batch 1–6、多自然键/Tombstone）对 OFF/V11/`RowCompareExpr` 的 `EXPLAIN (ANALYZE, BUFFERS, SETTINGS, FORMAT JSON)` 实测：22/22 结果等价且全命中 `pk_data_publication_row`、0 临时块、0 Sort；**但门禁 #3/#4 失败**——PG17 B-tree 对双侧 `ROW(table_name, row_key) >= ... AND <= ...` 未以上界 `<=` 终止扫描，非单调 miss 仍扫尽该表叶页（R1/R2/R3 47K `6,241–6,397 ms` / `270k–527k` hits，OFF `3.26–3.50 ms`；9K `1,135.75 ms`；锯齿 `2.96→183.57 ms`）。
+
+执行停止门禁：**0 行业务代码修改**、无迁移/12 轮实验、生产开关全 `False`；同步修正 FACTOR-06 临时文件诊断与正式口径。交 ChatGPT 独立审阅后定下一步。`FACTOR-08=NOT_STARTED`、`PERFORMANCE_OPEN`、`S3/S4 BLOCKED`、`W05 HOLD_REAL_EXECUTION`、`C2 NOT_ADMITTED`、`R1 V4/V5/V6/V7 execution_authorized=false`。入口：[任务](docs/tasks/BIZ-PERF-FACTOR-07-CANDIDATE-LOOKUP-INDEX-BOUND-FIX-01.md)、[验收](docs/acceptance/BIZ_PERF_FACTOR_07_CANDIDATE_LOOKUP_INDEX_BOUND_FIX.md#factor07-stage1-result)、[交接](docs/NEW_AGENT_HANDOFF.md)。
+
+## 历史状态与接续记录（以下不是当前执行指针）
+
 <a id="factor06-pg-query-optimization-01-current"></a>
 
 # 空间：FACTOR-06 PG17 临时溢写消除 -99.64%，12/12 单变量实测收口（局部达标、E2E 未达目标），待独立审阅

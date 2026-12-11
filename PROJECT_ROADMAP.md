@@ -1,3 +1,13 @@
+# 当前阶段：FACTOR-07 第一阶段 PG17 `RowCompareExpr` 实测证伪并安全停机（零代码修改），待审定下一步方案
+
+当前任务 [BIZ-PERF-FACTOR-07-CANDIDATE-LOOKUP-INDEX-BOUND-FIX-01](docs/tasks/BIZ-PERF-FACTOR-07-CANDIDATE-LOOKUP-INDEX-BOUND-FIX-01.md)，唯一事实见 [PROJECT_STATUS](PROJECT_STATUS.md#factor07-candidate-lookup-index-bound-fix-01-current)。起点基线 `095a30ad`（工作区 `CLEAN`）。在隔离 PG17.12 上对 OFF、V11、`RowCompareExpr` 完成 22 组场景（R1/R2/R3 47K、9K 未提交、非单调 `(ts_code, trade_date)` 分块锯齿 Batch 1–6、多自然键/Tombstone）的 `EXPLAIN (ANALYZE, BUFFERS, SETTINGS, FORMAT JSON)` 验证：虽然 `RowCompareExpr` 达成 22/22 输出等价、全场景选用 `pk_data_publication_row` 且零临时溢写，但实测证实 **PG17 B-tree 并未将双侧 `RowCompareExpr` 上界 `<=` 用作扫描终止条件**，非单调 miss 仍扫描至该表索引末端（R1/R2/R3 47K 耗时 `6,241–6,397 ms`、`270k–527k` 缓冲命中，9K 未提交 `1,135.75 ms`，分块锯齿 `2.96→183.57 ms`），未通过第一阶段门禁 #3/#4。
+
+严格遵守“先证明执行计划改善、再改正式代码”原则，本轮定级 **`STAGE1_SQL_VERIFICATION_FAILED_STOP`**，**0 行业务代码修改**，无数据库迁移、无 12 轮实验、生产默认优化开关全部保持 `False`，并同步修正 FACTOR-06 文档中诊断样本与正式 12 轮实验的临时文件统计口径区分。
+
+后续路线：（1）ChatGPT 独立审阅 FACTOR-07 第一阶段原始执行计划证据；（2）获准后评估并验证真正可行的零溢写 + O(log N) 方案——优先候选包括 **方向 1（写入前按 `row_key` 升序排列批次使全链路单调化，复用已验证的 `-78%/-83%` + `-99.64%` 路径）** 与 **方向 2（保留 OFF 三列等值查询并验证单语句 `SET LOCAL enable_hashjoin = off`）**；（3）验证执行计划彻底过关后再推进代码、12 轮配对实验及后续 `trend`/`opportunity`/百万行目标。当前 `FACTOR-08=NOT_STARTED`、`PERFORMANCE_OPEN`、`S3/S4 BLOCKED`、`W05 HOLD_REAL_EXECUTION`、`C2 NOT_ADMITTED`、`R1 V4/V5/V6/V7 execution_authorized=false`。
+
+## 上轮路线图快照（以下保留原时间语境）
+
 # 当前阶段：FACTOR-06 PG17 临时溢写消除 -99.64% 实测收口（局部达标、E2E 未达目标），待审进入 FACTOR-07 上界键补全
 
 当前任务 [BIZ-PERF-FACTOR-06-PG-QUERY-ATTRIBUTION-OPTIMIZATION-01](docs/tasks/BIZ-PERF-FACTOR-06-PG-QUERY-ATTRIBUTION-OPTIMIZATION-01.md)，唯一事实见 [PROJECT_STATUS](PROJECT_STATUS.md#factor06-pg-query-optimization-01-current)。本轮业务代码 SHA `7c912216`（仅改 3 个允许的 `backend/` 文件，默认 `publication_candidate_lookup_optimization_enabled=False`，`EXECUTION_SCHEMA_V3` 持久化）与执行 SHA `afcc2fcf`（修复 `checkout_snapshot` 9p 30s 启动超时，`v24`/`AST v14`/`r1 v7`，4/4 CI `attempt 1 SUCCESS`，`9300 passed` / `90.03%`）在正式单变量配对 Wave **`540fecc3-cc8d-4f96-a65a-6f7d9c383820`** 达成 **12/12 COMPLETE**，100% 金融输出等价（组内与 F02/F03/F04/F05 全一致），12/12 安全退出。

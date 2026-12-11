@@ -1,3 +1,15 @@
+<a id="factor07-candidate-lookup-index-bound-fix-01-current"></a>
+
+# 当前任务入口：FACTOR-07 第一阶段 PG17 `RowCompareExpr` 实测证伪并安全停机（零代码修改），待独立审阅
+
+唯一任务：**BIZ-PERF-FACTOR-07**。当前子任务 **BIZ-PERF-FACTOR-07-CANDIDATE-LOOKUP-INDEX-BOUND-FIX-01**。任务：[PG17 候选查询 `RowCompareExpr` 索引上下界专项验证](BIZ-PERF-FACTOR-07-CANDIDATE-LOOKUP-INDEX-BOUND-FIX-01.md)，验收：[FACTOR-07 第一阶段验收报告](../acceptance/BIZ_PERF_FACTOR_07_CANDIDATE_LOOKUP_INDEX_BOUND_FIX.md#factor07-stage1-result)，当前事实：[PROJECT_STATUS](../../PROJECT_STATUS.md#factor07-candidate-lookup-index-bound-fix-01-current)。
+
+起点基线 `095a30ad6c4923ef816bac0b65b8e9057d9cb4c0`（工作区 `CLEAN`）。在隔离 PG17.12 对 OFF / V11 / `RowCompareExpr` 完成 22 组场景 `EXPLAIN (ANALYZE, BUFFERS, SETTINGS, FORMAT JSON)` 与行级等价实测：`RowCompareExpr` 虽达成 22/22 输出一致、全场景选用 `pk_data_publication_row` 与 0 临时溢写，但 PG17 B-tree 对双侧 `ROW(table_name, row_key) >= ... AND <= ...` 未以上界 `<=` 终止扫描，导致非单调 miss 仍扫尽该表叶页（R1/R2/R3 47K 耗时 `6,241–6,397 ms` / `270k–527k` hits、9K `1,135.75 ms`、分块锯齿 `2.96→183.57 ms`），未通过第一阶段门禁 #3/#4。
+
+严格遵守停止门禁：定级 **`STAGE1_SQL_VERIFICATION_FAILED_STOP`**，**0 行业务代码修改**，无迁移、无 12 轮性能实验、生产默认开关全部保持 `False`，并同步补齐 FACTOR-06 文档诊断样本与正式实验的临时文件统计口径区分。下一步交 ChatGPT 独立审阅后决策（如按 `row_key` 序分批或 OFF 三列等值 + 单语句 `enable_hashjoin=off`）。`FACTOR-08=NOT_STARTED`、`PERFORMANCE_OPEN`、`S3/S4 BLOCKED`、`W05 HOLD_REAL_EXECUTION`、`C2 NOT_ADMITTED`、`R1 V4/V5/V6/V7 execution_authorized=false` 保持。
+
+## 历史任务与接续原文（非当前指针）
+
 <a id="factor06-pg-query-optimization-01-current"></a>
 
 # 当前任务入口：FACTOR-06 PG17 临时溢写消除 -99.64%，12/12 单变量实测收口（局部达标、E2E 未达目标），待独立审阅

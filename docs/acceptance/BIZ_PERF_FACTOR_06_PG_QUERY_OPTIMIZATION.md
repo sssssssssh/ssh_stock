@@ -23,6 +23,16 @@
 3. **`work_mem` 矩阵验证**：在 `stock_state_daily b95`（47k 行、陈旧 MCV）仅会话级 `SET LOCAL work_mem` 测得：`4MB` `114.39ms`（5,512 临时块 / 8 Hash Batches）→ `8MB` `93.69ms` → `16MB` `89.52ms` → `32MB` `54.18ms`（0 临时块，峰值 35.6MB），但仍全扫 47k 行，证明 `work_mem=4MB` 是放大器而非根因。
 4. **`candidate.store` 非 `ANALYZE` 计划**：确认 `INSERT ... ON CONFLICT (publication_id, table_name, row_key) DO UPDATE` 直接命中主键唯一索引，无排序/Hash 临时溢写风险。
 
+### 2.1 临时文件统计口径核对（诊断样本 vs 正式 12 轮实验，严禁混用）
+
+| 数据来源与样本性质 | 规模 / 开关 | `pg_stat_database.temp_files` | `pg_stat_database.temp_bytes` | 说明与差异原因 |
+|---|---|---:|---:|---|
+| P0 单次隔离诊断样本（`TEMP_SPILL_ATTRIBUTION.json`） | Medium OFF（含阶段内实时 `EXPLAIN` 探针，总耗时 `188.1s`） | `1,042`（根任务内 `1,037` + 后置 `output_digest` `5`） | `3,470.69 MiB`（根任务内 `3,425.45 MiB` + `output_digest` `45.24 MiB` 占 `1.30%`） | **仅用于归因诊断，不计入正式基线**；因插入实时 `EXPLAIN` 探针拉长耗时至 `188.1s`，PG17 `autovacuum_naptime=60s` 更早触发 `autoanalyze`，故 Hash Join 提前结束、总量低于无探针正式轮次（注：原始汇总备注曾将 `45.24 MiB` 近似写为 `~0.9%`，按该诊断总计 `3,470.69 MiB` 精确占比应为 `1.30%`） |
+| FACTOR-05 正式 Wave `1afa2889`（中位数） | Medium OFF（`109.513s`，无探针） | `1,849` | `6,451.2 MiB`（`6.300 GiB`） | FACTOR-05 历史正式基线参考（不与 FACTOR-06 Wave 混算） |
+| FACTOR-06 正式 12-Arm Wave `540fecc3`（中位数） | Medium OFF（`107.772s`，3 轮无探针） | **`1,377`**（Arm 8/9/12：`1,475 / 1,377 / 1,377`） | **`4,761.18 MiB`**（`4.650 GiB`；Arm 8/9/12：`5,218.7 / 4,761.2 / 4,761.2 MiB`） | **FACTOR-06 正式配对对照基准**；与 FACTOR-05 波动差异同样源自 60s `autoanalyze` 触发时刻在 `factor.total`/`trend.total` 批次间的微小偏移 |
+| FACTOR-06 正式 12-Arm Wave `540fecc3`（中位数） | Medium ON（`107.677s`，3 轮无探针） | **`3`**（3/3 轮均为 `3`） | **`17.25 MiB`**（3/3 轮均为 `17.25 MiB`） | 较同 Wave OFF 中位数降 **`-99.78%`（文件数）/ `-99.64%`（字节量）** |
+| FACTOR-06 正式 12-Arm Wave `540fecc3`（中位数） | Small OFF → ON（3 OFF vs 3 ON） | `90 → 2` | `255.80 → 6.43 MiB` | 较同 Wave OFF 中位数降 **`-97.78%` / `-97.49%`** |
+
 ## 3. 本轮最小化 SQL 方案与持久化
 
 - **开关与持久化**：新增默认 `False` 配置 `publication_candidate_lookup_optimization_enabled`，`ExecutionPolicy` 升级至向后兼容的 `biz-perf-01.execution.v3`（无数据库迁移）：新任务显式持久化该开关，运行中修改触发 `guard()` 失败，恢复时严禁 OFF↔ON 互串，历史 `v1`/`v2` 元数据遇 OFF 原样保留、遇 ON 拒绝。
