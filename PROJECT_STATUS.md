@@ -1,3 +1,19 @@
+<a id="factor07-r2-candidate-exact-lookup-01-current"></a>
+
+# 空间：FACTOR-07-R2 候选等值查询优化实测回退停机（生产默认保持 `False`），待独立审阅
+
+唯一任务：**BIZ-PERF-FACTOR-07-R2**。当前子任务 **BIZ-PERF-FACTOR-07-R2-CANDIDATE-EXACT-LOOKUP-OPTIMIZATION-01**；当前状态 **`FACTOR07_R2_FORMAL_REGRESSION_STOP_KEEP_DEFAULT_FALSE / INDEPENDENT_REVIEW_PENDING`**。只在 master 工作。
+
+起点基线 `b36fd8d8a806f97d3d028ec5ea77958fd996ca4d`。代码执行 SHA：**`6c73e6ebc8f8e28fde6e3013386497d19970f9b1`**（仅改 `backend/app/services/data_publication.py` ON 门控分支，OFF 路径与生产默认 `publication_candidate_lookup_optimization_enabled=False` 保持不变，零迁移/索引/配置改动；同步完成 P0 自动性能门禁修复 `scripts/factor07_r2_perf_gate.py`、`R3` 勘误 `483,650`、历史 `ExitCode=137` 只读根因分析与 `PROJECT_STATUS.md` 归档瘦身至 `48.02 KiB <= 160 KiB`）。合同接续至 [R1 业务来源 v8](docs/acceptance/r1_current_business_sources_v8.json)，[v24](docs/acceptance/factor02_measurement_sources_v24.json)、[AST v14](docs/acceptance/factor02_safety_ast_contract_v14.json) 与全部历史合同原字节不变。代码提交 4/4 GitHub Actions CI 全 `attempt 1 SUCCESS`：Main [49584023950](https://github.com/sssssssssh/ssh_stock/actions/runs/49584023950)（**`9308 passed, 1 skipped, 0 failed`**，覆盖率 **`90.04%`**）、A4-1 [49584023875](https://github.com/sssssssssh/ssh_stock/actions/runs/49584023875)、A4-2 [49584023758](https://github.com/sssssssssh/ssh_stock/actions/runs/49584023758)、Publication V1.3 [49584023968](https://github.com/sssssssssh/ssh_stock/actions/runs/49584023968)。文档与代码分开提交验收，不追填自身 SHA。
+
+在洁净 `6c73e6e` 上启动唯一一组 `factor06-compare` 正式单变量配对 Wave **`9e4259d6-be6d-43c0-b917-af1aa7062254`**（完成 7/12 Arms：Small 6/6 + Medium Arm 7 ON；Arm 8 前检因 `host_ram_free = 9.56 GiB < 11.0 GiB` 安全触发 `F02_RESOURCE_DEFERRED` 关闭，未启动替代 Wave）：
+- **实测结果与根因**：`B1_BOUND_JSONB_ARRAY_SAOP` 虽将临时溢写降至 `6.43 / 17.25 MiB`（`-82.48% / -99.64%`），但真实业务新表缺统计信息（`reltuples=-1`）下 PG17 误选二级索引 `idx_publication_row_entity` 并执行 `O(N × 500)` CPU 线性 JSONB 过滤，导致 Small E2E **`33.929s → 60.571s`（+78.53%）**、`candidate.lookup` `0.927s → 27.147s`；Medium Arm 7 ON 达 **`250.256s`**（`trade_status` 独占 `122.37s`，PG CPU `313.68s`）。
+- **等价与安全**：7/7 已完成 Arms 金融输出组内及对比 FACTOR-06 **100% 字节一致**，0 错配/0 泄漏，7/7 `SUCCESS / PUBLISHED / LEASE_REVOCATION=CONFIRMED / SESSION_DRAIN=CONFIRMED`；诊断双容器均优雅退出 `ExitCode=0`；退出后运行中容器 `0`、总保留 `140` 容器/`34` 卷（`+10 ≤ +15`、`+2 ≤ +2`，历史零删除）、运行锁已释放。
+
+**结论**：定级 **`FACTOR07_R2_FORMAL_REGRESSION_STOP_KEEP_DEFAULT_FALSE`**，**生产默认保持 `False`**；纯 SQL 候选查询方案（`V11`/`RowCompareExpr`/`B1`）已充分验证止步于无索引/统计改动的 PG17 边界。停止交 ChatGPT 独立审阅，建议 **FACTOR-08** 转向更高收益的 Python 计算热点（`trend.total 20.4s` + `opportunity.total 18.1s`）。`FACTOR-08=NOT_STARTED`、`PERFORMANCE_OPEN`、`S3/S4 BLOCKED`、`W05 HOLD_REAL_EXECUTION`、`C2 NOT_ADMITTED`、`R1 V4/V5/V6/V7/V8 execution_authorized=false`。入口：[任务](docs/tasks/BIZ-PERF-FACTOR-07-R2-CANDIDATE-EXACT-LOOKUP-OPTIMIZATION-01.md)、[验收](docs/acceptance/BIZ_PERF_FACTOR_07_R2_CANDIDATE_EXACT_LOOKUP.md#factor07-r2-result)、[交接](docs/NEW_AGENT_HANDOFF.md)。
+
+## 历史状态与接续记录（以下不是当前执行指针）
+
 <a id="factor07-candidate-lookup-index-bound-fix-01-current"></a>
 
 # 空间：FACTOR-07 第一阶段 PG17 `RowCompareExpr` 证伪停机（零代码修改），待审

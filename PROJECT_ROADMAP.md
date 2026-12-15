@@ -1,3 +1,13 @@
+# 当前阶段：FACTOR-07-R2 候选等值查询 `B1` 实测回退停机（生产默认 `False`），待审定 FACTOR-08 转向计算热点
+
+当前任务 [BIZ-PERF-FACTOR-07-R2-CANDIDATE-EXACT-LOOKUP-OPTIMIZATION-01](docs/tasks/BIZ-PERF-FACTOR-07-R2-CANDIDATE-EXACT-LOOKUP-OPTIMIZATION-01.md)，唯一事实见 [PROJECT_STATUS](PROJECT_STATUS.md#factor07-r2-candidate-exact-lookup-01-current)。代码执行 SHA `6c73e6e`（4/4 CI `attempt 1 SUCCESS`，Main `49584023950` `9308 passed / 1 skipped / 90.04%`，`v24`/`AST v14`/`r1 v8`）完成全部 4 项 P0 遗留项（自动性能门禁、`R3` 勘误、`ExitCode=137` 根因、`PROJECT_STATUS.md` 归档至 `48.02 KiB`）并接入 `B1_BOUND_JSONB_ARRAY_SAOP`。
+
+正式单变量 Wave **`9e4259d6-be6d-43c0-b917-af1aa7062254`** 完成 7/12 Arms 后于 Arm 8 前检触发 `F02_RESOURCE_DEFERRED` 安全关闭（0 替代 Wave，7/7 金融等价与安全退出全确认），实测证实无统计信息新表下 PG17 误选 `idx_publication_row_entity` 执行 `O(N × 500)` CPU 过滤导致 Small `+78.53%`（`33.929s → 60.571s`）、Medium Arm 7 ON `250.256s`（`trade_status 122.37s`）。定级 **`FACTOR07_R2_FORMAL_REGRESSION_STOP_KEEP_DEFAULT_FALSE`**，生产默认保持 `False`。
+
+后续路线：（1）ChatGPT 独立审阅 FACTOR-07-R2 全量证据；（2）建议停止在现有索引结构上的纯 SQL 候选查询方案，**FACTOR-08** 优先转向 Python 计算热点（`trend.total 20.4s` + `opportunity.total 18.1s` = `38.5s`，约占 Medium `107.8s` 的 36%）；如未来需重访 `candidate.lookup`，另行通过 Schema/索引 ADR 评估。当前 `FACTOR-08=NOT_STARTED`、`PERFORMANCE_OPEN`、`S3/S4 BLOCKED`、`W05 HOLD_REAL_EXECUTION`、`C2 NOT_ADMITTED`、`R1 V4/V5/V6/V7/V8 execution_authorized=false`。
+
+## 上轮路线图快照（以下保留原时间语境）
+
 # 当前阶段：FACTOR-07 第一阶段 PG17 `RowCompareExpr` 实测证伪并安全停机（零代码修改），待审定下一步方案
 
 当前任务 [BIZ-PERF-FACTOR-07-CANDIDATE-LOOKUP-INDEX-BOUND-FIX-01](docs/tasks/BIZ-PERF-FACTOR-07-CANDIDATE-LOOKUP-INDEX-BOUND-FIX-01.md)，唯一事实见 [PROJECT_STATUS](PROJECT_STATUS.md#factor07-candidate-lookup-index-bound-fix-01-current)。起点基线 `095a30ad`（工作区 `CLEAN`）。在隔离 PG17.12 上对 OFF、V11、`RowCompareExpr` 完成 22 组场景（R1/R2/R3 47K、9K 未提交、非单调 `(ts_code, trade_date)` 分块锯齿 Batch 1–6、多自然键/Tombstone）的 `EXPLAIN (ANALYZE, BUFFERS, SETTINGS, FORMAT JSON)` 验证：虽然 `RowCompareExpr` 达成 22/22 输出等价、全场景选用 `pk_data_publication_row` 且零临时溢写，但实测证实 **PG17 B-tree 并未将双侧 `RowCompareExpr` 上界 `<=` 用作扫描终止条件**，非单调 miss 仍扫描至该表索引末端（R1/R2/R3 47K 耗时 `6,241–6,397 ms`、`270k–527k` 缓冲命中，9K 未提交 `1,135.75 ms`，分块锯齿 `2.96→183.57 ms`），未通过第一阶段门禁 #3/#4。

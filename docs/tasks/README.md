@@ -1,3 +1,15 @@
+<a id="factor07-r2-candidate-exact-lookup-01-current"></a>
+
+# 当前任务入口：FACTOR-07-R2 候选等值查询 `B1` 实测回退停机（生产默认 `False`），待独立审阅
+
+唯一任务：**BIZ-PERF-FACTOR-07-R2**。当前子任务 **BIZ-PERF-FACTOR-07-R2-CANDIDATE-EXACT-LOOKUP-OPTIMIZATION-01**。任务：[候选等值查询优化与正式性能验证](BIZ-PERF-FACTOR-07-R2-CANDIDATE-EXACT-LOOKUP-OPTIMIZATION-01.md)，验收：[FACTOR-07-R2 验收报告](../acceptance/BIZ_PERF_FACTOR_07_R2_CANDIDATE_EXACT_LOOKUP.md#factor07-r2-result)，当前事实：[PROJECT_STATUS](../../PROJECT_STATUS.md#factor07-r2-candidate-exact-lookup-01-current)。
+
+代码执行 SHA `6c73e6ebc8f8e28fde6e3013386497d19970f9b1`（`v24`/`AST v14`/`r1 v8`，4/4 CI `attempt 1 SUCCESS`，Main `49584023950` **`9308 passed, 1 skipped, 0 failed`**，覆盖率 **`90.04%`**）完成 P0 四项遗留整改（自动门禁、`R3` 勘误、`ExitCode=137` 根因、`PROJECT_STATUS.md` 归档至 `48.02 KiB`）与 `B1_BOUND_JSONB_ARRAY_SAOP` 接入。正式单变量 Wave **`9e4259d6-be6d-43c0-b917-af1aa7062254`** 完成 7/12 Arms 后于 Arm 8 前检因 `host_ram_free = 9.56 GiB < 11.0 GiB` 安全触发 `F02_RESOURCE_DEFERRED` 关闭（0 替代 Wave，7/7 金融等价与退出安全全确认），实测证实新表缺统计下 PG17 走 `idx_publication_row_entity` + `O(N × 500)` CPU 过滤致 Small `+78.53%`（`33.929→60.571s`）、Medium Arm 7 ON `250.256s`（`trade_status 122.37s`）。
+
+官方定级 **`FACTOR07_R2_FORMAL_REGRESSION_STOP_KEEP_DEFAULT_FALSE`**，生产默认开关保持 `False`。下一步交 ChatGPT 独立审阅，建议 **FACTOR-08** 转向 `trend.total`/`opportunity.total` 计算热点（不自动启动 FACTOR-08）。`FACTOR-08=NOT_STARTED`、`PERFORMANCE_OPEN`、`S3/S4 BLOCKED`、`W05 HOLD_REAL_EXECUTION`、`C2 NOT_ADMITTED`、`R1 V4/V5/V6/V7/V8 execution_authorized=false` 保持。
+
+## 历史任务与接续原文（非当前指针）
+
 <a id="factor07-candidate-lookup-index-bound-fix-01-current"></a>
 
 # 当前任务入口：FACTOR-07 第一阶段 PG17 `RowCompareExpr` 实测证伪并安全停机（零代码修改），待独立审阅
