@@ -236,17 +236,20 @@ def test_f06_lookup_batch_emits_expected_sql_for_all_registered_models(
     assert params["table_name"] == model.__tablename__
     assert params["publication"] == ws.job_id
     if enabled:
-        assert "LEFT JOIN LATERAL (" in sql_text
-        assert "c.table_name >= :table_name" in sql_text
-        assert "c.table_name <= :table_name" in sql_text
-        assert "c.row_key >= jsonb_build_array(" in sql_text
-        assert "c.row_key <= jsonb_build_array(" in sql_text
-        assert "ORDER BY c.table_name, c.row_key" in sql_text
-        assert "LIMIT 1" in sql_text
+        assert "cand AS MATERIALIZED (" in sql_text
+        assert "c.publication_id = :publication" in sql_text
+        assert "c.table_name = :table_name" in sql_text
+        assert "c.row_key = ANY(CAST(:row_keys AS jsonb[]))" in sql_text
+        assert "LEFT JOIN cand c" in sql_text
+        assert "ON c.row_key = jsonb_build_array(" in sql_text
+        assert isinstance(params["row_keys"], list)
+        assert len(params["row_keys"]) == 1
+        assert "LIMIT 1" not in sql_text
     else:
         assert "LEFT JOIN public.data_publication_row c" in sql_text
         assert "AND c.row_key = jsonb_build_array(" in sql_text
-        assert "ORDER BY c.publication_id, c.table_name, c.row_key" not in sql_text
+        assert "cand AS MATERIALIZED" not in sql_text
+        assert "row_keys" not in params
 
 
 def test_f06_lookup_batch_empty_unregistered_and_row_mapping(monkeypatch):
@@ -292,6 +295,22 @@ def test_f06_lookup_batch_empty_unregistered_and_row_mapping(monkeypatch):
     assert bases[(date(2025, 1, 2), "000001.SZ")] == {"_publication_base": {"adj_close": 10.0}}
     assert bases[(date(2025, 1, 3), "000001.SZ")] == {"_publication_base": {"adj_close": 11.0}}
     assert now == ts
+
+    # Duplicate keys in payload are deduplicated in row_keys while preserving order
+    db3 = _CapturingDB()
+    ws3 = PublicationWorkspace(db3, NS(id=uuid4(), execution_token=uuid4()))
+    ws3._lookup_batch(
+        m.StockFactorDaily,
+        [
+            {"trade_date": date(2025, 1, 3), "ts_code": "000002.SZ"},
+            {"trade_date": date(2025, 1, 2), "ts_code": "000001.SZ"},
+            {"trade_date": date(2025, 1, 3), "ts_code": "000002.SZ"},
+        ],
+    )
+    assert db3.calls[0][1]["row_keys"] == [
+        '["2025-01-03", "000002.SZ"]',
+        '["2025-01-02", "000001.SZ"]',
+    ]
 
 
 def test_f06_lookup_batch_retains_single_execute_call_ast():

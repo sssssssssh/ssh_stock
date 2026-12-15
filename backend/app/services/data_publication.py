@@ -249,21 +249,37 @@ class PublicationWorkspace:
         key_columns = ",".join(f'i."{key}" AS "_key_{n}"' for n, key in enumerate(keys))
         from app.services.calculation_policy import candidate_lookup_opt_enabled
 
+        params = {
+            "keys": json.dumps(requested, default=_json_default, allow_nan=False),
+            "publication": self.job_id,
+            "table_name": name,
+        }
         if candidate_lookup_opt_enabled():
-            # Opt-in FACTOR-06 V11: point-range on (table_name, row_key) + ORDER BY PK locks
-            # pk_data_publication_row across all table sizes & pg_stats regimes (zero spill).
-            candidate_join = f"""LEFT JOIN LATERAL (
-              SELECT c.publication_id, c.is_deleted, c.row_data
+            # Opt-in FACTOR-07-R2 B1: materialized ScalarArrayOpExpr (= ANY(jsonb[]))
+            # probes exact candidate keys upfront, bounding cand <= batch size with zero
+            # hash spill and zero non-monotonic range scan in a single roundtrip.
+            params["row_keys"] = list(
+                dict.fromkeys(
+                    json.dumps(
+                        [row[key] for key in keys],
+                        default=_json_default,
+                        allow_nan=False,
+                    )
+                    for row in requested
+                )
+            )
+            cand_cte = """, cand AS MATERIALIZED (
+              SELECT c.publication_id, c.row_key, c.is_deleted, c.row_data
               FROM public.data_publication_row c
               WHERE c.publication_id = :publication
-                AND c.table_name >= :table_name
-                AND c.table_name <= :table_name
-                AND c.row_key >= jsonb_build_array({key_sql})
-                AND c.row_key <= jsonb_build_array({key_sql})
-              ORDER BY c.table_name, c.row_key
-              LIMIT 1
-            ) c ON true"""
+                AND c.table_name = :table_name
+                AND c.row_key = ANY(CAST(:row_keys AS jsonb[]))
+            )
+            """
+            candidate_join = f"""LEFT JOIN cand c
+              ON c.row_key = jsonb_build_array({key_sql})"""
         else:
+            cand_cte = ""
             candidate_join = f"""LEFT JOIN public.data_publication_row c
               ON c.publication_id = :publication
               AND c.table_name = :table_name
@@ -271,7 +287,7 @@ class PublicationWorkspace:
         # Public OFFSET 0 retains its parameterized natural-key probe.
         statement = text(f"""WITH input_keys AS (
             SELECT * FROM jsonb_populate_recordset(NULL::public."{name}",CAST(:keys AS jsonb)))
-            SELECT {key_columns},{selected},
+            {cand_cte}SELECT {key_columns},{selected},
               CASE WHEN c.publication_id IS NOT NULL THEN NOT c.is_deleted
                 ELSE p."{keys[0]}" IS NOT NULL END AS _has_current,
               to_jsonb(p) AS _publication_base,now() AS _transaction_now
@@ -281,10 +297,7 @@ class PublicationWorkspace:
               WHERE {join} OFFSET 0) p ON true
             CROSS JOIN LATERAL jsonb_populate_record(NULL::public."{name}",c.row_data) r""")
         existing, bases, now = {}, {}, None
-        for row in self.db.execute(statement, {
-            "keys": json.dumps(requested, default=_json_default, allow_nan=False),
-            "publication": self.job_id, "table_name": name,
-        }).mappings():
+        for row in self.db.execute(statement, params).mappings():
             key = tuple(row[f"_key_{n}"] for n in range(len(keys)))
             if row["_has_current"]:
                 existing[key] = {col.name: row[col.name] for col in model.__table__.columns}

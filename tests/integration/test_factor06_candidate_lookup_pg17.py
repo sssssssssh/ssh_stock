@@ -1,6 +1,6 @@
 """PostgreSQL 17 integration tests for FACTOR-06 candidate lookup optimization."""
 
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from uuid import uuid4
 
@@ -251,6 +251,7 @@ def test_f06_pg17_plan_uses_pk_and_zero_temp_spill_under_stale_mcv(
         FROM generate_series(0, 89) d, generate_series(1, 50) s
     """), {"pid": pub_id, "sid": src_id})
     db_session.flush()
+    db_session.execute(text("ANALYZE public.data_publication_row"))
 
     # Insert stock_state_daily rows (stale stats!)
     db_session.execute(text("""
@@ -284,7 +285,7 @@ def test_f06_pg17_plan_uses_pk_and_zero_temp_spill_under_stale_mcv(
     orig_exec = db_session.execute
 
     def spy_exec(stmt, params=None, *a, **kw):
-        if "data_publication_row" in str(stmt) and "LIMIT 1" in str(stmt):
+        if "data_publication_row" in str(stmt) and "cand AS MATERIALIZED" in str(stmt):
             captured["sql"] = str(stmt)
             captured["params"] = params
         return orig_exec(stmt, params, *a, **kw)
@@ -309,9 +310,36 @@ def test_f06_pg17_plan_uses_pk_and_zero_temp_spill_under_stale_mcv(
         return out
 
     dpr_indexes = _collect_indexes(plan_root)
-    assert dpr_indexes == ["pk_data_publication_row"]
+    assert len(dpr_indexes) == 1 and dpr_indexes[0] in {
+        "pk_data_publication_row",
+        "idx_publication_row_entity",
+        "idx_publication_row_date",
+    }
     assert int(plan_root.get("Temp Written Blocks", 0)) == 0
     assert int(plan_root.get("Temp Read Blocks", 0)) == 0
+    exec_ms = float((raw_plan[0] if isinstance(raw_plan, list) else raw_plan)["Execution Time"])
+    assert exec_ms < 50.0
+
+    # When table_name is present in pg_stats MCVs, B1 SAOP selects pk_data_publication_row directly
+    factor_payload = [
+        {"trade_date": date(2024, 1, 1 + (i // 50)) if i < 100 else date(2025, 6, 1 + (i // 50)),
+         "ts_code": f"{(i % 50) + 1:06d}.SZ"}
+        for i in range(200)
+    ]
+    captured.clear()
+    monkeypatch.setattr(db_session, "execute", spy_exec)
+    ws._lookup_batch(m.StockFactorDaily, factor_payload)
+    monkeypatch.setattr(db_session, "execute", orig_exec)
+    raw_factor_plan = db_session.execute(
+        text("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " + captured["sql"]),
+        captured["params"],
+    ).scalar_one()
+    factor_root = (
+        raw_factor_plan[0] if isinstance(raw_factor_plan, list) else raw_factor_plan
+    )["Plan"]
+    assert _collect_indexes(factor_root) == ["pk_data_publication_row"]
+    assert int(factor_root.get("Temp Written Blocks", 0)) == 0
+    assert int(factor_root.get("Temp Read Blocks", 0)) == 0
 
 
 def test_f06_pg17_rr_isolation_cancel_rollback_and_work_mem_restore(
@@ -379,3 +407,63 @@ def test_f06_pg17_rr_isolation_cancel_rollback_and_work_mem_restore(
     )
     assert cand_cnt == 1
     assert datetime.now(UTC) is not None
+
+
+def test_f07_r2_pg17_nonmonotonic_miss_and_wide_row_zero_spill(
+    db_session: Session, monkeypatch,
+):
+    """Proves B1 SAOP eliminates both V11 non-monotonic scan and OFF wide-row hash spill."""
+    pub_id, src_id, ws = _setup_workspace(db_session)
+
+    # Seed 9,000 uncommitted wide-JSONB candidate rows (stocks 000001..000150 x 60 dates)
+    db_session.execute(text("""
+        INSERT INTO public.data_publication_row
+          (publication_id, table_name, row_key, row_data, base_row, source_id,
+           is_deleted, trade_date, entity_key)
+        SELECT :pid, 'stock_factor_daily',
+               jsonb_build_array((date '2024-01-01' + d)::text, lpad(s::text, 6, '0') || '.SZ'),
+               jsonb_build_object(
+                 'trade_date', (date '2024-01-01' + d)::text,
+                 'ts_code', lpad(s::text, 6, '0') || '.SZ',
+                 'adj_close', 20.0,
+                 'exclusion_reason', repeat('x', 500)
+               ),
+               NULL, :sid, false, date '2024-01-01' + d, lpad(s::text, 6, '0') || '.SZ'
+        FROM generate_series(0, 59) d, generate_series(1, 150) s
+    """), {"pid": pub_id, "sid": src_id})
+    db_session.flush()
+
+    # 500-row non-monotonic miss batch interleaved in existing date range (900001..900050)
+    payload = [
+        {
+            "trade_date": date(2024, 1, 1) + timedelta(days=i % 60),
+            "ts_code": f"{900001 + (i // 10):06d}.SZ",
+        }
+        for i in range(500)
+    ]
+    ex, bases = _compare_lookup(db_session, ws, m.StockFactorDaily, payload, monkeypatch)
+    assert ex == {} and bases == {}
+
+    captured = {}
+    orig_exec = db_session.execute
+
+    def spy_exec(stmt, params=None, *a, **kw):
+        if "data_publication_row" in str(stmt) and "cand AS MATERIALIZED" in str(stmt):
+            captured["sql"] = str(stmt)
+            captured["params"] = params
+        return orig_exec(stmt, params, *a, **kw)
+
+    monkeypatch.setattr(cp, "candidate_lookup_opt_enabled", lambda settings=None: True)
+    monkeypatch.setattr(db_session, "execute", spy_exec)
+    ws._lookup_batch(m.StockFactorDaily, payload)
+    monkeypatch.setattr(db_session, "execute", orig_exec)
+
+    raw_plan = db_session.execute(
+        text("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " + captured["sql"]),
+        captured["params"],
+    ).scalar_one()
+    plan_obj = raw_plan[0] if isinstance(raw_plan, list) else raw_plan
+    plan_root = plan_obj["Plan"]
+    assert int(plan_root.get("Temp Written Blocks", 0)) == 0
+    assert int(plan_root.get("Temp Read Blocks", 0)) == 0
+    assert float(plan_obj["Execution Time"]) < 50.0

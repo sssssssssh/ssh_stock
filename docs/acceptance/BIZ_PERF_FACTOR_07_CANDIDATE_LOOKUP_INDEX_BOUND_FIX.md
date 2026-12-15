@@ -34,11 +34,11 @@
 | `R2_stale_mcv_47k_state_0pct_nonmonotonic` | `27.97 ms` / `idx_date` (Hash) / `tw=632` | **`6,213.36 ms`** / `pk` / `527,350` / `0` | **`6,397.50 ms`** / `pk` / **`527,350`** / `0` |
 | `R2_stale_mcv_47k_state_100pct_hit` | `3.87 ms` / `pk` / `tw=0` | `6.66 ms` / `pk` / `2,000` / `0` | `6.69 ms` / `pk` / `2,000` / `0` |
 | `R2_stale_mcv_47k_state_50pct_mixed` | `3.31 ms` / `pk` / `tw=0` | `3,101.68 ms` / `pk` / `~265k` / `0` | `3,417.30 ms` / `pk` / `~265k` / `0` |
-| `R3_analyzed_multitable_factor_0pct_nonmonotonic` | `3.50 ms` / `pk` / `tw=0` | `6,115.72 ms` / `pk` / `270,500` / `0` | **`6,278.35 ms`** / `pk` / `270,500` / `0` |
+| `R3_analyzed_multitable_factor_0pct_nonmonotonic` | `3.50 ms` / `pk` / `tw=0` | `6,115.72 ms` / `pk` / `483,650` / `0` | **`6,278.35 ms`** / `pk` / **`483,650`** / `0` |
 | `R3_analyzed_multitable_factor_100pct_hit` | `4.30 ms` / `pk` / `tw=0` | `7.71 ms` / `pk` / `2,000` / `0` | `7.55 ms` / `pk` / `2,000` / `0` |
-| `R3_analyzed_multitable_opportunity_0pct_nonmonotonic` | `3.16 ms` / `pk` / `tw=0` | `1,346.36 ms` / `pk` / — / `0` | **`1,246.20 ms`** / `pk` / — / `0` |
+| `R3_analyzed_multitable_opportunity_0pct_nonmonotonic` | `3.16 ms` / `pk` / `tw=0` | `1,346.36 ms` / `pk` / `100,750` / `0` | **`1,246.20 ms`** / `pk` / `100,750` / `0` |
 | `R3_analyzed_multitable_opportunity_100pct_hit` | `3.85 ms` / `pk` / `tw=0` | `6.97 ms` / `pk` / `2,000` / `0` | `6.89 ms` / `pk` / `2,000` / `0` |
-| `UNCOMMITTED_9K_0pct_nonmonotonic` | `5.51 ms` / `idx_entity` / `tw=0` | `3,682.22 ms` / `idx_entity` / `frem=9,000` | **`1,135.75 ms`** / `pk` / — / `0` |
+| `UNCOMMITTED_9K_0pct_nonmonotonic` | `5.51 ms` / `idx_entity` / `tw=0` (`9,124` hits) | `3,682.22 ms` / `idx_entity` / `4,562,000` / `frem=9,000` | **`1,135.75 ms`** / `pk` / `49,000` / `0` |
 | `UNCOMMITTED_9K_100pct_hit` | `6.74 ms` / `idx_entity` / `tw=0` | `3,192.38 ms` / `idx_entity` / `frem=8,999` | `10.35 ms` / `pk` / `2,000` / `0` |
 
 ### 4.2 非单调 `(ts_code, trade_date)` 分块锯齿复现（Chunk 2，每批 500 键）
