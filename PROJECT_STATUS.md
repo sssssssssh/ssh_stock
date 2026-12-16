@@ -1,3 +1,19 @@
+<a id="factor08-r1-review-fix-01-current"></a>
+
+# 空间：FACTOR-08-R1 独立审阅整改（P0-1/P0-2/P1）完成，历史 12/12 成果保留，待复审
+
+唯一任务：**BIZ-PERF-FACTOR-08**。当前子任务 **BIZ-PERF-FACTOR-08-R1-REVIEW-FIX-01**；当前状态 **`FACTOR08_R1_REVIEW_FIX_READY / NO_NEW_WAVE / INDEPENDENT_REVIEW_PENDING`**。只在 master 工作。
+
+起点基线 `b57244b80e81ac6decbdfce474568ef008e2adce`（FACTOR-08 文档收口，4/4 CI `attempt 1 SUCCESS`）。本轮 R1 代码修复 SHA：**`f9c78234a29e2d64fd2b76d318ddcc521b46cc3f`**（仅改 `scripts/factor02_runner.py`、`backend/app/services/factors/engine.py`、合同与回归测试；OFF 路径与生产默认开关全部保持 **`False`**，未启动新 12-Arm 正式实验）：
+- **P0-1（`factor02_runner.py:build_plan()` 业务来源分派）**：RED 复现洁净 `b57244b` 上 `build_plan("factor08-compare", ...)` 错查 `factor03_business_sources_verified` 报 `F02_CHECKOUT_IDENTITY`；修复为按模式精确分派（`factor08-compare → factor08_business_sources_verified`，`factor03/04/05/06-compare → factor03_business_sources_verified`，`baseline → business_sources_verified`，`smoke` 保持不变）。洁净 `f9c78234` 真实 `repository_facts()` 返回 `pinned_sources_verified=true`、`business_sources_verified=false`、`factor03_business_sources_verified=false`、`factor08_business_sources_verified=true`。宿主机定向/合同/治理套件 **`680 passed`**。
+- **P0-2（`factors/engine.py:_max_drawdown60_output_only()` 非有限值边界）**：在锁定 App 镜像 `ssh-stock-factor-recovery-app:20261117-01`（`pandas 3.0.5 / numpy 2.3.3`，`cpu=False/True`）RED 复现 `+inf → -1.0`、`-inf → -inf`（vs OFF `None`）；修复为 `np.isfinite(window).all()`，新增首/中/尾/滑出/零值/负值/59-60-61 行/跳过内核/取消/S5 边界回归，锁定容器套件 **`42 passed`**（`check_exact=True`）。
+- **P1（Wave `c4b47157` 只读 PG CPU & 内存峰值勘误）**：全部原始 Wave 文件原字节未改；正式撤回原“Medium ON PG CPU `+21.82%`”累计口径结论，给出相邻 Arm 近似差值（Medium OFF `38.210s` vs ON `37.777s`，`-1.13%`，附跨轮活动限制声明；Small OFF `8.282s` vs ON `8.349s`，`+0.81%`），并明确共享 PG cgroup `memory.peak`（`490.58 → 1,229.50 MiB`）不可独立判定单轮峰值，据此限定原“五层门禁全部通过”适用范围。
+- **合同接续**：新增 [v26](docs/acceptance/factor02_measurement_sources_v26.json) 与 [AST v16](docs/acceptance/factor02_safety_ast_contract_v16.json)（9 模块 210 函数，0 删除）；`v25`、`AST v15`、`R1 v9`（未列 `factors/engine.py`）及全部历史合同原字节不变。文档提交与代码 SHA 分开验收，不追填自身 SHA。
+
+**三类状态严格区分**：（1）历史 FACTOR-08 12/12 性能成果保留（Small `-17.70%`、Medium `-23.50%`、因子引擎 `-23.33%`）；（2）本轮 R1 P0-1/P0-2/P1 工程整改全部通过；（3）用户现场状态仍为 **`UNKNOWN`**，生产默认开关全 `False`，百万行 1/3/12 月 `-30%` 合同仍为 **`PERFORMANCE_OPEN`**。Docker 现场：`0` 运行中容器（总保留 `153` 容器/`35` 卷，`factor02-active.lock` 不存在）。`S3/S4 BLOCKED`、`W05 HOLD_REAL_EXECUTION`、`C2 NOT_ADMITTED`、`R1 V4–V9 execution_authorized=false`。入口：[R1 任务](docs/tasks/BIZ-PERF-FACTOR-08-R1-REVIEW-FIX-01.md)、[R1 验收](docs/acceptance/BIZ_PERF_FACTOR_08_R1_REVIEW_FIX.md#factor08-r1-review-fix-01-result)、[F08 验收含 P1 勘误](docs/acceptance/BIZ_PERF_FACTOR_08_RECALCULATION_LATENCY.md#factor08-recalculation-latency-01-result)、[交接](docs/NEW_AGENT_HANDOFF.md)。
+
+## 历史状态与接续记录（以下不是当前执行指针）
+
 <a id="factor08-recalculation-latency-01-current"></a>
 
 # 空间：FACTOR-08 因子计算与完整补算提速 12/12 单变量五层全通过，待独立审阅

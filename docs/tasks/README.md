@@ -1,3 +1,15 @@
+<a id="factor08-r1-review-fix-01-current"></a>
+
+# 当前任务入口：FACTOR-08-R1 独立审阅整改（P0-1/P0-2/P1）完成，待复审
+
+唯一任务：**BIZ-PERF-FACTOR-08**。当前子任务 **BIZ-PERF-FACTOR-08-R1-REVIEW-FIX-01**。任务：[FACTOR-08-R1 独立审阅整改](BIZ-PERF-FACTOR-08-R1-REVIEW-FIX-01.md)，R1 验收：[FACTOR-08-R1 验收报告](../acceptance/BIZ_PERF_FACTOR_08_R1_REVIEW_FIX.md#factor08-r1-review-fix-01-result)，F08 验收含 P1 勘误：[FACTOR-08 验收报告](../acceptance/BIZ_PERF_FACTOR_08_RECALCULATION_LATENCY.md#factor08-recalculation-latency-01-result)，当前事实：[PROJECT_STATUS](../../PROJECT_STATUS.md#factor08-r1-review-fix-01-current)。
+
+R1 代码修复 SHA `f9c78234a29e2d64fd2b76d318ddcc521b46cc3f`（合同 `v26`/`AST v16`，`R1 v9` 与全部历史合同原字节不变，生产默认开关全 `False`）完成三项独立审阅整改：P0-1 修复 `factor02_runner.py:build_plan()` 按模式分派 `factor08_business_sources_verified`（宿主机 `680 passed`，洁净 `f9c78234` 真实 `repository_facts()` 全通过）；P0-2 修复 `factors/engine.py:_max_drawdown60_output_only()` 非有限值 `+inf`/`-inf`/`NaN` `np.isfinite(window).all()` 边界（锁定 App 镜像 `pandas 3.0.5 / numpy 2.3.3` `42 passed`，`check_exact=True`）；P1 只读复算 Wave `c4b47157` 撤回共享 PG 累计 CPU `+21.82%` 并明确共享 PG `memory.peak` 不可独立判定。未启动新 12-Arm 实验，完整保留 FACTOR-08 既有 12/12 成果（Small `-17.70%`、Medium `-23.50%`）。
+
+官方定级 **`FACTOR08_R1_REVIEW_FIX_READY / NO_NEW_WAVE / INDEPENDENT_REVIEW_PENDING`**，生产默认开关全部保持 `False`，用户现场状态 `UNKNOWN`。下一步交 ChatGPT 独立复审，不自动开启生产开关或启动百万行实验。`PERFORMANCE_OPEN`、`S3/S4 BLOCKED`、`W05 HOLD_REAL_EXECUTION`、`C2 NOT_ADMITTED`、`R1 V4–V9 execution_authorized=false` 保持。
+
+## 历史任务与接续原文（非当前指针）
+
 <a id="factor08-recalculation-latency-01-current"></a>
 
 # 当前任务入口：FACTOR-08 因子计算与完整补算提速 12/12 五层全通过，待独立审阅

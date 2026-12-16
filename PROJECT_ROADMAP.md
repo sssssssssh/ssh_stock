@@ -1,3 +1,11 @@
+# 当前阶段：FACTOR-08-R1 独立审阅整改（P0-1/P0-2/P1）完成，待复审
+
+当前子任务 [BIZ-PERF-FACTOR-08-R1-REVIEW-FIX-01](docs/tasks/BIZ-PERF-FACTOR-08-R1-REVIEW-FIX-01.md)，唯一事实见 [PROJECT_STATUS](PROJECT_STATUS.md#factor08-r1-review-fix-01-current)。代码修复 SHA `f9c78234a29e2d64fd2b76d318ddcc521b46cc3f`（`v26`/`AST v16`，`R1 v9` 与全部历史合同原字节不变，生产默认开关全部保持 `False`）完成三项独立审阅整改：（1）P0-1 修复 `factor02_runner.py:build_plan()` 按模式分派 `factor08_business_sources_verified`（宿主机 `680 passed`）；（2）P0-2 修复 `factors/engine.py:_max_drawdown60_output_only()` 非有限值 `+inf`/`-inf`/`NaN` `np.isfinite(window).all()` 边界（锁定 App 容器 `pandas 3.0.5 / numpy 2.3.3` `42 passed`，`check_exact=True`）；（3）P1 只读复算 Wave `c4b47157` 撤回 PG CPU `+21.82%` 累计口径并明确共享 PG `memory.peak` 不可独立判定。本轮未启动新 12-Arm 正式实验，保留 FACTOR-08 既有 12/12 成果（Small `-17.70%` / Medium `-23.50%`）。
+
+后续路线：（1）ChatGPT 独立复审 FACTOR-08-R1 代码/文档 4/4 CI 与三项整改；（2）按获准范围在非生产/现场核验 F03/F04/F08 开关（现场当前 `UNKNOWN`）；（3）规划正式百万行 1/3/12 月 `-30%` 长期合同验收（`PERFORMANCE_OPEN`）。当前 `S3/S4 BLOCKED`、`W05 HOLD_REAL_EXECUTION`、`C2 NOT_ADMITTED`、`R1 V4–V9 execution_authorized=false`。
+
+## 上轮路线图快照（以下保留原时间语境）
+
 # 当前阶段：FACTOR-08 因子计算与完整补算提速 12/12 单变量实测五层全通过，待独立审阅
 
 当前任务 [BIZ-PERF-FACTOR-08-RECALCULATION-LATENCY-01](docs/tasks/BIZ-PERF-FACTOR-08-RECALCULATION-LATENCY-01.md)，唯一事实见 [PROJECT_STATUS](PROJECT_STATUS.md#factor08-recalculation-latency-01-current)。Wave 执行 SHA `e36880a` 与隔离修复 SHA `b69dbb0`（`backend/` 业务代码零字节差异，`v25`/`AST v15`/`r1 v9`，生产默认全 `False`）在单开关 `recalculation_latency_optimization_enabled`（`EXECUTION_SCHEMA_V4`）下交付 B1（仅输出行计算 `max_drawdown60` + `low20` 复用）、B2（pandas 原生 Cython `rolling.rank` + 向量化 + 提前裁剪）与 B3（向量化趋势打分 + 提前裁剪 + 排序字典状态推进）。
