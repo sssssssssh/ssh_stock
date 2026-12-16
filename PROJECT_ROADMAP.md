@@ -1,3 +1,13 @@
+# 当前阶段：FACTOR-08 因子计算与完整补算提速 12/12 单变量实测五层全通过，待独立审阅
+
+当前任务 [BIZ-PERF-FACTOR-08-RECALCULATION-LATENCY-01](docs/tasks/BIZ-PERF-FACTOR-08-RECALCULATION-LATENCY-01.md)，唯一事实见 [PROJECT_STATUS](PROJECT_STATUS.md#factor08-recalculation-latency-01-current)。Wave 执行 SHA `e36880a` 与隔离修复 SHA `b69dbb0`（`backend/` 业务代码零字节差异，`v25`/`AST v15`/`r1 v9`，生产默认全 `False`）在单开关 `recalculation_latency_optimization_enabled`（`EXECUTION_SCHEMA_V4`）下交付 B1（仅输出行计算 `max_drawdown60` + `low20` 复用）、B2（pandas 原生 Cython `rolling.rank` + 向量化 + 提前裁剪）与 B3（向量化趋势打分 + 提前裁剪 + 排序字典状态推进）。
+
+正式 12-Arm `factor08-compare` Wave **`c4b47157-a198-428b-b663-f77112af7db5`** 达成 **12/12 COMPLETE**，全部五层门禁 PASS：Small E2E **`32.065s → 26.390s`（-17.70%，3/3 改善）**，Medium E2E **`105.252s → 80.513s`（-23.50%，净省 24.739s，3/3 改善）**，Medium `engine.factors.compute` **`-23.33%`**、`factor.total` **`-7.82%`**、`trend.total` **`-53.53%`**、`opportunity.total` **`-57.75%`**，12/12 金融输出与 F06 100% 一致，业务 SQL 0 增加，12/12 安全退出全确认。已同步交付独立可采用的 F03/F04 启用核验卡（现场配置仍 `UNKNOWN`）。
+
+后续路线：（1）ChatGPT 独立审阅 FACTOR-08 实测、`b69dbb0` 4/4 CI 及 F03/F04 核验卡；（2）按获准范围在非生产/现场核验 F03/F04/F08 开关；（3）继续规划正式百万行 1/3/12 月 `-30%` 长期合同验收（`PERFORMANCE_OPEN`）。当前 `S3/S4 BLOCKED`、`W05 HOLD_REAL_EXECUTION`、`C2 NOT_ADMITTED`、`R1 V4–V9 execution_authorized=false`。
+
+## 上轮路线图快照（以下保留原时间语境）
+
 # 当前阶段：FACTOR-07-R2 候选等值查询 `B1` 实测回退停机（生产默认 `False`），待审定 FACTOR-08 转向计算热点
 
 当前任务 [BIZ-PERF-FACTOR-07-R2-CANDIDATE-EXACT-LOOKUP-OPTIMIZATION-01](docs/tasks/BIZ-PERF-FACTOR-07-R2-CANDIDATE-EXACT-LOOKUP-OPTIMIZATION-01.md)，唯一事实见 [PROJECT_STATUS](PROJECT_STATUS.md#factor07-r2-candidate-exact-lookup-01-current)。代码执行 SHA `6c73e6e`（4/4 CI `attempt 1 SUCCESS`，Main `49584023950` `9308 passed / 1 skipped / 90.04%`，`v24`/`AST v14`/`r1 v8`）完成全部 4 项 P0 遗留项（自动性能门禁、`R3` 勘误、`ExitCode=137` 根因、`PROJECT_STATUS.md` 归档至 `48.02 KiB`）并接入 `B1_BOUND_JSONB_ARRAY_SAOP`。

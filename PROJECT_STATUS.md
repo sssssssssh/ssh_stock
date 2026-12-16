@@ -1,3 +1,20 @@
+<a id="factor08-recalculation-latency-01-current"></a>
+
+# 空间：FACTOR-08 因子计算与完整补算提速 12/12 单变量五层全通过，待独立审阅
+
+唯一任务：**BIZ-PERF-FACTOR-08**。当前子任务 **BIZ-PERF-FACTOR-08-RECALCULATION-LATENCY-01**；当前状态 **`FACTOR08_RECALCULATION_LATENCY_REVIEW_READY / WAVE_12_OF_12_PASS / INDEPENDENT_REVIEW_PENDING`**。只在 master 工作。
+
+起点基线 `c8fdb750a99780d1658ac98bbc9758fd3109bfb6`（F07-R2 文档 4/4 CI 全绿）。正式 Wave 执行 SHA：**`e36880a6de0c3d9e498e412fdf079018364815d5`**（仅改允许的 8 个 `backend/` 文件：新增默认 `False` 开关 `recalculation_latency_optimization_enabled`、`EXECUTION_SCHEMA_V4` 向后兼容 `v1`–`v3`、以及 B1/B2/B3 最小优化集合，OFF 路径与生产默认行为零改动，零迁移/索引/配置改动）；隔离修复 SHA：**`b69dbb00632ce5448b152a3b7650495338fbbcfe`**（仅拆分 `FACTOR08_ALLOWED_BUSINESS_PATHS` 与 `FACTOR03_ALLOWED_BUSINESS_PATHS` 修复 `e36880a` Main CI `49713229053` 暴露的 F03 负例测试，`backend/` 业务代码零字节变化；`e36880a` A4-1 `49713228880`、A4-2 `49713229096`、Publication `49713229146` 已全 `attempt 1 SUCCESS`）。合同接续至 [v25](docs/acceptance/factor02_measurement_sources_v25.json)、[AST v15](docs/acceptance/factor02_safety_ast_contract_v15.json)（210 函数）与 [R1 v9](docs/acceptance/r1_current_business_sources_v9.json)，历史合同原字节不变。文档与代码分开提交验收，不追填自身 SHA。
+
+正式单变量配对 Wave **`c4b47157-a198-428b-b663-f77112af7db5`**（`factor08-compare`，固定 F03=ON、F04=ON、F05=OFF、F06=OFF，仅切换 F08 `OFF` vs `ON`；启动前 `HOST_FREE_GIB=16.26 GiB`，耗时 `25m 23s`）**一次达成 12/12 `COMPLETE`，五层门禁全部 PASS**：
+- **因子专项（PASS）**：Medium `engine.factors.compute` **`14.180s → 10.872s`（-23.33%，目标 >=20%）**，`factor.total` **`46.648s → 42.999s`（-7.82%，目标 >=5%）**；日更单日回撤窗口 `-99.60%`（`37,200→150`）、Small/Medium 月块 `-92.20% / -92.22%`。
+- **用户等待（PASS）**：Small E2E **`32.065s → 26.390s`（-17.70%，3/3 对改善，目标 >=5%）**；Medium E2E **`105.252s → 80.513s`（-23.50%，净省 24.739s，3/3 对改善，目标 >=10%）**；Medium `trend.total` `-53.53%`（引擎 `-91.44%`），`opportunity.total` `-57.75%`（引擎 `-83.88%`）。
+- **等价、资源与安全（PASS）**：12/12 组内及跨 F06 金融输出 **100% 字节一致**，业务 SQL 次数 0 增加，`candidate.lookup` `-1.23%` 无反弹，App RSS `+7.31% <= +10%`，PG 峰值内存与临时溢写 `0.00%` 持平，App CPU `-26.49%`；12/12 安全退出全确认（总保留 `153` 容器/`35` 卷，运行中 `0`，锁已释放）。
+
+**结论**：因子计算变快（PASS）、完整补算变快（PASS）、用户现场未验证（`UNKNOWN`，已交付独立 F03/F04 启用核验卡，生产默认全 `False`）。停止交 ChatGPT 独立审阅，不替代百万行 `-30%` 正式验收（`PERFORMANCE_OPEN`）。`S3/S4 BLOCKED`、`W05 HOLD_REAL_EXECUTION`、`C2 NOT_ADMITTED`、`R1 V4–V9 execution_authorized=false`。入口：[任务](docs/tasks/BIZ-PERF-FACTOR-08-RECALCULATION-LATENCY-01.md)、[验收](docs/acceptance/BIZ_PERF_FACTOR_08_RECALCULATION_LATENCY.md#factor08-recalculation-latency-01-result)、[交接](docs/NEW_AGENT_HANDOFF.md)。
+
+## 历史状态与接续记录（以下不是当前执行指针）
+
 <a id="factor07-r2-candidate-exact-lookup-01-current"></a>
 
 # 空间：FACTOR-07-R2 候选等值查询优化实测回退停机（生产默认保持 `False`），待独立审阅

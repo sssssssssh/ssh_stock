@@ -1,3 +1,15 @@
+<a id="factor08-recalculation-latency-01-current"></a>
+
+# 当前任务入口：FACTOR-08 因子计算与完整补算提速 12/12 五层全通过，待独立审阅
+
+唯一任务：**BIZ-PERF-FACTOR-08**。当前子任务 **BIZ-PERF-FACTOR-08-RECALCULATION-LATENCY-01**。任务：[因子计算与完整补算提速](BIZ-PERF-FACTOR-08-RECALCULATION-LATENCY-01.md)，验收：[FACTOR-08 验收报告](../acceptance/BIZ_PERF_FACTOR_08_RECALCULATION_LATENCY.md#factor08-recalculation-latency-01-result)，当前事实：[PROJECT_STATUS](../../PROJECT_STATUS.md#factor08-recalculation-latency-01-current)。
+
+Wave 执行 SHA `e36880a6de0c3d9e498e412fdf079018364815d5` 与隔离修复 SHA `b69dbb00632ce5448b152a3b7650495338fbbcfe`（`backend/` 零字节差异，`v25`/`AST v15`/`r1 v9`，生产默认全 `False`）通过单开关 `recalculation_latency_optimization_enabled`（`EXECUTION_SCHEMA_V4`）交付 B1/B2/B3 最小优化集合。正式 12-Arm `factor08-compare` Wave **`c4b47157-a198-428b-b663-f77112af7db5`** 一次达成 **12/12 COMPLETE**，五层门禁全部 PASS：Small E2E **`32.065s → 26.390s`（-17.70%）**、Medium E2E **`105.252s → 80.513s`（-23.50%，净省 24.739s）**、Medium `engine.factors.compute` **`-23.33%`**、`factor.total` **`-7.82%`**，12/12 金融等价与安全退出全确认；同步交付 F03/F04 启用核验卡（用户现场状态 `UNKNOWN`）。
+
+官方定级 **`FACTOR08_RECALCULATION_LATENCY_REVIEW_READY / WAVE_12_OF_12_PASS / SITE_PENDING`**，生产默认保持 `False`。下一步交 ChatGPT 独立审阅，不自动开启生产开关或启动百万行实验。`PERFORMANCE_OPEN`、`S3/S4 BLOCKED`、`W05 HOLD_REAL_EXECUTION`、`C2 NOT_ADMITTED`、`R1 V4–V9 execution_authorized=false` 保持。
+
+## 历史任务与接续原文（非当前指针）
+
 <a id="factor07-r2-candidate-exact-lookup-01-current"></a>
 
 # 当前任务入口：FACTOR-07-R2 候选等值查询 `B1` 实测回退停机（生产默认 `False`），待独立审阅
