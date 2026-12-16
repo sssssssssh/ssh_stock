@@ -24,8 +24,10 @@ FACTOR03_ALLOWED_BUSINESS_PATHS = frozenset({
     "backend/app/core/config.py",
     "backend/app/services/calculation_policy.py",
     "backend/app/services/data_publication.py",
-    "backend/app/services/factors/engine.py",
     "backend/app/services/factors/service.py",
+})
+FACTOR08_ALLOWED_BUSINESS_PATHS = FACTOR03_ALLOWED_BUSINESS_PATHS | frozenset({
+    "backend/app/services/factors/engine.py",
     "backend/app/services/opportunity/engine.py",
     "backend/app/services/opportunity/service.py",
     "backend/app/services/trend/engine.py",
@@ -304,14 +306,24 @@ def verify_checkout(expected, root):
 
     require(git("rev-parse", "HEAD") == value["harness_sha"], "F02_HARNESS_MISMATCH")
     is_compare = value.get("execution_mode") in COMPARE_MODES
+    is_f08 = value.get("execution_mode") == "factor08-compare"
     if "execution_mode" in value:
-        snapshot = checkout_snapshot(root, deadline=deadline, allow_factor03_business=is_compare)
+        snapshot = checkout_snapshot(
+            root,
+            deadline=deadline,
+            allow_factor03_business=is_compare,
+            allow_factor08_business=is_f08,
+        )
         require(snapshot["fingerprint"] == value["source_fingerprint"]
                 and (value["execution_mode"] == "smoke" or not snapshot["dirty"]),
                 "F02_CHECKOUT_IDENTITY")
     else:
         require(not git("status", "--porcelain", "--untracked-files=all"), "F02_DIRTY_CHECKOUT")
-    if is_compare:
+    if is_f08:
+        changed = [p for p in git("diff", "--name-only", BUSINESS_SHA, "--",
+                                  "backend", "config", "migrations").splitlines() if p]
+        require(set(changed) <= FACTOR08_ALLOWED_BUSINESS_PATHS, "F02_BUSINESS_SOURCE")
+    elif is_compare:
         changed = [p for p in git("diff", "--name-only", BUSINESS_SHA, "--",
                                   "backend", "config", "migrations").splitlines() if p]
         require(set(changed) <= FACTOR03_ALLOWED_BUSINESS_PATHS, "F02_BUSINESS_SOURCE")
@@ -321,7 +333,9 @@ def verify_checkout(expected, root):
     require(not (Path(root)/".env").exists(), "F02_ENV_FILE_FORBIDDEN")
 
 
-def checkout_snapshot(root, *, deadline=None, allow_factor03_business=False):
+def checkout_snapshot(
+    root, *, deadline=None, allow_factor03_business=False, allow_factor08_business=False,
+):
     """Record development bytes and both diffs; never export diff text or secrets.
 
     LF and CRLF have the same source identity. Symlinks/junctions, ignored secret
@@ -356,7 +370,9 @@ def checkout_snapshot(root, *, deadline=None, allow_factor03_business=False):
         p for p in git("diff", "--name-only", BUSINESS_SHA, "--",
                        "backend", "config", "migrations").decode().splitlines() if p
     ]
-    if allow_factor03_business:
+    if allow_factor08_business:
+        require(set(changed) <= FACTOR08_ALLOWED_BUSINESS_PATHS, "F02_BUSINESS_SOURCE")
+    elif allow_factor03_business:
         require(set(changed) <= FACTOR03_ALLOWED_BUSINESS_PATHS, "F02_BUSINESS_SOURCE")
     else:
         require(not changed, "F02_BUSINESS_SOURCE")

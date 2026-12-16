@@ -218,15 +218,15 @@ PINNED_SOURCES = {
     'scripts/business_recalc_measure.py':
         '7789532785e51b8ec4c7f9315bb30f73f0dc8ea8db82f6674816b13a6f2b3d12',
     'scripts/factor02_runtime_contract.py':
-        '8364fff9f31e2282ccdc7cca430646d34ae7a9ccc5bf011fcc3a2ca68f7567b4',
+        '4b8363bab90edd338f733c3fcb80cd27c49481cd50146b09c76040729833302a',
     'scripts/business_sql_snapshot.py':
         '04c2807b8de90f862df15b6db740b9c13e4c0f6c6427c89778fe562528af2593',
     'scripts/v14_test_database.py':
         '5a7edc5707b5b21a97e711d043dbcff082739699376be88955f74c6c3625f1ca',
     'scripts/factor02_wave_launcher.py':
-        '072f1dd9dc1a0c0fb96db4b5a3cd13ccba92bd1671ff96cd9a0a38019e9fe59c',
+        '7b3214c60a82184df96fbe504e20178242ded8b992cc746d527e91719bec7f4c',
     'scripts/factor02_runner.py':
-        'de0c153064ed678949c4a0e0aa4bcf1853a3b5c980df39757a2e8a8343422981',
+        '56618ff7373e54983a5cf4a22ba61243021e63b620ad399b0c25f4d6c62f22ce',
 }
 
 
@@ -468,7 +468,10 @@ def repository_facts(root):
         p for p in git("diff", "--name-only", BUSINESS_SHA, "--",
                        "backend", "config", "migrations").splitlines() if p
     ]
-    from scripts.factor02_runtime_contract import FACTOR03_ALLOWED_BUSINESS_PATHS
+    from scripts.factor02_runtime_contract import (
+        FACTOR03_ALLOWED_BUSINESS_PATHS,
+        FACTOR08_ALLOWED_BUSINESS_PATHS,
+    )
 
     return dict(head=git("rev-parse", "HEAD"), origin_master=git("rev-parse", "origin/master"),
                 dirty_paths=git("status", "--porcelain", "--untracked-files=all").splitlines(),
@@ -476,6 +479,9 @@ def repository_facts(root):
                 business_sources_verified=not business_diff,
                 factor03_business_sources_verified=(
                     set(business_diff) <= FACTOR03_ALLOWED_BUSINESS_PATHS
+                ),
+                factor08_business_sources_verified=(
+                    set(business_diff) <= FACTOR08_ALLOWED_BUSINESS_PATHS
                 ),
                 migration_chain_verified=heads == [MIGRATION_HEAD] and seen == set(revisions),
                 migration_heads=heads)

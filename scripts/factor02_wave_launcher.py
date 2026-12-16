@@ -365,6 +365,7 @@ class Host:
             snapshot = runtime.checkout_snapshot(
                 r["source"],
                 allow_factor03_business=(r.get("execution_mode") in runtime.COMPARE_MODES),
+                allow_factor08_business=(r.get("execution_mode") == "factor08-compare"),
             )
             require(snapshot == r["checkout"] and (r["execution_mode"] == "smoke"
                     or not snapshot["dirty"]), "F02_CHECKOUT_IDENTITY")

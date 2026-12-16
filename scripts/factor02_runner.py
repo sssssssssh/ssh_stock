@@ -84,7 +84,9 @@ def build_plan(mode, source, vhdx, fallback, *, wave_id=None):
     backup = Path(fallback).absolute()
     supervisor.ADMISSION_STAGE.set("WAVE_VALIDATION")
     snapshot = runtime.checkout_snapshot(
-        root, allow_factor03_business=is_compare
+        root,
+        allow_factor03_business=is_compare,
+        allow_factor08_business=(mode == "factor08-compare"),
     )
     require(mode == "smoke" or not snapshot["dirty"], "F02_DIRTY_CHECKOUT")
     # Baseline verifies static source pins; compare modes restrict business diff allowlist.
