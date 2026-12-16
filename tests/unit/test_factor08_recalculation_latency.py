@@ -369,3 +369,160 @@ def test_f08_runtime_contract_command_env_and_configure(opt_mode):
     )
     with pytest.raises(ValueError, match="F02_EXECUTION_CONFIG"):
         f02m.configure(args, bad_env)
+
+
+# ---------------------------------------------------------------------------
+# 5. P0-2 (R1): Non-finite (+inf/-inf/NaN), zero/negative, positions, cancel & S5
+# ---------------------------------------------------------------------------
+
+
+def _build_single_stock_inputs(series_map: dict[str, list[float]], *, start_date=date(2024, 1, 2)):
+    max_len = max(len(v) for v in series_map.values())
+    days = []
+    cur = start_date
+    while len(days) < max_len:
+        if cur.weekday() < 5:
+            days.append(cur)
+        cur += timedelta(days=1)
+    rows = []
+    for code, vals in series_map.items():
+        for i, v in enumerate(vals):
+            rows.append(dict(
+                ts_code=code, trade_date=days[i], open=1.0, high=1.0, low=1.0,
+                close=v, vol=1e6, amount=1e7,
+            ))
+    sd = pd.DataFrame(rows)
+    af = pd.DataFrame({"ts_code": sd["ts_code"], "trade_date": sd["trade_date"], "adj_factor": 1.0})
+    ts = pd.DataFrame({
+        "ts_code": sd["ts_code"], "trade_date": sd["trade_date"],
+        "is_active": True, "is_suspended": False, "is_st": False, "st_status_unknown": False,
+    })
+    sb = pd.DataFrame([
+        dict(ts_code=c, list_date=date(2015, 1, 1), delist_date=None, name=c)
+        for c in series_map
+    ])
+    idf = pd.DataFrame({"ts_code": ["000300.SH"] * len(days), "trade_date": days, "close": 3500.0})
+    return sd, af, sb, idf, ts, days
+
+
+@pytest.mark.parametrize("optimize_cpu", [False, True])
+def test_f08_r1_p0_2_nonfinite_zero_negative_and_sliding_positions_exact(
+    monkeypatch, optimize_cpu,
+):
+    # Cover +inf, -inf, NaN at start(0), middle(30), end(59), just slid out(0 of 61),
+    # all-1s, normal fluctuations, zeros (0/0 finite->non-finite), negatives, and 59-row short.
+    def _with_bad(length, pos, bad_val):
+        arr = [1.0] * length
+        arr[pos] = bad_val
+        return arr
+
+    series_map = {
+        "000001.SZ": _with_bad(60, 30, np.inf),
+        "000002.SZ": _with_bad(60, 30, -np.inf),
+        "000003.SZ": _with_bad(60, 30, np.nan),
+        "000004.SZ": _with_bad(61, 0, np.inf),     # pos 0 slid out at idx 60!
+        "000005.SZ": _with_bad(61, 0, -np.inf),    # pos 0 slid out at idx 60!
+        "000006.SZ": _with_bad(60, 59, np.inf),    # end of window
+        "000007.SZ": [1.0] * 61,                   # all-1s
+        "000008.SZ": [0.0] * 60 + [1.0],           # zeros -> 0/0 in kernel
+        "000009.SZ": [-2.0 if i % 5 == 0 else 2.0 for i in range(61)],  # negatives
+        "000010.SZ": [1.0] * 59,                   # strictly < 60 rows
+    }
+    sd, af, sb, idf, ts, days = _build_single_stock_inputs(series_map)
+    cfg = fe.FactorConfig()
+
+    # Check both single-day (day 60) and 2-day (day 60..61) windows
+    for req_s, req_e in ((days[59], days[59]), (days[59], days[60])):
+        off = fe.calculate_stock_factors(
+            sd, af, sb, idf, "000300.SH", req_s, req_e, cfg,
+            trade_status=ts, optimize_cpu=optimize_cpu, optimize_latency=False,
+        )
+        on = fe.calculate_stock_factors(
+            sd, af, sb, idf, "000300.SH", req_s, req_e, cfg,
+            trade_status=ts, optimize_cpu=optimize_cpu, optimize_latency=True,
+        )
+        pd.testing.assert_frame_equal(off, on, check_exact=True)
+        # Specifically assert +inf/-inf/NaN windows yield None/NaN
+        for bad_code in ("000001.SZ", "000002.SZ", "000003.SZ", "000006.SZ"):
+            val = on.loc[(on["ts_code"] == bad_code) & (on["trade_date"] == days[59]),
+                         "max_drawdown60"].iloc[0]
+            assert pd.isna(val)
+        # Once +inf/-inf slides out at day 61 (idx 60), valid window recovers to 0.0
+        if req_e == days[60]:
+            for rec_code in ("000004.SZ", "000005.SZ"):
+                val60 = on.loc[(on["ts_code"] == rec_code) & (on["trade_date"] == days[60]),
+                               "max_drawdown60"].iloc[0]
+                assert val60 == 0.0
+
+    # Assert invalid-only windows skip the kernel completely (0 calls)
+    invalid_only = {
+        "000001.SZ": _with_bad(60, 30, np.inf),
+        "000002.SZ": _with_bad(60, 30, -np.inf),
+        "000003.SZ": _with_bad(60, 30, np.nan),
+    }
+    sd_i, af_i, sb_i, idf_i, ts_i, days_i = _build_single_stock_inputs(invalid_only)
+    calls = 0
+    orig_k = fe._max_drawdown_array if optimize_cpu else fe._max_drawdown
+
+    def spy_kernel(x):
+        nonlocal calls
+        calls += 1
+        return orig_k(x)
+
+    monkeypatch.setattr(
+        fe, "_max_drawdown_array" if optimize_cpu else "_max_drawdown", spy_kernel
+    )
+    fe.calculate_stock_factors(
+        sd_i, af_i, sb_i, idf_i, "000300.SH", days_i[59], days_i[59], cfg,
+        trade_status=ts_i, optimize_cpu=optimize_cpu, optimize_latency=True,
+    )
+    assert calls == 0
+
+
+def test_f08_r1_p0_2_cancellation_not_swallowed_and_downstream_s5_boundary_parity():
+    sd, af, sb, idf, ts, days = _build_single_stock_inputs({"000001.SZ": [1.0] * 60})
+    cfg = fe.FactorConfig()
+
+    class _CancelNow(RuntimeError):
+        pass
+
+    def raise_cancel():
+        raise _CancelNow("STOP")
+
+    with pytest.raises(_CancelNow):
+        fe.calculate_stock_factors(
+            sd, af, sb, idf, "000300.SH", days[59], days[59], cfg,
+            trade_status=ts, optimize_cpu=True, optimize_latency=True,
+            check_cancelled=raise_cancel,
+        )
+
+    # Downstream S5 boundary: max_drawdown60 missing (NaN) vs -0.25 vs -0.26
+    t_cfg = te.TrendConfig()
+    d1 = date(2025, 1, 2)
+    rows = []
+    for code, dd in [("000001.SZ", np.nan), ("000002.SZ", -0.25), ("000003.SZ", -0.26)]:
+        rows.append(dict(
+            trade_date=d1, ts_code=code, eligible=True,
+            adj_close=12.0, ma20=11.0, ma60=10.0, ma120=9.0,
+            return20=0.2, ma20_slope5=0.01, ma60_slope10=0.01,
+            atr20_pct=0.02, amount_ratio20=1.5, prev_high20=11.5,
+            drawdown_high60=-0.02, max_drawdown60=dd, trend_efficiency20=0.9,
+            rps20=95.0, rps60=95.0, rps120=90.0, rps20_delta5=5.0, rps60_delta5=5.0,
+            breakout20=True, breakout60=True, cross_above_ma20=False,
+            cross_above_ma60=False, higher_low=True, higher_low_pct=0.06,
+        ))
+    fac = pd.DataFrame(rows)
+    mkt = pd.DataFrame({"trade_date": [d1], "market_score": [70.0]})
+    emp = pd.DataFrame()
+    st_off = te.calculate_stock_states(
+        fac, mkt, emp, emp, emp, d1, d1, t_cfg, optimize_latency=False
+    )
+    st_on = te.calculate_stock_states(
+        fac, mkt, emp, emp, emp, d1, d1, t_cfg, optimize_latency=True
+    )
+    pd.testing.assert_frame_equal(st_off, st_on, check_exact=True)
+    # NaN and -0.25 satisfy S5; -0.26 (< -0.25) falls to S4
+    by_code = {r["ts_code"]: r["state"] for r in st_on.to_dict("records")}
+    assert by_code["000001.SZ"] == "S5"
+    assert by_code["000002.SZ"] == "S5"
+    assert by_code["000003.SZ"] == "S4"

@@ -94,11 +94,12 @@ def build_plan(mode, source, vhdx, fallback, *, wave_id=None):
         from scripts.factor02_cpd_admission import repository_facts
 
         facts = repository_facts(root)
-        business_ok = (
-            facts["factor03_business_sources_verified"]
-            if is_compare
-            else facts["business_sources_verified"]
-        )
+        if mode == "factor08-compare":
+            business_ok = facts.get("factor08_business_sources_verified") is True
+        elif is_compare:
+            business_ok = facts.get("factor03_business_sources_verified") is True
+        else:
+            business_ok = facts.get("business_sources_verified") is True
         require(
             facts["pinned_sources_verified"]
             and business_ok

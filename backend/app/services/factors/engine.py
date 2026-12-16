@@ -174,7 +174,7 @@ def _max_drawdown60_output_only(
                     continue
                 idx = pos + int(rel)
                 window = close_arr[idx - 59 : idx + 1]
-                if not np.isnan(window).any():
+                if np.isfinite(window).all():
                     out[idx] = kernel(window if optimize_cpu else pd.Series(window))
         pos = end_pos
     return pd.Series(out, index=df.index)

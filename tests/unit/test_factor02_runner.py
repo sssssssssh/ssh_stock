@@ -229,7 +229,7 @@ class CurrentSourceContractTests(unittest.TestCase):
         )
 
         contract = json.loads(
-            Path("docs/acceptance/factor02_safety_ast_contract_v15.json").read_text(
+            Path("docs/acceptance/factor02_safety_ast_contract_v16.json").read_text(
                 encoding="utf-8"
             )
         )
@@ -262,7 +262,7 @@ class CurrentSourceContractTests(unittest.TestCase):
         from scripts import factor02_cpd_admission as admission
 
         latest = json.loads(
-            Path("docs/acceptance/factor02_measurement_sources_v25.json").read_text(
+            Path("docs/acceptance/factor02_measurement_sources_v26.json").read_text(
                 encoding="utf-8"
             )
         )
@@ -388,6 +388,215 @@ class DevelopmentSnapshotTests(unittest.TestCase):
                 (root / ".env").write_text("synthetic=only", encoding="utf-8")
                 with self.assertRaises(ValueError):
                     runtime.checkout_snapshot(root)
+
+
+class Factor08R1BuildPlanDispatchTests(unittest.TestCase):
+    """P0-1 regression: build_plan() must dispatch business-source checks strictly by mode."""
+
+    def _run_plan(self, mode, *, snapshot=None, facts=None, checkout_exc=None):
+        snap = snapshot or {"head": "a" * 40, "dirty": False, "fingerprint": "f" * 64}
+        base_facts = {
+            "head": "a" * 40,
+            "origin_master": "a" * 40,
+            "pinned_sources_verified": True,
+            "business_sources_verified": False,
+            "factor03_business_sources_verified": False,
+            "factor08_business_sources_verified": False,
+        }
+        if facts is not None:
+            base_facts = facts
+        host_calls = []
+
+        def fake_host(vhdx, temp, backup):
+            host_calls.append((vhdx, temp, backup))
+            return {"identity": {"volume": "vol", "device": 1, "inode": 2}}
+
+        with (
+            patch.object(
+                runtime,
+                "checkout_snapshot",
+                side_effect=checkout_exc if checkout_exc is not None else (lambda *a, **kw: snap),
+            ),
+            patch("scripts.factor02_cpd_admission.repository_facts", return_value=base_facts),
+            patch.object(runner.supervisor, "host_preflight", side_effect=fake_host),
+            patch.object(
+                runner.launcher,
+                "physical_disks",
+                return_value={"vhdx": "d1", "evidence": "d1", "fallback": "d2"},
+            ),
+            patch.object(runner.launcher, "validate_plan", return_value=None),
+        ):
+            return runner.build_plan(mode, Path("."), Path("v"), Path("f")), host_calls
+
+    def test_f08_compare_admits_f08_true_even_when_f03_false_and_rejects_invalid(self):
+        # Positive: real build_plan("factor08-compare", ...) with F03=False, F08=True
+        plan, calls = self._run_plan(
+            "factor08-compare",
+            facts={
+                "head": "a" * 40, "origin_master": "a" * 40,
+                "pinned_sources_verified": True,
+                "business_sources_verified": False,
+                "factor03_business_sources_verified": False,
+                "factor08_business_sources_verified": True,
+            },
+        )
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(plan["execution_mode"], "factor08-compare")
+        self.assertEqual(plan["resources"]["serial_apps"], 12)
+
+        # Negative: F08=False & F03=True MUST reject before host_preflight
+        bad_cases = [
+            {
+                "head": "a" * 40, "origin_master": "a" * 40,
+                "pinned_sources_verified": True,
+                "business_sources_verified": False,
+                "factor03_business_sources_verified": True,
+                "factor08_business_sources_verified": False,
+            },
+            # Missing factor08_business_sources_verified key
+            {
+                "head": "a" * 40, "origin_master": "a" * 40,
+                "pinned_sources_verified": True,
+                "business_sources_verified": True,
+                "factor03_business_sources_verified": True,
+            },
+            # pinned_sources_verified=False
+            {
+                "head": "a" * 40, "origin_master": "a" * 40,
+                "pinned_sources_verified": False,
+                "business_sources_verified": False,
+                "factor03_business_sources_verified": False,
+                "factor08_business_sources_verified": True,
+            },
+            # HEAD != origin/master
+            {
+                "head": "a" * 40, "origin_master": "b" * 40,
+                "pinned_sources_verified": True,
+                "business_sources_verified": False,
+                "factor03_business_sources_verified": False,
+                "factor08_business_sources_verified": True,
+            },
+            # checkout head != facts head
+            {
+                "head": "c" * 40, "origin_master": "c" * 40,
+                "pinned_sources_verified": True,
+                "business_sources_verified": False,
+                "factor03_business_sources_verified": False,
+                "factor08_business_sources_verified": True,
+            },
+        ]
+        for bad_facts in bad_cases:
+            with patch.object(runner.supervisor, "host_preflight") as host_mock:
+                with (
+                    patch.object(
+                        runtime,
+                        "checkout_snapshot",
+                        return_value={"head": "a" * 40, "dirty": False, "fingerprint": "f" * 64},
+                    ),
+                    patch(
+                        "scripts.factor02_cpd_admission.repository_facts", return_value=bad_facts
+                    ),
+                ):
+                    with self.assertRaisesRegex(ValueError, "^F02_CHECKOUT_IDENTITY$"):
+                        runner.build_plan("factor08-compare", Path("."), Path("v"), Path("f"))
+                host_mock.assert_not_called()
+
+    def test_f03_to_f06_baseline_smoke_and_dirty_or_unauthorized_guards(self):
+        # F03/04/05/06-compare reject F03=False even when F08=True
+        for mode in (
+            "factor03-compare", "factor04-compare", "factor05-compare", "factor06-compare",
+        ):
+            with patch.object(runner.supervisor, "host_preflight") as host_mock:
+                with (
+                    patch.object(
+                        runtime,
+                        "checkout_snapshot",
+                        return_value={"head": "a" * 40, "dirty": False, "fingerprint": "f" * 64},
+                    ),
+                    patch(
+                        "scripts.factor02_cpd_admission.repository_facts",
+                        return_value={
+                            "head": "a" * 40, "origin_master": "a" * 40,
+                            "pinned_sources_verified": True,
+                            "business_sources_verified": False,
+                            "factor03_business_sources_verified": False,
+                            "factor08_business_sources_verified": True,
+                        },
+                    ),
+                ):
+                    with self.assertRaisesRegex(ValueError, "^F02_CHECKOUT_IDENTITY$"):
+                        runner.build_plan(mode, Path("."), Path("v"), Path("f"))
+                host_mock.assert_not_called()
+
+        # baseline rejects business_sources_verified=False even when F03=True and F08=True
+        with patch.object(runner.supervisor, "host_preflight") as host_mock:
+            with (
+                patch.object(
+                    runtime,
+                    "checkout_snapshot",
+                    return_value={"head": "a" * 40, "dirty": False, "fingerprint": "f" * 64},
+                ),
+                patch(
+                    "scripts.factor02_cpd_admission.repository_facts",
+                    return_value={
+                        "head": "a" * 40, "origin_master": "a" * 40,
+                        "pinned_sources_verified": True,
+                        "business_sources_verified": False,
+                        "factor03_business_sources_verified": True,
+                        "factor08_business_sources_verified": True,
+                    },
+                ),
+            ):
+                with self.assertRaisesRegex(ValueError, "^F02_CHECKOUT_IDENTITY$"):
+                    runner.build_plan("baseline", Path("."), Path("v"), Path("f"))
+            host_mock.assert_not_called()
+
+        # Dirty worktree rejected before host_preflight for factor08-compare
+        with patch.object(runner.supervisor, "host_preflight") as host_mock:
+            with patch.object(
+                runtime,
+                "checkout_snapshot",
+                return_value={"head": "a" * 40, "dirty": True, "fingerprint": "f" * 64},
+            ):
+                with self.assertRaisesRegex(ValueError, "^F02_DIRTY_CHECKOUT$"):
+                    runner.build_plan("factor08-compare", Path("."), Path("v"), Path("f"))
+            host_mock.assert_not_called()
+
+        # Unauthorized business file in checkout_snapshot rejected before host_preflight
+        with patch.object(runner.supervisor, "host_preflight") as host_mock:
+            with patch.object(
+                runtime, "checkout_snapshot", side_effect=ValueError("F02_BUSINESS_SOURCE")
+            ):
+                with self.assertRaisesRegex(ValueError, "^F02_BUSINESS_SOURCE$"):
+                    runner.build_plan("factor08-compare", Path("."), Path("v"), Path("f"))
+            host_mock.assert_not_called()
+
+        # smoke keeps dev workspace behavior (dirty allowed, no repository_facts call)
+        with (
+            patch.object(
+                runtime,
+                "checkout_snapshot",
+                return_value={"head": "a" * 40, "dirty": True, "fingerprint": "f" * 64},
+            ),
+            patch(
+                "scripts.factor02_cpd_admission.repository_facts",
+                side_effect=AssertionError("smoke must not call repository_facts"),
+            ),
+            patch.object(
+                runner.supervisor,
+                "host_preflight",
+                return_value={"identity": {"volume": "vol", "device": 1, "inode": 2}},
+            ),
+            patch.object(
+                runner.launcher,
+                "physical_disks",
+                return_value={"vhdx": "d1", "evidence": "d1", "fallback": "d2"},
+            ),
+            patch.object(runner.launcher, "validate_plan", return_value=None),
+        ):
+            smoke_plan = runner.build_plan("smoke", Path("."), Path("v"), Path("f"))
+            self.assertEqual(smoke_plan["execution_mode"], "smoke")
+            self.assertEqual(smoke_plan["resources"]["serial_apps"], 1)
 
 
 if __name__ == "__main__":
