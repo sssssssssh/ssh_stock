@@ -27,6 +27,7 @@ FLAGS = (
 EXECUTION_SCHEMA_V1 = "biz-perf-01.execution.v1"
 EXECUTION_SCHEMA_V2 = "biz-perf-01.execution.v2"
 EXECUTION_SCHEMA_V3 = "biz-perf-01.execution.v3"
+EXECUTION_SCHEMA_V4 = "biz-perf-01.execution.v4"
 SOURCE_READ_WORKERS = 8
 SOURCE_METRIC_NAMES = (
     "source.verify.total",
@@ -211,6 +212,22 @@ def candidate_lookup_opt_enabled(settings=None):
         return _candidate_lookup_opt_enabled(settings)
     policy.guard(settings)
     return policy._candidate_lookup_optimized
+
+
+def _recalc_latency_opt_enabled(settings=None):
+    target = settings if settings is not None else get_settings()
+    value = getattr(target, "recalculation_latency_optimization_enabled", False)
+    if type(value) is not bool:
+        raise ValueError("CALCULATION_POLICY_INVALID")
+    return value
+
+
+def recalc_latency_opt_enabled(settings=None):
+    policy = active_policy.get()
+    if policy is None:
+        return _recalc_latency_opt_enabled(settings)
+    policy.guard(settings)
+    return policy._recalc_latency_optimized
 
 
 class PolicyChangeReason(StrEnum):
@@ -663,6 +680,7 @@ class ExecutionPolicy:
     def freeze(cls, job, settings, *, source=None, parent=None):
         source_opt = _source_opt_enabled(settings)
         lookup_opt = _candidate_lookup_opt_enabled(settings)
+        recalc_opt = _recalc_latency_opt_enabled(settings)
         observed = _source(source, include_git=True, caller="policy_freeze", optimized=source_opt)
         source = observed
         resident = worker_source.get()
@@ -681,12 +699,13 @@ class ExecutionPolicy:
                 raise PolicyChanged("JOB_FROZEN_IDENTITY_MISMATCH", parent.source, observed)
             source = deepcopy(parent.source)
         record = dict(
-            schema_version=EXECUTION_SCHEMA_V3,
+            schema_version=EXECUTION_SCHEMA_V4,
             job_id=str(job.id),
             root_job_id=parent.record["root_job_id"] if parent else str(job.id),
             flags=flags,
             source_verify_optimization_enabled=source_opt,
             publication_candidate_lookup_optimization_enabled=lookup_opt,
+            recalculation_latency_optimization_enabled=recalc_opt,
             source=source,
             commit_status="LOCAL_HEAD_WITH_ACTUAL_SOURCE_DIGEST"
                 if source.get("commit_sha") else "UNAVAILABLE",
@@ -707,7 +726,7 @@ class ExecutionPolicy:
                 )
                 if valid:
                     old_ver = old.get("schema_version")
-                    if old_ver == EXECUTION_SCHEMA_V3:
+                    if old_ver == EXECUTION_SCHEMA_V4:
                         valid = (
                             "source_verify_optimization_enabled" in old
                             and type(old["source_verify_optimization_enabled"]) is bool
@@ -718,25 +737,48 @@ class ExecutionPolicy:
                             ) is bool
                             and old["publication_candidate_lookup_optimization_enabled"]
                                 == lookup_opt
+                            and "recalculation_latency_optimization_enabled" in old
+                            and type(
+                                old["recalculation_latency_optimization_enabled"]
+                            ) is bool
+                            and old["recalculation_latency_optimization_enabled"]
+                                == recalc_opt
+                        )
+                    elif old_ver == EXECUTION_SCHEMA_V3:
+                        # Historical v3 records predate FACTOR-08 recalculation latency switch.
+                        valid = (
+                            "source_verify_optimization_enabled" in old
+                            and type(old["source_verify_optimization_enabled"]) is bool
+                            and old["source_verify_optimization_enabled"] == source_opt
+                            and "publication_candidate_lookup_optimization_enabled" in old
+                            and type(
+                                old["publication_candidate_lookup_optimization_enabled"]
+                            ) is bool
+                            and old["publication_candidate_lookup_optimization_enabled"]
+                                == lookup_opt
+                            and "recalculation_latency_optimization_enabled" not in old
+                            and recalc_opt is False
                         )
                     elif old_ver == EXECUTION_SCHEMA_V2:
-                        # Historical v2 records predate candidate lookup optimization.
-                        # Never silently upgrade/mutate v2 metadata or resume under ON mode.
+                        # Historical v2 records predate candidate lookup & F08 switches.
                         valid = (
                             "source_verify_optimization_enabled" in old
                             and type(old["source_verify_optimization_enabled"]) is bool
                             and old["source_verify_optimization_enabled"] == source_opt
                             and "publication_candidate_lookup_optimization_enabled" not in old
+                            and "recalculation_latency_optimization_enabled" not in old
                             and lookup_opt is False
+                            and recalc_opt is False
                         )
                     elif old_ver == EXECUTION_SCHEMA_V1:
-                        # Historical v1 records predate source_verify & candidate_lookup switches.
-                        # Never silently upgrade/mutate v1 metadata or resume under ON mode.
+                        # Historical v1 records predate F03/F06/F08 switches.
                         valid = (
                             "source_verify_optimization_enabled" not in old
                             and "publication_candidate_lookup_optimization_enabled" not in old
+                            and "recalculation_latency_optimization_enabled" not in old
                             and source_opt is False
                             and lookup_opt is False
+                            and recalc_opt is False
                         )
                     else:
                         valid = False
@@ -751,6 +793,7 @@ class ExecutionPolicy:
         self._record, self.source, self.closed = record, source, False
         self._source_verify_optimized = source_opt
         self._candidate_lookup_optimized = lookup_opt
+        self._recalc_latency_optimized = recalc_opt
         self.failure = None
         self.source_diagnostics = dict(
             worker_source=source_audit(resident), observed_source=source_audit(observed),
@@ -778,12 +821,14 @@ class ExecutionPolicy:
             flags = flag_values(target)
             opt_enabled = _source_opt_enabled(target)
             lookup_opt_enabled = _candidate_lookup_opt_enabled(target)
+            recalc_opt_enabled = _recalc_latency_opt_enabled(target)
         except ValueError:
             self._reject("OPTIMIZATION_FLAGS_CHANGED", self.source)
         if (
             flags != self._record["flags"]
             or opt_enabled != self._source_verify_optimized
             or lookup_opt_enabled != self._candidate_lookup_optimized
+            or recalc_opt_enabled != self._recalc_latency_optimized
         ):
             self._reject("OPTIMIZATION_FLAGS_CHANGED", self.source)
 

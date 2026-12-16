@@ -143,6 +143,43 @@ def _assign_eligibility(
     return df
 
 
+def _max_drawdown60_output_only(
+    df: pd.DataFrame,
+    start: date,
+    end: date,
+    *,
+    optimize_cpu: bool,
+) -> pd.Series:
+    """Compute 60-row max drawdown only for rows in [start, end], preserving exact semantics."""
+    out = np.full(len(df), np.nan, dtype=float)
+    if df.empty:
+        return pd.Series(out, index=df.index)
+    in_win_arr = ((df["trade_date"] >= start) & (df["trade_date"] <= end)).to_numpy()
+    if not in_win_arr.any():
+        return pd.Series(out, index=df.index)
+    close_arr = df["adj_close"].to_numpy(dtype=float, copy=False)
+    codes = df["ts_code"].to_numpy()
+    kernel = _max_drawdown_array if optimize_cpu else _max_drawdown
+    n = len(df)
+    pos = 0
+    while pos < n:
+        code = codes[pos]
+        end_pos = pos + 1
+        while end_pos < n and codes[end_pos] == code:
+            end_pos += 1
+        sub_mask = in_win_arr[pos:end_pos]
+        if sub_mask.any():
+            for rel in np.flatnonzero(sub_mask):
+                if rel < 59:
+                    continue
+                idx = pos + int(rel)
+                window = close_arr[idx - 59 : idx + 1]
+                if not np.isnan(window).any():
+                    out[idx] = kernel(window if optimize_cpu else pd.Series(window))
+        pos = end_pos
+    return pd.Series(out, index=df.index)
+
+
 def calculate_stock_factors(
     daily: pd.DataFrame,
     adj_factor: pd.DataFrame,
@@ -154,6 +191,7 @@ def calculate_stock_factors(
     config: FactorConfig,
     trade_status: pd.DataFrame | None = None,
     optimize_cpu: bool = False,
+    optimize_latency: bool = False,
     check_cancelled: Callable[[], None] | None = None,
 ) -> pd.DataFrame:
     def checkpoint():
@@ -260,7 +298,11 @@ def calculate_stock_factors(
         group["adj_close"].shift(1) <= group["ma60"].shift(1)
     )
 
-    low20 = group["adj_low"].transform(lambda s: s.rolling(20, min_periods=20).min())
+    low20 = (
+        df["low20"]
+        if optimize_latency
+        else group["adj_low"].transform(lambda s: s.rolling(20, min_periods=20).min())
+    )
     prior_low40 = group["adj_low"].transform(
         lambda s: s.shift(20).rolling(40, min_periods=40).min()
     )
@@ -273,10 +315,15 @@ def calculate_stock_factors(
     df["drawdown_high120"] = df["adj_close"] / group["adj_close"].transform(
         lambda s: s.rolling(120, min_periods=120).max()
     ) - 1
-    df["max_drawdown60"] = group["adj_close"].transform(
-        lambda s: s.rolling(60, min_periods=60).apply(
-            _max_drawdown_array if optimize_cpu else _max_drawdown, raw=optimize_cpu)
-    )
+    if optimize_latency:
+        df["max_drawdown60"] = _max_drawdown60_output_only(
+            df, start, end, optimize_cpu=optimize_cpu
+        )
+    else:
+        df["max_drawdown60"] = group["adj_close"].transform(
+            lambda s: s.rolling(60, min_periods=60).apply(
+                _max_drawdown_array if optimize_cpu else _max_drawdown, raw=optimize_cpu)
+        )
     checkpoint()
 
     daily_abs_path = group["adj_close"].pct_change().abs()

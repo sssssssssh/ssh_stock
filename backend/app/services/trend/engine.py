@@ -214,19 +214,99 @@ def _volatility_structure_score(row: pd.Series) -> float:
     return 50
 
 
-def _calculate_scores(df: pd.DataFrame) -> pd.DataFrame:
+def _calculate_scores(df: pd.DataFrame, *, optimize_latency: bool = False) -> pd.DataFrame:
     df = df.copy()
-    df["breakout_score"] = df.apply(_breakout_score, axis=1)
-    df["ma20_turn_score"] = df.apply(_ma20_turn_score, axis=1)
-    df["ma_recovery_score"] = df.apply(_ma_recovery_score, axis=1)
-    df["volume_confirmation_score"] = df["amount_ratio20"].map(
-        lambda value: _linear_score(
-            value,
-            [(0.0, 10), (0.8, 10), (1.0, 40), (1.2, 60), (1.5, 80), (2.0, 100)],
+    if optimize_latency:
+        b60 = df["breakout60"].to_numpy(dtype=bool, copy=False)
+        b20 = df["breakout20"].to_numpy(dtype=bool, copy=False)
+        c60 = df["cross_above_ma60"].to_numpy(dtype=bool, copy=False)
+        hl = df["higher_low"].to_numpy(dtype=bool, copy=False)
+        close = df["adj_close"].to_numpy(dtype=float, copy=False)
+        ph20 = df["prev_high20"].to_numpy(dtype=float, copy=False)
+        slope = df["ma20_slope5"].to_numpy(dtype=float, copy=False)
+        prev_slope = df["ma20_slope5_lag5"].to_numpy(dtype=float, copy=False)
+        ma60 = df["ma60"].to_numpy(dtype=float, copy=False)
+        ma20 = df["ma20"].to_numpy(dtype=float, copy=False)
+        cl5 = df["adj_close_lag5"].to_numpy(dtype=float, copy=False)
+        m60l5 = df["ma60_lag5"].to_numpy(dtype=float, copy=False)
+        ar = df["amount_ratio20"].to_numpy(dtype=float, copy=False)
+        hl_pct = (
+            _num(df["higher_low_pct"]).to_numpy(dtype=float, copy=False)
+            if "higher_low_pct" in df.columns
+            else np.full(len(df), np.nan, dtype=float)
         )
-    )
-    df["higher_low_score"] = df.apply(_higher_low_score, axis=1)
-    df["volatility_structure_score"] = df.apply(_volatility_structure_score, axis=1)
+        atr = df["atr20_pct"].to_numpy(dtype=float, copy=False)
+        q40 = df["atr20_pct_q40"].to_numpy(dtype=float, copy=False)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            ratio = np.where(
+                (~np.isnan(close)) & (~np.isnan(ph20)) & (ph20 != 0.0), close / ph20, np.nan
+            )
+            df["breakout_score"] = np.select(
+                [b60, b20, ratio >= 0.98, ratio >= 0.95], [100.0, 85.0, 60.0, 30.0], default=0.0
+            )
+            df["ma20_turn_score"] = np.select(
+                [
+                    np.isnan(slope),
+                    (~np.isnan(prev_slope)) & (prev_slope < 0) & (slope >= 0),
+                    slope > 0.002,
+                    (np.abs(slope) <= 0.002) & (np.isnan(prev_slope) | (slope > prev_slope)),
+                    slope < -0.002,
+                ],
+                [0.0, 100.0, 80.0, 50.0, 0.0],
+                default=30.0,
+            )
+            above_ma60 = (~np.isnan(close)) & (~np.isnan(ma60)) & (close > ma60)
+            crossed_5d = above_ma60 & (~np.isnan(cl5)) & (~np.isnan(m60l5)) & (cl5 <= m60l5)
+            above_ma20 = (~np.isnan(close)) & (~np.isnan(ma20)) & (close > ma20) & (slope > 0)
+            df["ma_recovery_score"] = np.select(
+                [c60, crossed_5d, above_ma60, above_ma20], [100.0, 85.0, 70.0, 60.0], default=0.0
+            )
+            df["volume_confirmation_score"] = np.select(
+                [
+                    np.isnan(ar),
+                    ar <= 0.8,
+                    ar <= 1.0,
+                    ar <= 1.2,
+                    ar <= 1.5,
+                    ar <= 2.0,
+                ],
+                [
+                    np.nan,
+                    10.0,
+                    10.0 + ((ar - 0.8) / (1.0 - 0.8)) * (40.0 - 10.0),
+                    40.0 + ((ar - 1.0) / (1.2 - 1.0)) * (60.0 - 40.0),
+                    60.0 + ((ar - 1.2) / (1.5 - 1.2)) * (80.0 - 60.0),
+                    80.0 + ((ar - 1.5) / (2.0 - 1.5)) * (100.0 - 80.0),
+                ],
+                default=100.0,
+            )
+            df["higher_low_score"] = np.select(
+                [
+                    hl & (~np.isnan(hl_pct)) & (hl_pct >= 0.05),
+                    hl,
+                    np.isnan(hl_pct) | (hl_pct >= -0.02),
+                ],
+                [100.0, 75.0, 40.0],
+                default=0.0,
+            )
+            bad_v = np.isnan(atr) | np.isnan(q40)
+            df["volatility_structure_score"] = np.select(
+                [bad_v, (atr <= q40) & b20, atr <= q40, b20],
+                [50.0, 85.0, 70.0, 60.0],
+                default=50.0,
+            )
+    else:
+        df["breakout_score"] = df.apply(_breakout_score, axis=1)
+        df["ma20_turn_score"] = df.apply(_ma20_turn_score, axis=1)
+        df["ma_recovery_score"] = df.apply(_ma_recovery_score, axis=1)
+        df["volume_confirmation_score"] = df["amount_ratio20"].map(
+            lambda value: _linear_score(
+                value,
+                [(0.0, 10), (0.8, 10), (1.0, 40), (1.2, 60), (1.5, 80), (2.0, 100)],
+            )
+        )
+        df["higher_low_score"] = df.apply(_higher_low_score, axis=1)
+        df["volatility_structure_score"] = df.apply(_volatility_structure_score, axis=1)
 
     df["rps20_delta5_score"] = (
         df["rps20_delta5"].groupby(df["trade_date"]).rank(pct=True, method="average") * 100
@@ -520,16 +600,24 @@ def calculate_stock_states(
     start: date,
     end: date,
     config: TrendConfig,
+    optimize_latency: bool = False,
 ) -> pd.DataFrame:
     if factors.empty:
         return pd.DataFrame()
 
     df = _prepare_factors(factors)
-    df = _calculate_scores(df)
-    df = _merge_context(df, market, sector_members, sector_factors)
-    df = df[(df["trade_date"] >= start) & (df["trade_date"] <= end)].copy()
-    if df.empty:
-        return pd.DataFrame()
+    if optimize_latency:
+        df = df[(df["trade_date"] >= start) & (df["trade_date"] <= end)].copy()
+        if df.empty:
+            return pd.DataFrame()
+        df = _calculate_scores(df, optimize_latency=True)
+        df = _merge_context(df, market, sector_members, sector_factors)
+    else:
+        df = _calculate_scores(df)
+        df = _merge_context(df, market, sector_members, sector_factors)
+        df = df[(df["trade_date"] >= start) & (df["trade_date"] <= end)].copy()
+        if df.empty:
+            return pd.DataFrame()
 
     previous_by_code: dict[str, tuple[str | None, int | None]] = {}
     if not previous_states.empty:
@@ -540,23 +628,23 @@ def calculate_stock_states(
             previous_by_code[row["ts_code"]] = (row.get("state"), row.get("state_day_count"))
 
     output_rows = []
-    for current_date in sorted(df["trade_date"].unique()):
-        day = df[df["trade_date"] == current_date].sort_values("ts_code")
-        for _, row in day.iterrows():
-            previous_state, previous_count = previous_by_code.get(row["ts_code"], (None, None))
+    if optimize_latency:
+        ordered = df.sort_values(["trade_date", "ts_code"], kind="mergesort")
+        for row in ordered.to_dict("records"):
+            code = row["ts_code"]
+            previous_state, previous_count = previous_by_code.get(code, (None, None))
             raw_state, raw_reasons = _raw_state(row, config)
             state, reasons, fast_transition = _apply_transition(
                 raw_state, raw_reasons, previous_state, previous_count, config
             )
             is_new_state = previous_state != state
             state_day_count = (previous_count or 0) + 1 if previous_state == state else 1
-            row = row.copy()
             row["state"] = state
             opportunity_score = _opportunity_score(row)
             output_rows.append(
                 {
-                    "trade_date": current_date,
-                    "ts_code": row["ts_code"],
+                    "trade_date": row["trade_date"],
+                    "ts_code": code,
                     "algo_version": config.algo_version,
                     "previous_state": previous_state,
                     "state": state,
@@ -572,7 +660,41 @@ def calculate_stock_states(
                     "reason_codes": reasons,
                 }
             )
-            previous_by_code[row["ts_code"]] = (state, state_day_count)
+            previous_by_code[code] = (state, state_day_count)
+    else:
+        for current_date in sorted(df["trade_date"].unique()):
+            day = df[df["trade_date"] == current_date].sort_values("ts_code")
+            for _, row in day.iterrows():
+                previous_state, previous_count = previous_by_code.get(row["ts_code"], (None, None))
+                raw_state, raw_reasons = _raw_state(row, config)
+                state, reasons, fast_transition = _apply_transition(
+                    raw_state, raw_reasons, previous_state, previous_count, config
+                )
+                is_new_state = previous_state != state
+                state_day_count = (previous_count or 0) + 1 if previous_state == state else 1
+                row = row.copy()
+                row["state"] = state
+                opportunity_score = _opportunity_score(row)
+                output_rows.append(
+                    {
+                        "trade_date": current_date,
+                        "ts_code": row["ts_code"],
+                        "algo_version": config.algo_version,
+                        "previous_state": previous_state,
+                        "state": state,
+                        "state_day_count": state_day_count,
+                        "is_new_state": is_new_state,
+                        "right_side_score": row["right_side_score"],
+                        "trend_score": row["trend_score"],
+                        "opportunity_score": opportunity_score,
+                        "primary_sector_id": row.get("primary_sector_id"),
+                        "sector_heat": row.get("sector_heat"),
+                        "market_score": row.get("market_score"),
+                        "fast_transition": fast_transition,
+                        "reason_codes": reasons,
+                    }
+                )
+                previous_by_code[row["ts_code"]] = (state, state_day_count)
 
     return pd.DataFrame(output_rows).replace({np.nan: None})
 

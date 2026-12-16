@@ -48,6 +48,8 @@ class Settings(BaseSettings):
     source_verify_optimization_enabled: bool = False
     # FACTOR-06 candidate lookup plan stabilization (opt-in, off by default until verified).
     publication_candidate_lookup_optimization_enabled: bool = False
+    # FACTOR-08 recalculation latency optimization (opt-in, off by default until verified).
+    recalculation_latency_optimization_enabled: bool = False
     model_config = SettingsConfigDict(
         env_file=ROOT_DIR / ".env",
         env_file_encoding="utf-8",

@@ -240,6 +240,7 @@ def configure(args, environ):
     cpu_mode = getattr(args, "factor_cpu_opt", None)
     reuse_mode = getattr(args, "factor_input_reuse_opt", None)
     lookup_mode = getattr(args, "candidate_lookup_opt", None)
+    recalc_mode = getattr(args, "recalc_latency_opt", None)
     if opt_mode is not None:
         require(opt_mode in {"OFF", "ON"}, "F02_EXECUTION_CONFIG")
         require(type(args.implementation_sha) is str
@@ -249,14 +250,35 @@ def configure(args, environ):
         require(environ.get("SOURCE_VERIFY_OPTIMIZATION_ENABLED") == expected_env,
                 "F02_EXECUTION_CONFIG")
     else:
-        require(cpu_mode is None and reuse_mode is None and lookup_mode is None,
-                "F02_EXECUTION_CONFIG")
+        require(
+            cpu_mode is None and reuse_mode is None and lookup_mode is None
+            and recalc_mode is None,
+            "F02_EXECUTION_CONFIG",
+        )
         require(args.implementation_sha == BASE, "F02_BUSINESS_BASE")
     require((args.stocks, args.months) in SCALES, "F02_SCALE")
     require(args.arm in ARMS, "F02_ARM")
     require(args.run_id and str(UUID(args.run_id)) == args.run_id, "F02_RUN_ID")
     require(args.supervisor_lease is not None, "F02_SUPERVISOR_REQUIRED")
-    if lookup_mode is not None:
+    if recalc_mode is not None:
+        require(
+            recalc_mode in {"OFF", "ON"} and opt_mode == "ON" and cpu_mode == "ON"
+            and reuse_mode == "OFF" and lookup_mode == "OFF",
+            "F02_EXECUTION_CONFIG",
+        )
+        require(args.arm == "cpu", "F02_EXECUTION_CONFIG")
+        require(environ.get("FACTOR_CPU_OPTIMIZATION_ENABLED") == "true", "F02_EXECUTION_CONFIG")
+        require(environ.get("FACTOR_INPUT_REUSE_ENABLED") == "false", "F02_EXECUTION_CONFIG")
+        require(
+            environ.get("PUBLICATION_CANDIDATE_LOOKUP_OPTIMIZATION_ENABLED") == "false",
+            "F02_EXECUTION_CONFIG",
+        )
+        expected_recalc_env = "true" if recalc_mode == "ON" else "false"
+        require(
+            environ.get("RECALCULATION_LATENCY_OPTIMIZATION_ENABLED") == expected_recalc_env,
+            "F02_EXECUTION_CONFIG",
+        )
+    elif lookup_mode is not None:
         require(lookup_mode in {"OFF", "ON"} and opt_mode == "ON"
                 and cpu_mode == "ON" and reuse_mode == "OFF",
                 "F02_EXECUTION_CONFIG")

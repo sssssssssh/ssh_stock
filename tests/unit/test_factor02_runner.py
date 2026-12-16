@@ -229,7 +229,7 @@ class CurrentSourceContractTests(unittest.TestCase):
         )
 
         contract = json.loads(
-            Path("docs/acceptance/factor02_safety_ast_contract_v14.json").read_text(
+            Path("docs/acceptance/factor02_safety_ast_contract_v15.json").read_text(
                 encoding="utf-8"
             )
         )
@@ -262,7 +262,7 @@ class CurrentSourceContractTests(unittest.TestCase):
         from scripts import factor02_cpd_admission as admission
 
         latest = json.loads(
-            Path("docs/acceptance/factor02_measurement_sources_v24.json").read_text(
+            Path("docs/acceptance/factor02_measurement_sources_v25.json").read_text(
                 encoding="utf-8"
             )
         )

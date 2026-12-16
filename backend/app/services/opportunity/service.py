@@ -48,6 +48,9 @@ class OpportunityService:
         algo_version: str | None = None,
         calc_run_id: uuid.UUID | None = None,
     ) -> int:
+        from app.services.calculation_policy import recalc_latency_opt_enabled
+
+        optimize_latency = recalc_latency_opt_enabled(self.settings)
         version = algo_version or self.settings.algo_version
         lookback_start = start - timedelta(days=190)
         strategy_hash = analysis_strategy_hash(self.settings.strategy)
@@ -92,6 +95,7 @@ class OpportunityService:
             algo_version=version,
             config=OpportunityConfig.from_dict(self.settings.opportunity_config),
             market_trade_dates=market_trade_dates,
+            optimize_latency=optimize_latency,
         )
         metadata = calculation_metadata(
             config=self.settings.opportunity_config,

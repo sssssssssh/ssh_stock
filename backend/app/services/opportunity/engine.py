@@ -73,10 +73,11 @@ def calculate_opportunities(
     algo_version: str,
     config: OpportunityConfig,
     market_trade_dates: list[date] | None = None,
+    optimize_latency: bool = False,
 ) -> pd.DataFrame:
     if states.empty or factors.empty:
         return pd.DataFrame()
-    values = _prepare_factor_context(factors)
+    values = _prepare_factor_context(factors, optimize_latency=optimize_latency)
     state_values = states.copy()
     state_values["trade_date"] = pd.to_datetime(state_values["trade_date"]).dt.date
     values = values.merge(state_values, on=["trade_date", "ts_code"], how="inner")
@@ -90,7 +91,39 @@ def calculate_opportunities(
         values["market_score"] = np.nan
 
     open_dates = market_trade_dates or sorted(factors["trade_date"].unique())
-    values = _left_scores(values, config, open_dates)
+    values = _left_scores(values, config, open_dates, optimize_latency=optimize_latency)
+    columns = [
+        "trade_date",
+        "ts_code",
+        "algo_version",
+        "state",
+        "previous_state",
+        "state_day_count",
+        "left_reversal_score",
+        "left_reversal_new",
+        "right_side_score",
+        "trend_score",
+        "trend_rank_score",
+        "position_score",
+        "extension_risk",
+        "market_score",
+        "industry_sector_id",
+        "industry_heat",
+        "industry_lifecycle",
+        "primary_theme_code",
+        "primary_theme_name",
+        "primary_theme_heat",
+        "primary_theme_lifecycle",
+        "hot_theme_count",
+        "context_score",
+        "opportunity_stage",
+        "opportunity_score",
+        "reason_codes",
+    ]
+    if optimize_latency:
+        values = values[(values["trade_date"] >= start) & (values["trade_date"] <= end)].copy()
+        if values.empty:
+            return pd.DataFrame(columns=columns)
     values = _industry_context(values, sector_members, sector_factors)
     values = _theme_context(values, themes, theme_members, theme_factors)
     values["context_score"] = _weighted_available(
@@ -120,39 +153,17 @@ def calculate_opportunities(
     values["reason_codes"] = values.apply(_reason_codes, axis=1)
     values["algo_version"] = algo_version
 
-    output = values[(values["trade_date"] >= start) & (values["trade_date"] <= end)].copy()
-    columns = [
-        "trade_date",
-        "ts_code",
-        "algo_version",
-        "state",
-        "previous_state",
-        "state_day_count",
-        "left_reversal_score",
-        "left_reversal_new",
-        "right_side_score",
-        "trend_score",
-        "trend_rank_score",
-        "position_score",
-        "extension_risk",
-        "market_score",
-        "industry_sector_id",
-        "industry_heat",
-        "industry_lifecycle",
-        "primary_theme_code",
-        "primary_theme_name",
-        "primary_theme_heat",
-        "primary_theme_lifecycle",
-        "hot_theme_count",
-        "context_score",
-        "opportunity_stage",
-        "opportunity_score",
-        "reason_codes",
-    ]
+    output = (
+        values
+        if optimize_latency
+        else values[(values["trade_date"] >= start) & (values["trade_date"] <= end)].copy()
+    )
     return output[columns].replace({np.nan: None, np.inf: None, -np.inf: None})
 
 
-def _prepare_factor_context(factors: pd.DataFrame) -> pd.DataFrame:
+def _prepare_factor_context(
+    factors: pd.DataFrame, *, optimize_latency: bool = False
+) -> pd.DataFrame:
     values = factors.copy()
     boolean_columns = {"eligible", "higher_low", "cross_above_ma20", "cross_above_ma60"}
     numeric_columns = {
@@ -170,11 +181,16 @@ def _prepare_factor_context(factors: pd.DataFrame) -> pd.DataFrame:
     values["return20_lag5"] = grouped["return20"].shift(5)
     values["ma20_slope_prev"] = grouped["ma20_slope5"].shift(1)
     values["left_previous"] = np.nan
-    values["atr_percentile60"] = grouped["atr20_pct"].transform(
-        lambda series: series.rolling(60, min_periods=10).apply(
-            lambda window: pd.Series(window).rank(pct=True).iloc[-1], raw=False
+    if optimize_latency:
+        values["atr_percentile60"] = grouped["atr20_pct"].transform(
+            lambda series: series.rolling(60, min_periods=10).rank(pct=True, method="average")
         )
-    )
+    else:
+        values["atr_percentile60"] = grouped["atr20_pct"].transform(
+            lambda series: series.rolling(60, min_periods=10).apply(
+                lambda window: pd.Series(window).rank(pct=True).iloc[-1], raw=False
+            )
+        )
     for column in ("rps20_delta5", "rps60_delta5"):
         values[f"{column}_rank"] = values.groupby("trade_date")[column].rank(pct=True) * 100
     return values
@@ -184,20 +200,94 @@ def _left_scores(
     values: pd.DataFrame,
     config: OpportunityConfig,
     market_trade_dates: list[date],
+    *,
+    optimize_latency: bool = False,
 ) -> pd.DataFrame:
     values = values.sort_values(["ts_code", "trade_date"]).copy()
     eligible = values["eligible"].fillna(False) & values["state"].isin(["S1", "S2"])
-    values["stabilization"] = values.apply(_stabilization, axis=1)
-    values["ma20_turn"] = values.apply(_ma20_turn, axis=1)
-    values["higher_low_score"] = values.apply(_higher_low, axis=1)
+    if optimize_latency:
+        n = len(values)
+
+        def _fcol(name: str) -> np.ndarray:
+            if name not in values.columns:
+                return np.full(n, np.nan, dtype=float)
+            return values[name].to_numpy(dtype=float, copy=False)
+
+        def _bcol(name: str) -> np.ndarray:
+            if name not in values.columns:
+                return np.zeros(n, dtype=bool)
+            return values[name].fillna(False).to_numpy(dtype=bool, copy=False)
+
+        dd = _fcol("drawdown_high60")
+        ret20 = _fcol("return20")
+        ret20_lag = _fcol("return20_lag5")
+        slope = _fcol("ma20_slope5")
+        slope_prev = _fcol("ma20_slope_prev")
+        hl = _bcol("higher_low")
+        hl_pct = _fcol("higher_low_pct")
+        c60 = _bcol("cross_above_ma60")
+        c20 = _bcol("cross_above_ma20")
+        close = _fcol("adj_close")
+        ma20 = _fcol("ma20")
+        ratio = _fcol("amount_ratio20")
+        with np.errstate(divide="ignore", invalid="ignore"):
+            base_dd = np.select(
+                [dd > -0.05, dd > -0.08, dd >= -0.30, dd >= -0.45],
+                [30.0, 60.0, 100.0, 80.0],
+                default=40.0,
+            )
+            bonus = np.where(
+                ret20 > ret20_lag,
+                np.minimum(20.0, np.maximum(5.0, (ret20 - ret20_lag) * 200.0)),
+                0.0,
+            )
+            values["stabilization"] = np.where(
+                ~np.isnan(dd), np.minimum(100.0, base_dd + bonus), 0.0
+            )
+            values["ma20_turn"] = np.select(
+                [
+                    np.isnan(slope),
+                    (~np.isnan(slope_prev)) & (slope_prev < 0) & (slope >= 0),
+                    slope > 0,
+                    (~np.isnan(slope_prev)) & (slope > slope_prev) & (slope >= -0.01),
+                ],
+                [0.0, 100.0, 75.0, 80.0],
+                default=np.maximum(0.0, 30.0 + slope * 1000.0),
+            )
+            values["higher_low_score"] = np.where(
+                hl,
+                np.where((~np.isnan(hl_pct)) & (hl_pct >= 0.05), 100.0, 80.0),
+                np.where((~np.isnan(hl_pct)) & (hl_pct >= -0.02), 40.0, 0.0),
+            )
+            bad_ma = np.isnan(close) | np.isnan(ma20) | (ma20 == 0.0)
+            dist = np.where(bad_ma, np.nan, close / ma20 - 1.0)
+            values["price_recovery"] = np.select(
+                [c60, c20, bad_ma, dist > 0, dist >= -0.03],
+                [100.0, 85.0, 0.0, 70.0, 55.0],
+                default=20.0,
+            )
+            values["volume_structure"] = np.select(
+                [
+                    np.isnan(ratio),
+                    c20 & (ratio >= 1.0) & (ratio <= 1.8),
+                    (ratio >= 0.6) & (ratio <= 1.0),
+                    ratio > 2.5,
+                ],
+                [0.0, 100.0, 80.0, 40.0],
+                default=60.0,
+            )
+    else:
+        values["stabilization"] = values.apply(_stabilization, axis=1)
+        values["ma20_turn"] = values.apply(_ma20_turn, axis=1)
+        values["higher_low_score"] = values.apply(_higher_low, axis=1)
+        values["price_recovery"] = values.apply(_price_recovery, axis=1)
+        values["volume_structure"] = values.apply(_volume_structure, axis=1)
     values["rps_recovery"] = (
         0.50 * values["rps20"].fillna(0)
         + 0.30 * values["rps20_delta5_rank"].fillna(0)
         + 0.20 * values["rps60_delta5_rank"].fillna(0)
     )
-    values["price_recovery"] = values.apply(_price_recovery, axis=1)
     values["volatility_contraction"] = values["atr_percentile60"].map(_atr_score)
-    values["volume_structure"] = values.apply(_volume_structure, axis=1)
     component_map = {
         "stabilization": "stabilization",
         "ma20_turn": "ma20_turn",

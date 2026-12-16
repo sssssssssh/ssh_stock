@@ -28,8 +28,8 @@ HISTORICAL_PINNED_SOURCES = {
         "c3c0e620825c8cdd0e0ab822687f89b6be65044e97166adf05eb2d60b61319e2",
     "scripts/business_recalc_measure.py": HISTORICAL_EXECUTOR_SHA256,
 }
-SOURCE_CONTRACT_VERSION = 'factor02.measurement-sources.v24'
-EXECUTOR_SHA256 = '99e831a4c4d6f080ddfe23ad12202226ddc5b5451711bb93b04159d0a539b275'
+SOURCE_CONTRACT_VERSION = 'factor02.measurement-sources.v25'
+EXECUTOR_SHA256 = '7789532785e51b8ec4c7f9315bb30f73f0dc8ea8db82f6674816b13a6f2b3d12'
 HISTORICAL_V2_PINNED_SOURCES = {
     "scripts/factor02_measurement.py":
         "a50de7e9254bf217e3bc85c197dd01e383caaacfebc0f586dad00b008c67d63b",
@@ -212,21 +212,21 @@ HISTORICAL_V13_PINNED_SOURCES = {
 }
 PINNED_SOURCES = {
     'scripts/factor02_measurement.py':
-        'ce7b78ccad51c81e1b4c3ce3b01835bf2c20c0170b678ec0441813465e983968',
+        '73bf2455a103731464f5880aa1777c581ba4299a9bbc737c1e90aaceb53fe935',
     'scripts/factor02_supervisor.py':
-        'ea3fc8b494852d7c54b35478dbef70a42a57db28410cf41fc67d92cc5768b25f',
+        '43f6f08a0ab94a5b352ec836eb99ce7e3bae467928fdeef68519a87b8941f9b3',
     'scripts/business_recalc_measure.py':
-        '99e831a4c4d6f080ddfe23ad12202226ddc5b5451711bb93b04159d0a539b275',
+        '7789532785e51b8ec4c7f9315bb30f73f0dc8ea8db82f6674816b13a6f2b3d12',
     'scripts/factor02_runtime_contract.py':
-        '41e025805c0d5f0ae6165efc39f5f1cb0e5fc80ff536eb012853e9af8a756d85',
+        '8364fff9f31e2282ccdc7cca430646d34ae7a9ccc5bf011fcc3a2ca68f7567b4',
     'scripts/business_sql_snapshot.py':
         '04c2807b8de90f862df15b6db740b9c13e4c0f6c6427c89778fe562528af2593',
     'scripts/v14_test_database.py':
         '5a7edc5707b5b21a97e711d043dbcff082739699376be88955f74c6c3625f1ca',
     'scripts/factor02_wave_launcher.py':
-        '211185532d27dcaa10c958c09a009cabe98a69c6b4184dd77ef5c7132735a332',
+        '072f1dd9dc1a0c0fb96db4b5a3cd13ccba92bd1671ff96cd9a0a38019e9fe59c',
     'scripts/factor02_runner.py':
-        '0f61c703e1e15f1e5b1b3b98477dcd1296c1cc76a6d85cdb936a5bcdd1b5d91f',
+        'de0c153064ed678949c4a0e0aa4bcf1853a3b5c980df39757a2e8a8343422981',
 }
 
 

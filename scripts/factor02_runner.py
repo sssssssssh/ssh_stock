@@ -168,7 +168,7 @@ def main(argv=None):
         "mode",
         choices=(
             "smoke", "baseline", "factor03-compare", "factor04-compare",
-            "factor05-compare", "factor06-compare",
+            "factor05-compare", "factor06-compare", "factor08-compare",
         ),
     )
     parser.add_argument("--vhdx", type=Path, required=True, help="actual configured Docker disk")

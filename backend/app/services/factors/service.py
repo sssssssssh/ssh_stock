@@ -37,12 +37,17 @@ class FactorService:
         self.input_window = None
 
     def recalc(self, start: date, end: date, calc_run_id: uuid.UUID | None = None) -> int:
-        from app.services.calculation_policy import active_policy, effective_flag
+        from app.services.calculation_policy import (
+            active_policy,
+            effective_flag,
+            recalc_latency_opt_enabled,
+        )
 
         policy = active_policy.get()
         if policy is not None:
             policy.verify_source(caller="factor_recalc", refresh_git=False)
         optimize_cpu = effective_flag(self.settings, "factor_cpu_optimization_enabled")
+        optimize_latency = recalc_latency_opt_enabled(self.settings)
         lookback_start = start - timedelta(days=430)
         if self.input_window is not None:
             self.input_window.prepare(lookback_start, end)
@@ -69,6 +74,7 @@ class FactorService:
             config=config,
             trade_status=trade_status,
             optimize_cpu=optimize_cpu,
+            optimize_latency=optimize_latency,
             # Cancellation/ownership checks apply even when every optimization is off.
             check_cancelled=checkpoint,
         )

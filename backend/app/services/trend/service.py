@@ -48,6 +48,9 @@ class TrendService:
         algo_version: str | None = None,
         calc_run_id: uuid.UUID | None = None,
     ) -> dict[str, int]:
+        from app.services.calculation_policy import recalc_latency_opt_enabled
+
+        optimize_latency = recalc_latency_opt_enabled(self.settings)
         version = algo_version or self.settings.algo_version
         run_id = calc_run_id
         lookback_start = start - timedelta(days=180)
@@ -67,6 +70,7 @@ class TrendService:
             start=start,
             end=end,
             config=config,
+            optimize_latency=optimize_latency,
         )
         state_metadata = calculation_metadata(
             config=analysis_strategy_config(self.settings.strategy),
