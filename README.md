@@ -1601,7 +1601,9 @@ curl http://127.0.0.1:9034/health
 
 正常健康响应包含 `{"status":"ok","database":"ok"}`。当前 Compose 只管理应用服务，数据库由外部 PostgreSQL 提供。
 
-本地非 Docker 开发仍可使用 `requirements-dev.txt`；可复现部署和 CI 使用固定版本的 `requirements.lock`。GitHub Actions 会在 PostgreSQL 17 service 中执行实际迁移、完整 pytest、ruff，以及 `frontend` 的 `npm ci` 和 `npm run build`。
+本地非 Docker 开发使用 `requirements-dev.txt`。Docker 镜像安装 `requirements-runtime.lock`，它复用 CI 和历史性能验收的 `requirements.lock`，并补齐 Tushare 1.4.29 导入时需要的 `six`。镜像构建时会以应用用户导入 Tushare，无需 Token 或数据库连接。
+
+GitHub Actions 会在 PostgreSQL 17 service 中执行实际迁移、完整 pytest、ruff，以及 `frontend` 的 `npm ci` 和 `npm run build`。
 
 ## Phase 7 部署加固进度（2026-09-15）
 

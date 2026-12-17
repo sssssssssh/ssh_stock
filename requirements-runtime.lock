@@ -1,0 +1,3 @@
+-r requirements.lock
+# tushare 1.4.29 imports six in trader.py without declaring it as a dependency.
+six==1.17.0
