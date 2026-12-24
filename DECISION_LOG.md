@@ -1,3 +1,14 @@
+## DEC-20261224-FACTOR09-CLOSEOUT：FACTOR-09 工程成果收口入库，停止 FETCH-01 实体查找分支深挖并转向常规热点
+
+- 日期/来源：2026-12-24；负责人明确批准执行 FACTOR-09 工程收口与提交推送。
+- 收口范围与代码基线：代码主提交 `b1922ec63b1db7bfcfc9cdd94ef3a34faeb791df` 与诊断时钟隔离修复提交 **`d163a78221c2fcb0b06f4e04b41deef1a01c34bc`**，合同接续至 [r1_current_business_sources_v10.json](docs/acceptance/r1_current_business_sources_v10.json)（`execution_authorized=false`，历史 `r1 v2..v9`、`factor02 v1..v26`、`AST v1..v16` 原字节不变）。四条 GitHub Actions CI 全部 `attempt 1 SUCCESS`（Main [51584162177](https://github.com/sssssssssh/ssh_stock/actions/runs/51584162177)、A4-1 [51584162525](https://github.com/sssssssssh/ssh_stock/actions/runs/51584162525)、A4-2 [51584162189](https://github.com/sssssssssh/ssh_stock/actions/runs/51584162189)、Publication V1.3 [51584162342](https://github.com/sssssssssh/ssh_stock/actions/runs/51584162342)）。
+- 保留的工程能力：取消请求防阻塞（`CANCEL-LOCK-01` HTTP 409 忙态合同与前端适配）、执行诊断与原子发布精确归因（隔离诊断时钟与预算 `monotonic()`）、`data_publication.py` 强类型/PostgreSQL `int4`/`int8` 范围/载荷/SQL `CASE` 短路键校验加固（PG17 12/12 反例与 19/19 全生命周期通过）、本地 Docker 开发编排。
+- 关键性能取舍：FETCH-01-R5 隔离 PG17 80 股双向配对首次测得双臂常规场景差值——`publication_entity_lookup_optimization_enabled` 在尖峰场景省 `-27.9407 s (-46.38%)`，但常规场景仅省 `-0.4978 s (-1.49%)` 且整库 `blks_hit` 微增 `+0.68%`。决定停止在 `FETCH-01` 实体查找单分支继续投入，仅保留代码作为默认 `False` 的尾延迟护盾；全部 11 项优化/诊断开关继续保持默认 `False`。
+- 未闭环边界：历史 4 次发布超时与 1 次范围核对超时继续 OPEN；百万行 / 1-3-12 月 `-30%` 正式性能合同继续 `PERFORMANCE_OPEN`；用户现场配置继续 `UNKNOWN`；不授权生产启用、全市场实验或对外部署。
+- 下一阶段方向：（1）在获准范围内只读核验用户现场配置与历史发布超时日志，评估已 12/12 验收的 F03+F04+F08（累计 `-65.6%`）落地可行性；（2）立项 `FACTOR-10` 攻克常规场景 TOP 瓶颈（`raw_prerequisites.query` 272 次 SQL 批量化、全作业 Python GC gen2 `3.48 s` 与 `factors.compute.compute` `4.81 s`）。详见 [BIZ_PERF_FACTOR_09_CLOSEOUT.md](docs/acceptance/BIZ_PERF_FACTOR_09_CLOSEOUT.md#factor09-closeout-01-result)。
+
+---
+
 ## DEC-20261117-005：R5 PG17 基线执行证据独立核验通过，进入 R5-R1 交叉验证
 
 - 日期：2026-11-17。R5 原始回执与证据已存在于 `docs/acceptance/FACTOR_RECOVERY_05_PG17_ISOLATED_01/`，evidence captured_at_utc=`2026-11-17T01:31:21.961230+00:00`。

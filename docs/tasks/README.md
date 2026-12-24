@@ -1,3 +1,15 @@
+<a id="factor09-closeout-01-current"></a>
+
+# 当前任务入口：FACTOR-09 工程与可靠性收口完成（4/4 CI 全绿），待启动下一阶段
+
+唯一任务：**BIZ-PERF-FACTOR-09**。当前子任务 **BIZ-PERF-FACTOR-09-CLOSEOUT-01**。验收报告：[FACTOR-09 收口验收](../acceptance/BIZ_PERF_FACTOR_09_CLOSEOUT.md#factor09-closeout-01-result)，当前事实：[PROJECT_STATUS](../../PROJECT_STATUS.md#factor09-closeout-01-current)，决策记录：[DECISION_LOG](../../DECISION_LOG.md#dec-20261224-factor09-closeout)。
+
+最终代码基线 SHA `d163a78221c2fcb0b06f4e04b41deef1a01c34bc`（主体提交 `b1922ec6` + 诊断时钟隔离修复 `d163a782`；R1 `v10` 接续，历史合同原字节不变，全部 11 项优化/诊断开关默认 `False`）取得四条 GitHub Actions CI `attempt 1 SUCCESS`（Main `51584162177`、A4-1 `51584162525`、A4-2 `51584162189`、Publication V1.3 `51584162342`）。已完成取消防阻塞、原子发布精确归因、`data_publication` 强类型/`int4`/`int8` 范围/载荷/SQL `CASE` 短路键校验加固及本地 Docker 编排入库；停止 `FETCH-01` 实体查找分支继续深挖（常规 80 股 `-1.49%`、尖峰 `-46.38%`）。
+
+下一步由负责人确认启动：（1）F03/F04/F08 现场配置核验与历史 4 次发布超时归因；或（2）立项 `FACTOR-10` 攻克常规场景 TOP 瓶颈（`raw_prerequisites.query` 批量化、Python GC gen2、`factors.compute.compute`）。`PERFORMANCE_OPEN`、`S3/S4 BLOCKED`、`W05 HOLD_REAL_EXECUTION`、`C2 NOT_ADMITTED`、`R1 V4–V10 execution_authorized=false` 保持。
+
+## 历史任务与接续原文（非当前指针）
+
 <a id="factor08-r1-review-fix-01-current"></a>
 
 # 当前任务入口：FACTOR-08-R1 独立审阅整改（P0-1/P0-2/P1）完成，待复审

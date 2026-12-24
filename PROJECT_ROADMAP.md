@@ -1,3 +1,14 @@
+# 当前阶段：FACTOR-09 工程与可靠性收口完成（4/4 CI 全绿），转向高 ROI 双轨攻坚
+
+当前收口基线 SHA `d163a78221c2fcb0b06f4e04b41deef1a01c34bc`（4/4 GitHub Actions CI `attempt 1 SUCCESS`，R1 `v10` 接续，生产默认开关全部保持 `False`），唯一事实见 [PROJECT_STATUS](PROJECT_STATUS.md#factor09-closeout-01-current) 与 [BIZ_PERF_FACTOR_09_CLOSEOUT](docs/acceptance/BIZ_PERF_FACTOR_09_CLOSEOUT.md#factor09-closeout-01-result)。本阶段已将取消防阻塞（`CANCEL-LOCK-01`）、原子发布语句级归因、`data_publication` 强类型/`int4`/`int8` 范围/载荷/SQL `CASE` 短路键校验加固及默认关闭的实体查找护盾洁净入库，并通过 FETCH-01-R5 80 股双向配对证实实体查找在常规场景仅省 `-1.49%`（尖峰省 `-46.38%`），据此正式停止实体查找单分支继续投入。
+
+后续路线（按 ROI 排序）：
+1. **高确定性收益落地评估**：在获准范围内只读核查本地业务环境配置与历史 4 次发布超时 / 1 次范围核对超时日志，评估分步核验已 12/12 验收的 **F03 + F04 + F08**（Medium 累计 `-65.6%`）的安全启用与回退方案。
+2. **新性能专项 `FACTOR-10`（攻克常规场景 TOP 瓶颈）**：按 R5 常规 32.9 s 归因，优先推进低风险高收益的 **`raw_prerequisites.query` 272 次 SQL 批量化**（`1.80 s`），随后开展 **全作业 Python GC gen2（`3.48 s`）与 `factors.compute.compute`（`4.81 s`）对象生命周期/计算热点专项优化**，以及 `stock_factor_daily.store` 写入优化。
+3. **长期正式容量验收**：在常规热点优化落地后，规划百万行 1/3/12 月 `-30%` 长期性能合同验收（当前仍 `PERFORMANCE_OPEN`）。`S3/S4 BLOCKED`、`W05 HOLD_REAL_EXECUTION`、`C2 NOT_ADMITTED`、`R1 V4–V10 execution_authorized=false`。
+
+## 上轮路线图快照（以下保留原时间语境）
+
 # 当前阶段：FACTOR-08-R1 独立审阅整改（P0-1/P0-2/P1）完成，待复审
 
 当前子任务 [BIZ-PERF-FACTOR-08-R1-REVIEW-FIX-01](docs/tasks/BIZ-PERF-FACTOR-08-R1-REVIEW-FIX-01.md)，唯一事实见 [PROJECT_STATUS](PROJECT_STATUS.md#factor08-r1-review-fix-01-current)。代码修复 SHA `f9c78234a29e2d64fd2b76d318ddcc521b46cc3f`（`v26`/`AST v16`，`R1 v9` 与全部历史合同原字节不变，生产默认开关全部保持 `False`）完成三项独立审阅整改：（1）P0-1 修复 `factor02_runner.py:build_plan()` 按模式分派 `factor08_business_sources_verified`（宿主机 `680 passed`）；（2）P0-2 修复 `factors/engine.py:_max_drawdown60_output_only()` 非有限值 `+inf`/`-inf`/`NaN` `np.isfinite(window).all()` 边界（锁定 App 容器 `pandas 3.0.5 / numpy 2.3.3` `42 passed`，`check_exact=True`）；（3）P1 只读复算 Wave `c4b47157` 撤回 PG CPU `+21.82%` 累计口径并明确共享 PG `memory.peak` 不可独立判定。本轮未启动新 12-Arm 正式实验，保留 FACTOR-08 既有 12/12 成果（Small `-17.70%` / Medium `-23.50%`）。

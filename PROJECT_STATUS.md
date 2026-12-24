@@ -1,3 +1,17 @@
+<a id="factor09-closeout-01-current"></a>
+
+# 空间：FACTOR-09 工程与可靠性成果收口入库（4/4 CI 全绿，生产默认开关全 `False`），转向 F03/F04/F08 现场评估与 FACTOR-10 常规热点
+
+唯一任务：**BIZ-PERF-FACTOR-09**。当前子任务 **BIZ-PERF-FACTOR-09-CLOSEOUT-01**；当前状态 **`FACTOR09_ENGINEERING_CLOSEOUT_COMPLETE / CI_4_OF_4_SUCCESS / PRODUCTION_SWITCHES_FALSE`**。只在 `master` 工作。
+
+承接 `FACTOR-08-R1`（`9d23e1f7`）。本阶段最终代码基线 SHA：**`d163a78221c2fcb0b06f4e04b41deef1a01c34bc`**（前序主体提交 `b1922ec63b1db7bfcfc9cdd94ef3a34faeb791df`，补齐诊断时钟与发布预算 `monotonic()` 隔离；全部 11 项优化/诊断开关默认均保持 **`False`**，零迁移/索引/策略公式改动）。合同接续至 [R1 v10](docs/acceptance/r1_current_business_sources_v10.json)（`execution_authorized=false`），历史 `r1 v2..v9`、`factor02 v1..v26`、`AST v1..v16` 原字节不变。`d163a782` 四条 GitHub Actions CI 全部 **`attempt 1 SUCCESS`**：Main [51584162177](https://github.com/sssssssssh/ssh_stock/actions/runs/51584162177)（`47m 35s`）、A4-1 [51584162525](https://github.com/sssssssssh/ssh_stock/actions/runs/51584162525)、A4-2 [51584162189](https://github.com/sssssssssh/ssh_stock/actions/runs/51584162189)（`7m 50s`）、Publication V1.3 [51584162342](https://github.com/sssssssssh/ssh_stock/actions/runs/51584162342)。文档提交与代码 SHA 分开验收，不追填自身 SHA。
+
+- **已落库并验证通过的工程能力**：（1）`CANCEL-LOCK-01` 取消请求防阻塞（有界锁等待 + HTTP 409 忙态合同 + 前端适配）；（2）原子发布精确语句级归因与未确认提交防误报 `PUBLISHED`；（3）`data_publication.py` 强类型/`int4`/`int8` 范围/载荷/SQL `CASE` 短路键校验加固（隔离 PG17 12/12 反例与 19/19 完整生产发布/取消回滚/异常拒绝生命周期通过，保留合法旧空键墓碑）；（4）本地 Docker 开发编排（`docker-compose.local.yml`、`docs/runbooks/local_docker.md`）。
+- **FETCH-01-R5 性能定论（停止该分支继续投入）**：隔离 PG17 80 股双向配对首次测得常规场景差值——`publication_entity_lookup_optimization_enabled` 在尖峰对照省 **`-27.9407 s (-46.38%)`**，但双臂常规对照仅省 **`-0.4978 s (-1.49%)`**（整库 `blks_hit +0.68%` 触发原严门禁止步）。保留其作为默认 `False` 的尾延迟护盾代码，不再推进 R6/160 股。
+- **四项独立结论与未闭环项**：代码保留=`YES`、实验通过=`NO`、正式达标=`NO`、生产启用=`NO`；历史 4 次发布超时与 1 次范围核对超时继续 OPEN，用户现场状态仍 `UNKNOWN`，百万行 1/3/12 月 `-30%` 长期合同仍 `PERFORMANCE_OPEN`。`S3/S4 BLOCKED`、`W05 HOLD_REAL_EXECUTION`、`C2 NOT_ADMITTED`、`R1 V4–V10 execution_authorized=false`。入口：[收口验收报告](docs/acceptance/BIZ_PERF_FACTOR_09_CLOSEOUT.md#factor09-closeout-01-result)、[决策日志](DECISION_LOG.md#dec-20261224-factor09-closeout)、[路线图](PROJECT_ROADMAP.md)、[交接](docs/NEW_AGENT_HANDOFF.md)。
+
+## 历史状态与接续记录（以下不是当前执行指针）
+
 <a id="factor08-r1-review-fix-01-current"></a>
 
 # 空间：FACTOR-08-R1 独立审阅整改（P0-1/P0-2/P1）完成，历史 12/12 成果保留，待复审
