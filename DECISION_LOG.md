@@ -1,3 +1,5 @@
+<a id="dec-20261224-factor09-closeout"></a>
+
 ## DEC-20261224-FACTOR09-CLOSEOUT：FACTOR-09 工程成果收口入库，停止 FETCH-01 实体查找分支深挖并转向常规热点
 
 - 日期/来源：2026-12-24；负责人明确批准执行 FACTOR-09 工程收口与提交推送。
