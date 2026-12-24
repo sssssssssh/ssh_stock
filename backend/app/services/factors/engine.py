@@ -251,98 +251,193 @@ def calculate_stock_factors(
     for col in ["open", "high", "low", "close"]:
         df[f"adj_{col}"] = df[col] * df["adj_factor"]
 
-    group = df.groupby("ts_code", group_keys=False)
-    for window in config.ma_windows:
-        df[f"ma{window}"] = group["adj_close"].transform(
-            lambda s, w=window: s.rolling(w, min_periods=w).mean()
-        )
-
-    for window in config.return_windows:
-        df[f"return{window}"] = group["adj_close"].transform(lambda s, w=window: s / s.shift(w) - 1)
-
-    df["ma20_slope5"] = group["ma20"].transform(lambda s: (s / s.shift(5) - 1) / 5)
-    df["ma60_slope10"] = group["ma60"].transform(lambda s: (s / s.shift(10) - 1) / 10)
-
-    prev_close = group["adj_close"].shift(1)
-    tr = pd.concat(
-        [
-            df["adj_high"] - df["adj_low"],
-            (df["adj_high"] - prev_close).abs(),
-            (df["adj_low"] - prev_close).abs(),
-        ],
-        axis=1,
-    ).max(axis=1)
-    df["atr20"] = tr.groupby(df["ts_code"]).transform(
-        lambda s: s.rolling(config.atr_window, min_periods=config.atr_window).mean()
-    )
-    df["atr20_pct"] = _safe_divide(df["atr20"], df["adj_close"])
-
-    df["amount_ma20"] = group["amount"].transform(lambda s: s.rolling(20, min_periods=20).mean())
-    df["amount_ratio20"] = _safe_divide(df["amount"], df["amount_ma20"])
-
-    for window in (20, 60, 120):
-        df[f"prev_high{window}"] = group["adj_high"].transform(
-            lambda s, w=window: s.shift(1).rolling(w, min_periods=w).max()
-        )
-    for window in (20, 60):
-        df[f"low{window}"] = group["adj_low"].transform(
-            lambda s, w=window: s.rolling(w, min_periods=w).min()
-        )
-
-    df["breakout20"] = df["adj_close"] > df["prev_high20"]
-    df["breakout60"] = df["adj_close"] > df["prev_high60"]
-    df["cross_above_ma20"] = (df["adj_close"] > df["ma20"]) & (
-        group["adj_close"].shift(1) <= group["ma20"].shift(1)
-    )
-    df["cross_above_ma60"] = (df["adj_close"] > df["ma60"]) & (
-        group["adj_close"].shift(1) <= group["ma60"].shift(1)
-    )
-
-    low20 = (
-        df["low20"]
-        if optimize_latency
-        else group["adj_low"].transform(lambda s: s.rolling(20, min_periods=20).min())
-    )
-    prior_low40 = group["adj_low"].transform(
-        lambda s: s.shift(20).rolling(40, min_periods=40).min()
-    )
-    df["higher_low"] = low20 > prior_low40
-    df["higher_low_pct"] = low20 / prior_low40 - 1
-
-    df["drawdown_high60"] = df["adj_close"] / group["adj_close"].transform(
-        lambda s: s.rolling(60, min_periods=60).max()
-    ) - 1
-    df["drawdown_high120"] = df["adj_close"] / group["adj_close"].transform(
-        lambda s: s.rolling(120, min_periods=120).max()
-    ) - 1
     if optimize_latency:
+        # df is already sorted by ["ts_code", "trade_date"] with contiguous RangeIndex,
+        # so sort=False groupby rolling/shift runs in Cython without per-stock Python lambdas.
+        group = df.groupby("ts_code", sort=False, group_keys=False)
+        for window in config.ma_windows:
+            df[f"ma{window}"] = (
+                group["adj_close"].rolling(window, min_periods=window).mean().to_numpy()
+            )
+
+        for window in config.return_windows:
+            df[f"return{window}"] = df["adj_close"] / group["adj_close"].shift(window) - 1
+
+        df["ma20_slope5"] = (df["ma20"] / group["ma20"].shift(5) - 1) / 5
+        df["ma60_slope10"] = (df["ma60"] / group["ma60"].shift(10) - 1) / 10
+
+        prev_close = group["adj_close"].shift(1)
+        tr = pd.concat(
+            [
+                df["adj_high"] - df["adj_low"],
+                (df["adj_high"] - prev_close).abs(),
+                (df["adj_low"] - prev_close).abs(),
+            ],
+            axis=1,
+        ).max(axis=1)
+        df["atr20"] = (
+            tr.groupby(df["ts_code"], sort=False)
+            .rolling(config.atr_window, min_periods=config.atr_window)
+            .mean()
+            .to_numpy()
+        )
+        df["atr20_pct"] = _safe_divide(df["atr20"], df["adj_close"])
+
+        df["amount_ma20"] = group["amount"].rolling(20, min_periods=20).mean().to_numpy()
+        df["amount_ratio20"] = _safe_divide(df["amount"], df["amount_ma20"])
+
+        shifted_high = group["adj_high"].shift(1)
+        sh_group = shifted_high.groupby(df["ts_code"], sort=False)
+        for window in (20, 60, 120):
+            df[f"prev_high{window}"] = (
+                sh_group.rolling(window, min_periods=window).max().to_numpy()
+            )
+        for window in (20, 60):
+            df[f"low{window}"] = (
+                group["adj_low"].rolling(window, min_periods=window).min().to_numpy()
+            )
+
+        df["breakout20"] = df["adj_close"] > df["prev_high20"]
+        df["breakout60"] = df["adj_close"] > df["prev_high60"]
+        df["cross_above_ma20"] = (df["adj_close"] > df["ma20"]) & (
+            prev_close <= group["ma20"].shift(1)
+        )
+        df["cross_above_ma60"] = (df["adj_close"] > df["ma60"]) & (
+            prev_close <= group["ma60"].shift(1)
+        )
+
+        low20 = df["low20"]
+        prior_low40 = (
+            group["adj_low"]
+            .shift(20)
+            .groupby(df["ts_code"], sort=False)
+            .rolling(40, min_periods=40)
+            .min()
+            .to_numpy()
+        )
+        df["higher_low"] = low20 > prior_low40
+        df["higher_low_pct"] = low20 / prior_low40 - 1
+
+        df["drawdown_high60"] = (
+            df["adj_close"] / group["adj_close"].rolling(60, min_periods=60).max().to_numpy() - 1
+        )
+        df["drawdown_high120"] = (
+            df["adj_close"] / group["adj_close"].rolling(120, min_periods=120).max().to_numpy() - 1
+        )
         df["max_drawdown60"] = _max_drawdown60_output_only(
             df, start, end, optimize_cpu=optimize_cpu
         )
+        checkpoint()
+
+        daily_abs_path = group["adj_close"].pct_change().abs()
+        path20 = pd.Series(
+            daily_abs_path.groupby(df["ts_code"], sort=False).rolling(20).sum().to_numpy(),
+            index=df.index,
+        )
+        df["trend_efficiency20"] = _safe_divide(df["return20"].abs(), path20).clip(0, 1)
+
+        df = _assign_eligibility(df, config, optimize_cpu=optimize_cpu)
+        checkpoint()
+
+        for window in config.rps_windows:
+            ret_col = f"return{window}"
+            rps_col = f"rps{window}"
+            eligible_returns = df[ret_col].where(df["eligible"])
+            df[rps_col] = (
+                eligible_returns.groupby(df["trade_date"]).rank(pct=True, method="average") * 100
+            )
+
+        df["rps20_delta5"] = df["rps20"] - group["rps20"].shift(5)
+        df["rps60_delta5"] = df["rps60"] - group["rps60"].shift(5)
     else:
+        group = df.groupby("ts_code", group_keys=False)
+        for window in config.ma_windows:
+            df[f"ma{window}"] = group["adj_close"].transform(
+                lambda s, w=window: s.rolling(w, min_periods=w).mean()
+            )
+
+        for window in config.return_windows:
+            df[f"return{window}"] = group["adj_close"].transform(
+                lambda s, w=window: s / s.shift(w) - 1
+            )
+
+        df["ma20_slope5"] = group["ma20"].transform(lambda s: (s / s.shift(5) - 1) / 5)
+        df["ma60_slope10"] = group["ma60"].transform(lambda s: (s / s.shift(10) - 1) / 10)
+
+        prev_close = group["adj_close"].shift(1)
+        tr = pd.concat(
+            [
+                df["adj_high"] - df["adj_low"],
+                (df["adj_high"] - prev_close).abs(),
+                (df["adj_low"] - prev_close).abs(),
+            ],
+            axis=1,
+        ).max(axis=1)
+        df["atr20"] = tr.groupby(df["ts_code"]).transform(
+            lambda s: s.rolling(config.atr_window, min_periods=config.atr_window).mean()
+        )
+        df["atr20_pct"] = _safe_divide(df["atr20"], df["adj_close"])
+
+        df["amount_ma20"] = group["amount"].transform(
+            lambda s: s.rolling(20, min_periods=20).mean()
+        )
+        df["amount_ratio20"] = _safe_divide(df["amount"], df["amount_ma20"])
+
+        for window in (20, 60, 120):
+            df[f"prev_high{window}"] = group["adj_high"].transform(
+                lambda s, w=window: s.shift(1).rolling(w, min_periods=w).max()
+            )
+        for window in (20, 60):
+            df[f"low{window}"] = group["adj_low"].transform(
+                lambda s, w=window: s.rolling(w, min_periods=w).min()
+            )
+
+        df["breakout20"] = df["adj_close"] > df["prev_high20"]
+        df["breakout60"] = df["adj_close"] > df["prev_high60"]
+        df["cross_above_ma20"] = (df["adj_close"] > df["ma20"]) & (
+            group["adj_close"].shift(1) <= group["ma20"].shift(1)
+        )
+        df["cross_above_ma60"] = (df["adj_close"] > df["ma60"]) & (
+            group["adj_close"].shift(1) <= group["ma60"].shift(1)
+        )
+
+        low20 = group["adj_low"].transform(lambda s: s.rolling(20, min_periods=20).min())
+        prior_low40 = group["adj_low"].transform(
+            lambda s: s.shift(20).rolling(40, min_periods=40).min()
+        )
+        df["higher_low"] = low20 > prior_low40
+        df["higher_low_pct"] = low20 / prior_low40 - 1
+
+        df["drawdown_high60"] = df["adj_close"] / group["adj_close"].transform(
+            lambda s: s.rolling(60, min_periods=60).max()
+        ) - 1
+        df["drawdown_high120"] = df["adj_close"] / group["adj_close"].transform(
+            lambda s: s.rolling(120, min_periods=120).max()
+        ) - 1
         df["max_drawdown60"] = group["adj_close"].transform(
             lambda s: s.rolling(60, min_periods=60).apply(
-                _max_drawdown_array if optimize_cpu else _max_drawdown, raw=optimize_cpu)
+                _max_drawdown_array if optimize_cpu else _max_drawdown, raw=optimize_cpu
+            )
         )
-    checkpoint()
+        checkpoint()
 
-    daily_abs_path = group["adj_close"].pct_change().abs()
-    path20 = daily_abs_path.groupby(df["ts_code"]).transform(lambda s: s.rolling(20).sum())
-    df["trend_efficiency20"] = _safe_divide(df["return20"].abs(), path20).clip(0, 1)
+        daily_abs_path = group["adj_close"].pct_change().abs()
+        path20 = daily_abs_path.groupby(df["ts_code"]).transform(lambda s: s.rolling(20).sum())
+        df["trend_efficiency20"] = _safe_divide(df["return20"].abs(), path20).clip(0, 1)
 
-    df = _assign_eligibility(df, config, optimize_cpu=optimize_cpu)
-    checkpoint()
+        df = _assign_eligibility(df, config, optimize_cpu=optimize_cpu)
+        checkpoint()
 
-    for window in config.rps_windows:
-        ret_col = f"return{window}"
-        rps_col = f"rps{window}"
-        eligible_returns = df[ret_col].where(df["eligible"])
-        df[rps_col] = (
-            eligible_returns.groupby(df["trade_date"]).rank(pct=True, method="average") * 100
-        )
+        for window in config.rps_windows:
+            ret_col = f"return{window}"
+            rps_col = f"rps{window}"
+            eligible_returns = df[ret_col].where(df["eligible"])
+            df[rps_col] = (
+                eligible_returns.groupby(df["trade_date"]).rank(pct=True, method="average") * 100
+            )
 
-    df["rps20_delta5"] = group["rps20"].transform(lambda s: s - s.shift(5))
-    df["rps60_delta5"] = group["rps60"].transform(lambda s: s - s.shift(5))
+        df["rps20_delta5"] = group["rps20"].transform(lambda s: s - s.shift(5))
+        df["rps60_delta5"] = group["rps60"].transform(lambda s: s - s.shift(5))
 
     if index_daily is not None and not index_daily.empty:
         benchmark = index_daily[index_daily["ts_code"] == benchmark_code].copy()
