@@ -9,6 +9,7 @@ import re
 from datetime import UTC, date, datetime
 from functools import lru_cache
 from time import monotonic
+from time import monotonic as _diag_monotonic
 from uuid import UUID
 
 from sqlalchemy import Integer, MetaData, String, func, select, text, tuple_, update
@@ -1381,7 +1382,7 @@ def finish_publication(db, job, status):
     _set_pub_ctx("verify_candidate")
     progress = ProgressStep("publication.verify", "validate")
     progress.report("query", log=True)
-    t_verify = monotonic()
+    t_verify = _diag_monotonic() if diag is not None else 0.0
     try:
         if getattr(current, "ab_public_read_evidence", None):
             from app.repositories.ab_merge_read import verify_public_read_evidence
@@ -1398,7 +1399,7 @@ def finish_publication(db, job, status):
                 operation="verify_candidate",
                 table_name=None,
                 remaining_budget_ms_before=None,
-                elapsed_ms=(monotonic() - t_verify) * 1000.0,
+                elapsed_ms=(_diag_monotonic() - t_verify) * 1000.0,
                 row_count=None,
                 outcome="error",
                 sqlstate=safe_code,
@@ -1409,7 +1410,7 @@ def finish_publication(db, job, status):
             operation="verify_candidate",
             table_name=None,
             remaining_budget_ms_before=None,
-            elapsed_ms=(monotonic() - t_verify) * 1000.0,
+            elapsed_ms=(_diag_monotonic() - t_verify) * 1000.0,
             row_count=None,
             outcome="ok",
             sqlstate=None,
@@ -1436,6 +1437,8 @@ def finish_publication(db, job, status):
 
     def budget():
         remaining = deadline_ms - int((monotonic() - started) * 1000)
+        if "publication_failure_context" in db.info:
+            db.info["publication_failure_context"]["remaining_budget_ms_before"] = remaining
         if remaining <= 0:
             raise ValueError("PUBLICATION_TIME_BUDGET_EXCEEDED")
         db.execute(
@@ -1444,26 +1447,29 @@ def finish_publication(db, job, status):
         return remaining
 
     def run_pub_op(op_name, table_name, fn, *, use_budget=True, row_count_fn=None):
-        rem_before = deadline_ms - int((monotonic() - started) * 1000)
+        rem_before = None
         _set_pub_ctx(op_name, table_name, rem_before)
-        op_started = monotonic()
+        op_started = _diag_monotonic() if diag is not None else 0.0
         try:
             if use_budget:
                 rem_before = budget()
-                db.info["publication_failure_context"]["remaining_budget_ms_before"] = rem_before
             res = fn()
         except BaseException as exc:
             code = getattr(getattr(exc, "orig", None), "sqlstate", None)
             safe_code = (
                 code if isinstance(code, str) and len(code) == 5 and code.isalnum() else None
             )
-            db.info["publication_failure_context"]["sqlstate"] = safe_code
+            ctx = db.info.get("publication_failure_context")
+            if isinstance(ctx, dict):
+                ctx["sqlstate"] = safe_code
+                if rem_before is None:
+                    rem_before = ctx.get("remaining_budget_ms_before")
             if diag is not None:
                 diag.record_publication_statement(
                     operation=op_name,
                     table_name=table_name,
                     remaining_budget_ms_before=rem_before,
-                    elapsed_ms=(monotonic() - op_started) * 1000.0,
+                    elapsed_ms=(_diag_monotonic() - op_started) * 1000.0,
                     row_count=None,
                     outcome="error",
                     sqlstate=safe_code,
@@ -1475,7 +1481,7 @@ def finish_publication(db, job, status):
                 operation=op_name,
                 table_name=table_name,
                 remaining_budget_ms_before=rem_before,
-                elapsed_ms=(monotonic() - op_started) * 1000.0,
+                elapsed_ms=(_diag_monotonic() - op_started) * 1000.0,
                 row_count=cnt,
                 outcome="ok",
                 sqlstate=None,
@@ -1520,7 +1526,7 @@ def finish_publication(db, job, status):
         ledger.state = "ABORTED"
         db.add(ledger)
         return {"state": "NO_CHANGES", "identity": str(current.job_id)}
-    _set_pub_ctx("row_budget_check", None, deadline_ms - int((monotonic() - started) * 1000))
+    _set_pub_ctx("row_budget_check", None, None)
     if total > int(scheduler_setting("data_publish_max_rows", 10000000)):
         raise ValueError("PUBLICATION_ROW_BUDGET_EXCEEDED")
     progress = ProgressStep("publication.tables", "publish", total_rows=total,
