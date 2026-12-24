@@ -1,0 +1,88 @@
+name: ssh_stock_local
+
+# Start with: docker compose --env-file .env.local -f docker-compose.local.yml up -d --build
+# The database address is fixed to the Compose network, independent of cloud URLs.
+x-app: &app
+  image: ssh-stock-local-app:local
+  build:
+    context: .
+  env_file: .env.local
+  environment:
+    DATABASE_URL: postgresql+psycopg://stock_local:${POSTGRES_PASSWORD:?Local password required}@postgres:5432/stock_db_local
+    TZ: Asia/Shanghai
+
+x-runtime: &runtime
+  <<: *app
+  depends_on:
+    migration:
+      condition: service_completed_successfully
+  restart: unless-stopped
+
+services:
+  postgres:
+    image: postgres:17-bookworm
+    environment:
+      POSTGRES_USER: stock_local
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Local password required}
+      POSTGRES_DB: stock_db_local
+      TZ: Asia/Shanghai
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    shm_size: 256mb
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U stock_local -d stock_db_local"]
+      interval: 5s
+      timeout: 4s
+      retries: 24
+    restart: unless-stopped
+    stop_grace_period: 60s
+
+  migration:
+    <<: *app
+    command: python -m alembic upgrade head
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  backend:
+    <<: *runtime
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000
+    ports:
+      - "127.0.0.1:9034:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
+      interval: 10s
+      timeout: 6s
+      retries: 12
+      start_period: 10s
+
+  worker:
+    <<: *runtime
+    command: python -m app.cli worker
+    stop_grace_period: 120s
+
+  # Startup compensation immediately queues jobs. Opt in after the first backfill.
+  scheduler:
+    <<: *runtime
+    profiles: ["scheduled"]
+    command: python -m app.cli scheduler
+
+  frontend:
+    image: ssh-stock-local-frontend:local
+    build:
+      context: ./frontend
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-5173}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "if command -v wget >/dev/null; then wget -q --spider http://127.0.0.1/; else python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1/', timeout=4)\"; fi"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+volumes:
+  pgdata:

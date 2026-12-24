@@ -50,6 +50,10 @@ class Settings(BaseSettings):
     publication_candidate_lookup_optimization_enabled: bool = False
     # FACTOR-08 recalculation latency optimization (opt-in, off by default until verified).
     recalculation_latency_optimization_enabled: bool = False
+    # FACTOR-09 B1-A trade-status candidate ANALYZE optimization (opt-in, off by default).
+    publication_candidate_analyze_enabled: bool = False
+    # FACTOR-09 FETCH-01-R1 entity_key + trade_date LATERAL OFFSET 0 optimization (opt-in, off).
+    publication_entity_lookup_optimization_enabled: bool = False
     model_config = SettingsConfigDict(
         env_file=ROOT_DIR / ".env",
         env_file_encoding="utf-8",

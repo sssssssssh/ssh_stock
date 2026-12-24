@@ -108,12 +108,20 @@ def _update_owned_data_job(db, job, *, status, step, row_count, error_message, m
 
     if workspace(db):
         db.info["calculation_job_id"] = job.id
+    if status in {"SUCCESS", "PARTIAL"}:
+        db.info.pop("publication_failure_context", None)
+        db.info.pop("terminal_failure_context", None)
+        db.info.pop("last_terminal_timing", None)
+        db.info.pop("committed_terminal_success", None)
+        db.info.pop("post_commit_observation_error", None)
     if status not in {"FAILED", "CANCELLED"}:
         checkpoint()
     values = {"last_progress_at": now}
     if status is not None:
         values["status"] = status
     publication = None
+    terminal_timing = None
+    is_root_publish = False
     if status in {"SUCCESS", "PARTIAL", "FAILED", "CANCELLED"}:
         values["finished_at"] = now
     for key, value in (("step", step), ("row_count", row_count), ("error_message", error_message)):
@@ -122,10 +130,44 @@ def _update_owned_data_job(db, job, *, status, step, row_count, error_message, m
     if metadata is not None:
         values["job_metadata"] = {**dict(job.job_metadata or {}), **metadata}
     if status in {"SUCCESS", "PARTIAL", "FAILED", "CANCELLED"}:
+        pub_started_mono = monotonic()
+        pub_started_at = datetime.now(UTC)
         publication = finish_publication(db, job, status)
-        if publication is not None:
-            values["job_metadata"] = {**dict(job.job_metadata or {}),
-                **values.get("job_metadata", {}), "publication": publication}
+        pub_finished_at = datetime.now(UTC)
+        if status in {"SUCCESS", "PARTIAL"}:
+            is_root_publish = isinstance(publication, dict) and not publication.get("parent_owned")
+            terminal_timing = {
+                "terminal_requested_at": now.isoformat(),
+                "finish_publication_started_at": (
+                    pub_started_at.isoformat() if is_root_publish else None
+                ),
+                "finish_publication_finished_at": (
+                    pub_finished_at.isoformat() if is_root_publish else None
+                ),
+                "finish_publication_elapsed_seconds": (
+                    round(monotonic() - pub_started_mono, 3) if is_root_publish else 0.0
+                ),
+                "commit_confirmed_at": None,
+                "commit_confirmation_scope": "PRE_COMMIT_DB_SNAPSHOT",
+            }
+            # Never carry tentative uncommitted PUBLISHED into failure metadata.
+            db.info["terminal_failure_context"] = {
+                "job_id": str(job.id),
+                "stage": "finalize",
+                "operation": "terminal_cas",
+                "publication_result": (
+                    "PARENT_OWNED"
+                    if isinstance(publication, dict) and publication.get("parent_owned")
+                    else "UNCOMMITTED_ROLLED_BACK"
+                ),
+            }
+        if publication is not None or terminal_timing is not None:
+            merged_meta = {**dict(job.job_metadata or {}), **values.get("job_metadata", {})}
+            if publication is not None:
+                merged_meta["publication"] = publication
+            if terminal_timing is not None:
+                merged_meta["terminal_timing"] = terminal_timing
+            values["job_metadata"] = merged_meta
     from app.services.calculation_progress import current_progress
 
     progress = current_progress.get()
@@ -145,6 +187,7 @@ def _update_owned_data_job(db, job, *, status, step, row_count, error_message, m
         values["job_metadata"] = JobRun.job_metadata.op("||")({
             **(metadata or {}),
             **({"publication": publication} if publication is not None else {}),
+            **({"terminal_timing": terminal_timing} if terminal_timing is not None else {}),
             "calculation_execution": policy.snapshot(job.id, {
                 **dict(job.job_metadata or {}), **(metadata or {})}, job.target_trade_date),
             **({"calculation_progress": snapshot} if progress is not None
@@ -171,12 +214,77 @@ def _update_owned_data_job(db, job, *, status, step, row_count, error_message, m
         raise JobOwnershipLost("JOB_OWNERSHIP_LOST")
     from app.services.performance_diagnostics import span, terminal
 
+    if status in {"SUCCESS", "PARTIAL"}:
+        db.info["terminal_failure_context"] = {
+            "job_id": str(job.id),
+            "stage": "finalize",
+            "operation": "commit",
+            "publication_result": (
+                "PARENT_OWNED"
+                if isinstance(publication, dict) and publication.get("parent_owned")
+                else "COMMIT_FAILED_ROLLED_BACK"
+            ),
+        }
+    commit_started = monotonic()
     with (span("publish.commit") if status in {"SUCCESS", "PARTIAL"}
           else span("task.finalize") if status in {"FAILED", "CANCELLED"} else nullcontext()):
         db.commit()
+    db.info.pop("terminal_failure_context", None)
+    if status in {"SUCCESS", "PARTIAL"}:
+        db.info["committed_terminal_success"] = {
+            "job_id": str(job.id),
+            "execution_token": str(execution.token),
+            "status": status,
+        }
+    if terminal_timing is not None:
+        try:
+            commit_elapsed_ms = (monotonic() - commit_started) * 1000.0
+            confirmed_timing = {
+                **terminal_timing,
+                "commit_confirmed_at": datetime.now(UTC).isoformat(),
+                "commit_elapsed_seconds": round(commit_elapsed_ms / 1000.0, 3),
+                "commit_confirmation_scope": "SESSION_CONFIRMED_AFTER_COMMIT",
+            }
+            db.info["last_terminal_timing"] = confirmed_timing
+            from app.services.execution_diagnostics import active_diagnostics
+
+            diag = active_diagnostics.get()
+            if diag is not None:
+                diag.record_publication_statement(
+                    operation="commit_confirm",
+                    table_name=None,
+                    remaining_budget_ms_before=None,
+                    elapsed_ms=commit_elapsed_ms,
+                    row_count=None,
+                    outcome="ok",
+                    sqlstate=None,
+                )
+        except Exception as obs_exc:
+            db.info["post_commit_observation_error"] = {
+                "job_id": str(job.id),
+                "operation": "post_commit_timing",
+                "error_class": type(obs_exc).__name__,
+            }
     if status in {"SUCCESS", "PARTIAL", "FAILED", "CANCELLED"}:
-        terminal(status, job.id)
-    db.refresh(job)
+        try:
+            terminal(status, job.id)
+        except Exception as obs_exc:
+            db.info["post_commit_observation_error"] = {
+                "job_id": str(job.id),
+                "operation": "post_commit_terminal",
+                "error_class": type(obs_exc).__name__,
+            }
+            raise
+    try:
+        db.refresh(job)
+    except Exception as obs_exc:
+        if status in {"SUCCESS", "PARTIAL"}:
+            db.info["post_commit_observation_error"] = {
+                "job_id": str(job.id),
+                "operation": "post_commit_refresh",
+                "error_class": type(obs_exc).__name__,
+            }
+        raise
     return job
 
 

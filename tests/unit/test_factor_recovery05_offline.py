@@ -44,36 +44,26 @@ class Progress:
 
 
 def workspace_type(previous=False):
+    from tests.unit._frozen_bf7b6a3_upsert import load_frozen_bf7b6a3_upsert_ast
+
     tree = ast.parse(SOURCE.read_bytes())
     cls = copy.deepcopy(next(n for n in tree.body if isinstance(n, ast.ClassDef)
                              and n.name == "PublicationWorkspace"))
-    names = {"register_source", "_lookup_batch", "upsert", "_store", "_store_batch"}
+    names = {
+        "register_source", "_lookup_batch", "upsert", "_store", "_store_batch",
+        "_maybe_analyze_trade_status_candidates",
+    }
     cls.body = [n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name in names]
-    assert len(cls.body) == 5
-    for method in cls.body:
+    assert len(cls.body) == 6
+    for index, method in enumerate(cls.body):
         method.decorator_list = []  # Exclude telemetry, not business instructions.
         if previous and method.name == "upsert":
-            # Undo only the later direct-JSON staging for the frozen reference.
-            for node in ast.walk(method):
-                if isinstance(node, ast.keyword) and node.arg in {"row_key", "row_data"}:
-                    assert isinstance(node.value, ast.Name)
-                    assert node.value.id == {"row_key": "key", "row_data": "final"}[node.arg]
-                    node.value = ast.Call(func=ast.Name(id="_json", ctx=ast.Load()),
-                                          args=[node.value], keywords=[])
-            batch = next(n for n in method.body if isinstance(n, ast.For))
-            rows = next(n for n in batch.body if isinstance(n, ast.For))
-            assignment = next(n for n in batch.body if isinstance(n, ast.Assign)
-                              and any(isinstance(t, ast.Name) and t.id == "updates"
-                                      for t in n.targets))
-            batch.body.remove(assignment)
-            boundary = next(n for n in rows.body if isinstance(n, ast.If)
-                            and isinstance(n.test, ast.Name) and n.test.id == "previous")
-            rows.body.insert(rows.body.index(boundary), assignment)
-            assert hashlib.sha256(ast.dump(method).encode()).hexdigest() == (
-                "083180e575856afe00b876f674e8b3cb352b1817dc5d37230eb21a8644e7e000")
+            cls.body[index] = load_frozen_bf7b6a3_upsert_ast()
     helpers = [n for n in tree.body if isinstance(n, ast.FunctionDef)
-               and n.name in {"_json", "_json_default"}]
-    assert {n.name for n in helpers} == {"_json", "_json_default"}
+               and n.name in {"_json", "_json_default", "_validate_staged_candidate_rows"}]
+    assert {n.name for n in helpers} == {
+        "_json", "_json_default", "_validate_staged_candidate_rows",
+    }
 
     def checkpoint():
         pass
@@ -83,6 +73,7 @@ def workspace_type(previous=False):
                      insert=insert, text=text, JobRun=JobRun,
                      JobOwnershipLost=JobOwnershipLost, DataPublicationRow=DataPublicationRow,
                      DataPublicationSource=DataPublicationSource, CORE={"stock_factor_daily"},
+                     CANDIDATE_ANALYZE_TARGET_TABLE="stock_trade_status_daily",
                      REGISTRY={"stock_factor_daily": StockFactorDaily},
                      KEYS={"stock_factor_daily": ("trade_date", "ts_code")})
     module = ast.Module(body=[*helpers, cls], type_ignores=[])

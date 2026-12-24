@@ -86,14 +86,182 @@ it("confirms cancellation, prevents duplicate posts, and waits for server CANCEL
   expect(currentJobs[0].status).toBe("RUNNING");
 });
 
-it("shows the real cancellation error without fabricating a terminal state", async () => {
+it.each([
+  [{ publication: { state: "PUBLISHED", identity: "pub-1" }, metadata: {} }, "任务已完成并已发布"],
+  [{ publication: { state: "NO_CHANGES", identity: "pub-1" }, metadata: {} }, "任务已完成（无发布变更）"],
+  [{ publication: { state: "ABORTED", identity: "pub-1" }, metadata: {} }, "任务已完成但未发布（候选未替换已发布结果）"],
+  [
+    { publication: { state: "ABORTED", identity: "pub-1" }, metadata: { publication: { state: "PUBLISHED" } } },
+    "发布状态存在冲突（当前为 ABORTED），请手动刷新确认"
+  ],
+  [
+    { publication: { state: "PREPARING", identity: "pub-1", parent_owned: true }, metadata: {} },
+    "子任务候选已完成，等待父任务整体发布"
+  ],
+  [{ metadata: { publication: { state: "PUBLISHED" } } }, "任务已完成并已发布"],
+  [{ metadata: {} }, "任务已完成（无发布信息）"]
+])(
+  "prioritizes top-level publication and handles conflicts for SUCCESS after JOB_ALREADY_TERMINAL (%#)",
+  async (pubPatch, expectedText) => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    await start();
+    const initialJobPolls = count("/jobs?");
+    cancellation = async () => {
+      currentJobs = [
+        {
+          ...job(),
+          status: "SUCCESS",
+          can_cancel: false,
+          ...pubPatch
+        }
+      ];
+      return {
+        ok: false,
+        status: 409,
+        json: async () => ({ detail: { code: "JOB_ALREADY_TERMINAL" } })
+      };
+    };
+    await wrapper!.findAll(".nav-button").find((button) => button.text().includes("覆盖、拉取"))!.trigger("click");
+    wrapper!.findComponent({ name: "JobCenter" }).vm.$emit("cancel", currentJobs[0].id);
+    await flushPromises();
+    expect(wrapper!.text()).toContain(expectedText);
+    expect(wrapper!.text()).not.toContain("等待当前安全点");
+    expect(count("/jobs?")).toBeGreaterThan(initialJobPolls);
+  }
+);
+
+it("does not prompt retry when refreshed RUNNING job has can_cancel=false", async () => {
+  currentJobs = [{ ...job(), can_cancel: true }];
   vi.spyOn(window, "confirm").mockReturnValue(true);
+  cancellation = async () => {
+    currentJobs = [{ ...job(), status: "RUNNING", can_cancel: false }];
+    return {
+      ok: false,
+      status: 409,
+      json: async () => ({ detail: { code: "JOB_CANCEL_BUSY", cancel_registered: false } })
+    };
+  };
   await start();
   await wrapper!.findAll(".nav-button").find((button) => button.text().includes("覆盖、拉取"))!.trigger("click");
   wrapper!.findComponent({ name: "JobCenter" }).vm.$emit("cancel", currentJobs[0].id);
   await flushPromises();
-  expect(wrapper!.text()).toContain("JOB_ALREADY_TERMINAL");
-  expect(currentJobs[0].status).toBe("RUNNING");
+  expect(wrapper!.text()).toContain("当前任务不可取消");
+  expect(wrapper!.text()).not.toContain("手动重试");
+});
+
+it("shows Chinese message when cancel directly returns JOB_EXECUTION_UNCONFIRMED", async () => {
+  currentJobs = [{ ...job(), can_cancel: true }];
+  vi.spyOn(window, "confirm").mockReturnValue(true);
+  cancellation = async () => ({
+    ok: false,
+    status: 409,
+    json: async () => ({ detail: { code: "JOB_EXECUTION_UNCONFIRMED" } })
+  });
+  await start();
+  await wrapper!.findAll(".nav-button").find((button) => button.text().includes("覆盖、拉取"))!.trigger("click");
+  wrapper!.findComponent({ name: "JobCenter" }).vm.$emit("cancel", currentJobs[0].id);
+  await flushPromises();
+  expect(wrapper!.text()).toContain("任务执行状态待确认，暂不可取消");
+  expect(wrapper!.text()).not.toContain("等待当前安全点");
+});
+
+it.each([
+  [{ status: "FAILED", can_cancel: false }, "任务已失败结束，无法取消"],
+  [{ status: "PARTIAL", can_cancel: false }, "任务已部分完成，无法取消"],
+  [{ status: "CANCELLED", can_cancel: false }, "任务已取消"],
+  [{ status: "RUNNING", can_cancel: false, execution_unconfirmed: true }, "任务执行状态待确认，暂不可取消"],
+  [{ status: "RUNNING", can_cancel: false, cancel_requested: true }, "已请求取消，等待当前安全点"]
+])(
+  "classifies refreshed state accurately after JOB_CANCEL_BUSY without misleading retry prompt",
+  async (patch, expectedText) => {
+    currentJobs = [{ ...job(), can_cancel: true }];
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    cancellation = async () => {
+      currentJobs = [{ ...job(), ...patch }];
+      return {
+        ok: false,
+        status: 409,
+        json: async () => ({ detail: { code: "JOB_CANCEL_BUSY", cancel_registered: false } })
+      };
+    };
+    await start();
+    await wrapper!.findAll(".nav-button").find((button) => button.text().includes("覆盖、拉取"))!.trigger("click");
+    wrapper!.findComponent({ name: "JobCenter" }).vm.$emit("cancel", currentJobs[0].id);
+    await flushPromises();
+    expect(wrapper!.text()).toContain(expectedText);
+    expect(wrapper!.text()).not.toContain("手动重试");
+  }
+);
+
+it("reports missing job after busy 409 refresh instead of prompting retry", async () => {
+  currentJobs = [{ ...job(), can_cancel: true }];
+  vi.spyOn(window, "confirm").mockReturnValue(true);
+  cancellation = async () => {
+    currentJobs = [];
+    return {
+      ok: false,
+      status: 409,
+      json: async () => ({ detail: { code: "JOB_CANCEL_BUSY", cancel_registered: false } })
+    };
+  };
+  await start();
+  await wrapper!.findAll(".nav-button").find((button) => button.text().includes("覆盖、拉取"))!.trigger("click");
+  wrapper!.findComponent({ name: "JobCenter" }).vm.$emit("cancel", currentJobs[0].id);
+  await flushPromises();
+  expect(wrapper!.text()).toContain("未在当前任务列表找到该任务，请手动刷新确认");
+  expect(wrapper!.text()).not.toContain("手动重试");
+});
+
+it.each(["JOB_CANCEL_BUSY", "JOB_CANCEL_LOCK_BUSY"])(
+  "shows busy Chinese message and allows manual retry without auto-loop on %s",
+  async (code) => {
+    currentJobs = [{ ...job(), can_cancel: true }];
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    cancellation = async () => ({
+      ok: false,
+      status: 409,
+      json: async () => ({
+        detail: {
+          code,
+          cancel_registered: false,
+          message: "任务正忙，取消请求尚未登记"
+        }
+      })
+    });
+    await start();
+    const initialJobPolls = count("/jobs?");
+    await wrapper!.findAll(".nav-button").find((button) => button.text().includes("覆盖、拉取"))!.trigger("click");
+    const center = wrapper!.findComponent({ name: "JobCenter" });
+    center.vm.$emit("cancel", currentJobs[0].id);
+    await flushPromises();
+    expect(count("/cancel")).toBe(1);
+    expect(wrapper!.text()).toContain("任务正忙，取消请求尚未登记，请稍后手动重试");
+    expect(wrapper!.text()).not.toContain("等待当前安全点");
+    expect(count("/jobs?")).toBeGreaterThan(initialJobPolls);
+    // Manual retry is allowed after busy finishes
+    center.vm.$emit("cancel", currentJobs[0].id);
+    await flushPromises();
+    expect(count("/cancel")).toBe(2);
+  }
+);
+
+it("shows readback failure message when refresh fails after busy 409", async () => {
+  currentJobs = [{ ...job(), can_cancel: true }];
+  vi.spyOn(window, "confirm").mockReturnValue(true);
+  await start();
+  cancellation = async () => {
+    jobRequest = async () => { throw new Error("READBACK_DOWN"); };
+    return {
+      ok: false,
+      status: 409,
+      json: async () => ({ detail: { code: "JOB_CANCEL_BUSY", cancel_registered: false } })
+    };
+  };
+  await wrapper!.findAll(".nav-button").find((button) => button.text().includes("覆盖、拉取"))!.trigger("click");
+  wrapper!.findComponent({ name: "JobCenter" }).vm.$emit("cancel", currentJobs[0].id);
+  await flushPromises();
+  expect(wrapper!.text()).toContain("取消状态回读失败，请手动刷新确认");
+  expect(wrapper!.text()).not.toContain("等待当前安全点");
 });
 
 it("refreshes coverage when an old active task exits outside recent history", async () => {

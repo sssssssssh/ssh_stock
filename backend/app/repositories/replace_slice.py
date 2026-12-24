@@ -28,16 +28,33 @@ def replace_slice_rows(
     columns = [getattr(model, name) for name in key_columns]
     progress = ProgressStep(model.__tablename__, "reconcile", total_rows=len(rows))
     progress.report("query", log=True)
-    existing_keys = {
-        tuple(row)
-        for row in db.execute(select(*columns).where(*scope_filters)).all()
-    }
-    current_keys = {
-        tuple(row[column] for column in key_columns)
-        for row in rows
-    }
-    progress.report("prepare", log=True)
-    stale_keys = existing_keys - current_keys
+    from time import monotonic
+
+    from app.services.execution_diagnostics import active_diagnostics
+
+    diag = active_diagnostics.get()
+    t_reconcile = monotonic() if diag is not None else 0.0
+    rec_error = None
+    try:
+        existing_keys = {
+            tuple(row)
+            for row in db.execute(select(*columns).where(*scope_filters)).all()
+        }
+        current_keys = {
+            tuple(row[column] for column in key_columns)
+            for row in rows
+        }
+        progress.report("prepare", log=True)
+        stale_keys = existing_keys - current_keys
+    except BaseException as exc:
+        rec_error = exc
+        raise
+    finally:
+        if diag is not None:
+            diag.record_candidate_substep(
+                model.__tablename__, "reconcile", monotonic() - t_reconcile,
+                rows=len(rows), error=rec_error,
+            )
     _delete_stale_keys(
         db,
         model,

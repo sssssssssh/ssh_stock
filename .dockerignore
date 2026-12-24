@@ -1,4 +1,6 @@
 .env
+.env.local
+data/backups/
 .git
 .github
 .idea

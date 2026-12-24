@@ -288,6 +288,12 @@ def run_recalculation(
                 f"dates={cross_table_quality.error_dates[:100]} "
                 f"datasets={cross_table_quality.error_datasets}"
             )
+        metadata = {
+            **metadata,
+            "last_completed_stage": "cross_table_quality",
+            "last_completed_start": start.isoformat(),
+            "last_completed_end": end.isoformat(),
+        }
 
         if evaluate_signals:
             metadata = {**metadata, "stage": "signal_eval", "progress_pct": 96}
@@ -302,7 +308,13 @@ def run_recalculation(
             progress.report("compute", log=True)
             signal_eval_rows = SignalEvaluationService(db).evaluate(start=start, end=end)
             progress.report("complete", advanced=True, log=True)
-            metadata["signal_eval"] = signal_eval_rows
+            metadata = {
+                **metadata,
+                "signal_eval": signal_eval_rows,
+                "last_completed_stage": "signal_eval",
+                "last_completed_start": start.isoformat(),
+                "last_completed_end": end.isoformat(),
+            }
             total_rows += signal_eval_rows["evaluated"]
 
         if dirty_ranges:
@@ -316,13 +328,72 @@ def run_recalculation(
             metadata={**metadata, "stage": "success", "progress_pct": 100},
         )
     except Exception as exc:
+        committed = (
+            db.info.pop("committed_terminal_success", None) if hasattr(db, "info") else None
+        )
+        if (
+            isinstance(committed, dict)
+            and committed.get("job_id") == str(job.id)
+            and committed.get("execution_token") == str(getattr(job, "execution_token", None))
+        ):
+            # Terminal SUCCESS is already committed for this execution identity;
+            # never mark dirty ranges failed or attempt to overwrite Job as FAILED.
+            obs_err = db.info.get("post_commit_observation_error") if hasattr(db, "info") else None
+            logger.error(
+                "recalculation post-commit observation error job_id={} op={} type={}",
+                job.id,
+                (obs_err or {}).get("operation"),
+                type(exc).__name__,
+            )
+            raise
         preserve_execution_on_disconnect(exc)
         # A disconnected transaction cannot be reused, even to record its failure.
         # Already committed stages and quality evidence are not rolled back here.
+        pub_ctx = db.info.pop("publication_failure_context", None) if hasattr(db, "info") else None
+        term_ctx = db.info.pop("terminal_failure_context", None) if hasattr(db, "info") else None
+        if isinstance(pub_ctx, dict) and pub_ctx.get("job_id") not in (None, str(job.id)):
+            pub_ctx = None
+        if isinstance(term_ctx, dict) and term_ctx.get("job_id") not in (None, str(job.id)):
+            term_ctx = None
         message = (
             database_error_summary(exc)
             if isinstance(exc, SQLAlchemyError) else str(exc)
         )
+        raw_sqlstate = getattr(getattr(exc, "orig", None), "sqlstate", None)
+        failed_sqlstate = (
+            raw_sqlstate
+            if isinstance(raw_sqlstate, str) and len(raw_sqlstate) == 5 and raw_sqlstate.isalnum()
+            else (pub_ctx or {}).get("sqlstate")
+        )
+        if isinstance(pub_ctx, dict) and pub_ctx.get("entered_publication"):
+            failed_stage = "publication"
+            failed_operation = pub_ctx.get("operation")
+            failed_table = pub_ctx.get("table_name")
+            publication_result = pub_ctx.get("publication_result", "ABORTED")
+        elif isinstance(term_ctx, dict):
+            failed_stage = term_ctx.get("stage", "finalize")
+            failed_operation = term_ctx.get("operation")
+            failed_table = term_ctx.get("table_name")
+            publication_result = term_ctx.get("publication_result")
+        else:
+            failed_stage = metadata.get("stage")
+            failed_operation = None
+            failed_table = None
+            publication_result = None
+        if publication_result == "PUBLISHED":
+            publication_result = "UNCOMMITTED_ROLLED_BACK"
+        failure_meta = {
+            **metadata,
+            "failed_stage": failed_stage,
+            "stage": "failed",
+            **({"failed_operation": failed_operation} if failed_operation is not None else {}),
+            **({"failed_table": failed_table} if failed_table is not None else {}),
+            **({"failed_sqlstate": failed_sqlstate} if failed_sqlstate is not None else {}),
+            **(
+                {"publication_result": publication_result}
+                if publication_result is not None else {}
+            ),
+        }
         try:
             db.rollback()
             if dirty_ranges:
@@ -330,7 +401,7 @@ def run_recalculation(
             update_job(
                 db, job, status="FAILED", step="recalculation failed",
                 error_message=message, row_count=total_rows,
-                metadata={**metadata, "failed_stage": metadata.get("stage"), "stage": "failed"},
+                metadata=failure_meta,
             )
         except SQLAlchemyError as recording_error:
             # The database may still be offline. Preserve the first exception;

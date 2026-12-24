@@ -53,10 +53,11 @@ def test_f06_new_job_persists_lookup_opt_in_v3_record(lookup_opt):
     policy = cp.ExecutionPolicy.freeze(job, s, source=_src())
 
     rec = job.job_metadata["calculation_execution"]
-    assert rec["schema_version"] == cp.EXECUTION_SCHEMA_V4
+    assert rec["schema_version"] == cp.EXECUTION_SCHEMA_V5
     assert rec["source_verify_optimization_enabled"] is True
     assert rec["publication_candidate_lookup_optimization_enabled"] is lookup_opt
     assert rec["recalculation_latency_optimization_enabled"] is False
+    assert rec["publication_candidate_analyze_enabled"] is False
     assert policy._candidate_lookup_optimized is lookup_opt
     assert policy.record == rec
 

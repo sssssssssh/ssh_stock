@@ -1,10 +1,13 @@
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
+from time import monotonic
 from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import desc, func, select
+from sqlalchemy import desc, func, select, text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.api.v1.common import clamp_limit, clamp_offset, envelope, scalar_count
@@ -21,10 +24,11 @@ from app.services.dirty import (
     unresolved_dirty_ranges,
 )
 from app.services.job_guard import (
+    INGESTION_ADVISORY_LOCK_KEY,
     INGESTION_JOB_TYPES,
     ActiveIngestionJobError,
     QueueCapacityError,
-    _acquire_ingestion_advisory_lock,
+    _acquire_ingestion_advisory_lock,  # noqa: F401
     create_queued_ingestion_job,
     scheduler_setting,
 )
@@ -37,6 +41,8 @@ from app.services.portfolio.backtest_application import (
 from app.services.trading_calendar_guard import TradingCalendarError, require_recalculation_days
 
 router = APIRouter()
+CANCEL_ROW_LOCK_TIMEOUT_MS = 250
+CANCEL_BUSY_MESSAGE = "任务正忙，取消请求尚未登记"
 CANCELLABLE_RUNNING_JOB_TYPES = {
     *INGESTION_JOB_TYPES,
     "backfill",
@@ -44,6 +50,180 @@ CANCELLABLE_RUNNING_JOB_TYPES = {
     "RESEARCH_EVAL",
     "portfolio_backtest",
 }
+
+
+class _CancelBudgetExhausted(Exception):
+    """Internal signal when shared cancel lock wait budget is exhausted."""
+
+
+@dataclass(frozen=True)
+class _CancelLockBudget:
+    max_budget_ms: int
+    deadline: float
+    stmt_timeout_ms: int
+    is_postgres: bool
+
+
+def _is_lock_not_available(exc: BaseException) -> bool:
+    orig = getattr(exc, "orig", exc)
+    code = getattr(orig, "sqlstate", None) or getattr(orig, "pgcode", None)
+    return code == "55P03"
+
+
+def _parse_pg_timeout_ms(raw: Any) -> int | None:
+    if raw is None:
+        return None
+    text_val = str(raw).strip().lower()
+    if not text_val or text_val == "0":
+        return None
+    units = (
+        ("ms", 1),
+        ("min", 60_000),
+        ("s", 1_000),
+        ("h", 3_600_000),
+        ("d", 86_400_000),
+    )
+    for suffix, mult in units:
+        if text_val.endswith(suffix):
+            num = text_val[: -len(suffix)].strip()
+            if num.isdigit():
+                val = int(num) * mult
+                return val if val > 0 else None
+            return None
+    if text_val.isdigit():
+        val = int(text_val)
+        return val if val > 0 else None
+    return None
+
+
+def _init_cancel_lock_budget(
+    db: Session,
+    max_ms: int = CANCEL_ROW_LOCK_TIMEOUT_MS,
+) -> _CancelLockBudget:
+    get_bind = getattr(db, "get_bind", None)
+    bind = get_bind() if callable(get_bind) else None
+    is_pg = bind is not None and bind.dialect.name == "postgresql"
+    default_stmt_ms = int(scheduler_setting("data_statement_timeout_ms", 300000))
+    if not is_pg:
+        return _CancelLockBudget(
+            max_budget_ms=max_ms,
+            deadline=monotonic() + max_ms / 1000.0,
+            stmt_timeout_ms=default_stmt_ms,
+            is_postgres=False,
+        )
+    existing_lock_raw = db.execute(text("SELECT current_setting('lock_timeout')")).scalar()
+    existing_stmt_raw = db.execute(text("SELECT current_setting('statement_timeout')")).scalar()
+    existing_lock_ms = _parse_pg_timeout_ms(existing_lock_raw)
+    existing_stmt_ms = _parse_pg_timeout_ms(existing_stmt_raw)
+    budget_ms = max_ms if existing_lock_ms is None else min(existing_lock_ms, max_ms)
+    stmt_ms = (
+        default_stmt_ms
+        if existing_stmt_ms is None
+        else min(existing_stmt_ms, default_stmt_ms)
+    )
+    return _CancelLockBudget(
+        max_budget_ms=budget_ms,
+        deadline=monotonic() + budget_ms / 1000.0,
+        stmt_timeout_ms=stmt_ms,
+        is_postgres=True,
+    )
+
+
+def _apply_remaining_cancel_lock_timeout(
+    db: Session,
+    budget: _CancelLockBudget,
+) -> int | None:
+    if not budget.is_postgres:
+        return None
+    remaining_ms = int((budget.deadline - monotonic()) * 1000)
+    if remaining_ms <= 0:
+        raise _CancelBudgetExhausted()
+    target_ms = min(remaining_ms, budget.max_budget_ms)
+    db.execute(
+        text("SELECT set_config('lock_timeout', :timeout_ms, true)"),
+        {"timeout_ms": f"{target_ms}ms"},
+    )
+    return target_ms
+
+
+def _acquire_cancel_advisory_lock(db: Session, budget: _CancelLockBudget) -> None:
+    if not budget.is_postgres:
+        return
+    db.execute(
+        text("SELECT set_config('statement_timeout', :stmt_ms, true)"),
+        {"stmt_ms": f"{budget.stmt_timeout_ms}ms"},
+    )
+    _apply_remaining_cancel_lock_timeout(db, budget)
+    db.execute(
+        select(func.pg_advisory_xact_lock(INGESTION_ADVISORY_LOCK_KEY))
+    ).scalar_one()
+
+
+def _cap_cancel_row_lock_timeout(
+    db: Session,
+    max_ms: int = CANCEL_ROW_LOCK_TIMEOUT_MS,
+) -> int | None:
+    """Backward-compatible helper capping PostgreSQL lock_timeout without widening."""
+    get_bind = getattr(db, "get_bind", None)
+    bind = get_bind() if callable(get_bind) else None
+    if bind is None or bind.dialect.name != "postgresql":
+        return None
+    existing_raw = db.execute(text("SELECT current_setting('lock_timeout')")).scalar()
+    existing_ms = _parse_pg_timeout_ms(existing_raw)
+    target_ms = max_ms if existing_ms is None else min(existing_ms, max_ms)
+    db.execute(
+        text("SELECT set_config('lock_timeout', :timeout_ms, true)"),
+        {"timeout_ms": f"{target_ms}ms"},
+    )
+    return target_ms
+
+
+def _handle_cancel_lock_contention(
+    db: Session,
+    job_id: UUID,
+    *,
+    stage: str,
+    cause: BaseException,
+) -> dict[str, Any]:
+    """Roll back immediately to release advisory lock and staged parent writes, then
+    re-read a fresh non-locking snapshot of target and parent before classifying.
+    """
+    db.rollback()
+    fresh = db.get(JobRun, job_id)
+    if fresh is None or fresh.job_type in PAPER_JOB_TYPES:
+        raise HTTPException(status_code=404, detail="job not found") from cause
+    fresh_parent = db.get(JobRun, fresh.parent_job_id) if fresh.parent_job_id else None
+    if fresh.status == "CANCELLED":
+        return envelope(
+            _job_payload(fresh),
+            {"cancel_accepted": True, "cancel_completed": True},
+        )
+    if fresh.status in {"SUCCESS", "PARTIAL", "FAILED", "BLOCKED"}:
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "JOB_ALREADY_TERMINAL"},
+        ) from cause
+    if _execution_unconfirmed(fresh) or (
+        fresh_parent is not None and _execution_unconfirmed(fresh_parent)
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "JOB_EXECUTION_UNCONFIRMED"},
+        ) from cause
+    if fresh.status == "RUNNING" and fresh.cancel_requested:
+        return envelope(
+            _job_payload(fresh),
+            {"cancel_accepted": True, "cancel_completed": False},
+        )
+    busy_code = "JOB_CANCEL_LOCK_BUSY" if stage == "advisory" else "JOB_CANCEL_BUSY"
+    raise HTTPException(
+        status_code=409,
+        detail={
+            "code": busy_code,
+            "cancel_registered": False,
+            "message": CANCEL_BUSY_MESSAGE,
+        },
+    ) from cause
 
 
 class DataJobRequest(BaseModel):
@@ -305,22 +485,50 @@ def cancel_job(job_id: UUID, db: Session = Depends(get_db)) -> dict[str, Any]:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         assert job is not None
         return envelope(_job_payload(job))
-    _acquire_ingestion_advisory_lock(db)
+    budget = _init_cancel_lock_budget(db)
+    try:
+        _acquire_cancel_advisory_lock(db, budget)
+    except _CancelBudgetExhausted as exc:
+        return _handle_cancel_lock_contention(db, job_id, stage="advisory", cause=exc)
+    except DBAPIError as exc:
+        if not _is_lock_not_available(exc):
+            raise
+        return _handle_cancel_lock_contention(db, job_id, stage="advisory", cause=exc)
     # Refresh under the same row lock used by claim/terminal CAS, never write a
     # detached GET snapshot over a concurrently completed job.
-    if job.parent_job_id:
-        parent = db.scalar(select(JobRun).where(JobRun.id == job.parent_job_id)
-                           .with_for_update(key_share=True).execution_options(populate_existing=True))
-        if parent and _execution_unconfirmed(parent):
-            db.rollback()
-            raise HTTPException(status_code=409, detail={"code": "JOB_EXECUTION_UNCONFIRMED"})
-        if parent and parent.status == "RUNNING":
-            parent.cancel_requested = True
-            parent.cancel_requested_at = parent.cancel_requested_at or datetime.now(UTC)
-    # NO KEY UPDATE still serializes claim/terminal writes, but is compatible
-    # with candidate FK KEY SHARE locks; do not wait for the whole candidate tx.
-    job = db.scalar(select(JobRun).where(JobRun.id == job_id).with_for_update(key_share=True)
-                    .execution_options(populate_existing=True))
+    try:
+        if job.parent_job_id:
+            _apply_remaining_cancel_lock_timeout(db, budget)
+            parent = db.scalar(
+                select(JobRun)
+                .where(JobRun.id == job.parent_job_id)
+                .with_for_update(key_share=True)
+                .execution_options(populate_existing=True)
+            )
+            if parent and _execution_unconfirmed(parent):
+                db.rollback()
+                raise HTTPException(status_code=409, detail={"code": "JOB_EXECUTION_UNCONFIRMED"})
+            if parent and parent.status == "RUNNING":
+                parent.cancel_requested = True
+                parent.cancel_requested_at = parent.cancel_requested_at or datetime.now(UTC)
+        _apply_remaining_cancel_lock_timeout(db, budget)
+        # NO KEY UPDATE still serializes claim/terminal writes, but is compatible
+        # with candidate FK KEY SHARE locks; do not wait for the whole candidate tx.
+        job = db.scalar(
+            select(JobRun)
+            .where(JobRun.id == job_id)
+            .with_for_update(key_share=True)
+            .execution_options(populate_existing=True)
+        )
+    except _CancelBudgetExhausted as exc:
+        return _handle_cancel_lock_contention(db, job_id, stage="row", cause=exc)
+    except DBAPIError as exc:
+        if not _is_lock_not_available(exc):
+            raise
+        return _handle_cancel_lock_contention(db, job_id, stage="row", cause=exc)
+    if job is None:
+        db.rollback()
+        raise HTTPException(status_code=404, detail="job not found")
     if job.status == "CANCELLED":
         # Idempotency must not add an audit timestamp or cancel a parent after
         # this child's terminal state has already won the race.

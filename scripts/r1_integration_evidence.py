@@ -91,6 +91,7 @@ def verify_business_sources(*, version="r1.business-compare.v1"):
         SOURCE_V7_VERSION,
         SOURCE_V8_VERSION,
         SOURCE_V9_VERSION,
+        SOURCE_V10_VERSION,
     ):
         return verify_current_business_sources(version=version)
     require(version == "r1.business-compare.v1", "INTEGRATION_SOURCE_VERSION")
@@ -170,6 +171,9 @@ SOURCE_V8_MANIFEST_SHA256 = "bb9d1940232a888ec357f1b30fa483f38afca9e3e8dff48394a
 SOURCE_V9_VERSION = "r1.current-business-sources.v9"
 SOURCE_V9_BASELINE = "c8fdb750a99780d1658ac98bbc9758fd3109bfb6"
 SOURCE_V9_MANIFEST_SHA256 = "abc263f59f4c0594bb65ab46899225e3469569512744438d0be09ab7e3195882"
+SOURCE_V10_VERSION = "r1.current-business-sources.v10"
+SOURCE_V10_BASELINE = "9d23e1f70706954d67872c983ac33526ce97d8cf"
+SOURCE_V10_MANIFEST_SHA256 = "4beee684e1b675d8e4743c2a6c7ec801bb4b100a77fd1bce0b9c34fa0e93aa22"
 
 
 def verify_current_business_sources(*, version=CURRENT_SOURCE_VERSION):
@@ -183,8 +187,12 @@ def verify_current_business_sources(*, version=CURRENT_SOURCE_VERSION):
         SOURCE_V7_VERSION,
         SOURCE_V8_VERSION,
         SOURCE_V9_VERSION,
+        SOURCE_V10_VERSION,
     ), "INTEGRATION_SOURCE_VERSION")
-    if version == SOURCE_V9_VERSION:
+    if version == SOURCE_V10_VERSION:
+        manifest_path = "docs/acceptance/r1_current_business_sources_v10.json"
+        manifest_sha, baseline = SOURCE_V10_MANIFEST_SHA256, SOURCE_V10_BASELINE
+    elif version == SOURCE_V9_VERSION:
         manifest_path = "docs/acceptance/r1_current_business_sources_v9.json"
         manifest_sha, baseline = SOURCE_V9_MANIFEST_SHA256, SOURCE_V9_BASELINE
     elif version == SOURCE_V8_VERSION:

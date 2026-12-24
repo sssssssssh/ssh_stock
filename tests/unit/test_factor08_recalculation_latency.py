@@ -50,8 +50,9 @@ def test_f08_new_job_persists_recalc_opt_in_v4_and_child_inherits(recalc_opt):
     parent = cp.ExecutionPolicy.freeze(root, s, source=_src())
 
     rec = root.job_metadata["calculation_execution"]
-    assert rec["schema_version"] == cp.EXECUTION_SCHEMA_V4
+    assert rec["schema_version"] == cp.EXECUTION_SCHEMA_V5
     assert rec["recalculation_latency_optimization_enabled"] is recalc_opt
+    assert rec["publication_candidate_analyze_enabled"] is False
     assert parent._recalc_latency_optimized is recalc_opt
 
     child = NS(id=uuid4(), job_metadata={})

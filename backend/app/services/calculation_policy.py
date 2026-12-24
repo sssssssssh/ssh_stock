@@ -28,6 +28,7 @@ EXECUTION_SCHEMA_V1 = "biz-perf-01.execution.v1"
 EXECUTION_SCHEMA_V2 = "biz-perf-01.execution.v2"
 EXECUTION_SCHEMA_V3 = "biz-perf-01.execution.v3"
 EXECUTION_SCHEMA_V4 = "biz-perf-01.execution.v4"
+EXECUTION_SCHEMA_V5 = "biz-perf-01.execution.v5"
 SOURCE_READ_WORKERS = 8
 SOURCE_METRIC_NAMES = (
     "source.verify.total",
@@ -228,6 +229,38 @@ def recalc_latency_opt_enabled(settings=None):
         return _recalc_latency_opt_enabled(settings)
     policy.guard(settings)
     return policy._recalc_latency_optimized
+
+
+def _candidate_analyze_opt_enabled(settings=None):
+    target = settings if settings is not None else get_settings()
+    value = getattr(target, "publication_candidate_analyze_enabled", False)
+    if type(value) is not bool:
+        raise ValueError("CALCULATION_POLICY_INVALID")
+    return value
+
+
+def candidate_analyze_opt_enabled(settings=None):
+    policy = active_policy.get()
+    if policy is None:
+        return False
+    policy.guard(settings)
+    return policy._candidate_analyze_optimized
+
+
+def _entity_lookup_opt_enabled(settings=None):
+    target = settings if settings is not None else get_settings()
+    value = getattr(target, "publication_entity_lookup_optimization_enabled", False)
+    if type(value) is not bool:
+        raise ValueError("CALCULATION_POLICY_INVALID")
+    return value
+
+
+def entity_lookup_opt_enabled(settings=None):
+    policy = active_policy.get()
+    if policy is None:
+        return False
+    policy.guard(settings)
+    return policy._entity_lookup_optimized
 
 
 class PolicyChangeReason(StrEnum):
@@ -681,6 +714,8 @@ class ExecutionPolicy:
         source_opt = _source_opt_enabled(settings)
         lookup_opt = _candidate_lookup_opt_enabled(settings)
         recalc_opt = _recalc_latency_opt_enabled(settings)
+        analyze_opt = _candidate_analyze_opt_enabled(settings)
+        entity_lookup_opt = _entity_lookup_opt_enabled(settings)
         observed = _source(source, include_git=True, caller="policy_freeze", optimized=source_opt)
         source = observed
         resident = worker_source.get()
@@ -699,13 +734,15 @@ class ExecutionPolicy:
                 raise PolicyChanged("JOB_FROZEN_IDENTITY_MISMATCH", parent.source, observed)
             source = deepcopy(parent.source)
         record = dict(
-            schema_version=EXECUTION_SCHEMA_V4,
+            schema_version=EXECUTION_SCHEMA_V5,
             job_id=str(job.id),
             root_job_id=parent.record["root_job_id"] if parent else str(job.id),
             flags=flags,
             source_verify_optimization_enabled=source_opt,
             publication_candidate_lookup_optimization_enabled=lookup_opt,
             recalculation_latency_optimization_enabled=recalc_opt,
+            publication_candidate_analyze_enabled=analyze_opt,
+            publication_entity_lookup_optimization_enabled=entity_lookup_opt,
             source=source,
             commit_status="LOCAL_HEAD_WITH_ACTUAL_SOURCE_DIGEST"
                 if source.get("commit_sha") else "UNAVAILABLE",
@@ -723,10 +760,29 @@ class ExecutionPolicy:
                     and all(type(v) is bool for v in old["flags"].values())
                     and calculation_source_identity(old.get("source")) ==
                         calculation_source_identity(observed)
+                    and (
+                        "publication_date_prefilter_enabled" not in old
+                        or (
+                            type(old["publication_date_prefilter_enabled"]) is bool
+                            and old["publication_date_prefilter_enabled"] is False
+                        )
+                    )
+                    and (
+                        (
+                            "publication_entity_lookup_optimization_enabled" not in old
+                            and not entity_lookup_opt
+                        )
+                        or (
+                            "publication_entity_lookup_optimization_enabled" in old
+                            and type(old["publication_entity_lookup_optimization_enabled"]) is bool
+                            and old["publication_entity_lookup_optimization_enabled"]
+                                == entity_lookup_opt
+                        )
+                    )
                 )
                 if valid:
                     old_ver = old.get("schema_version")
-                    if old_ver == EXECUTION_SCHEMA_V4:
+                    if old_ver == EXECUTION_SCHEMA_V5:
                         valid = (
                             "source_verify_optimization_enabled" in old
                             and type(old["source_verify_optimization_enabled"]) is bool
@@ -743,9 +799,33 @@ class ExecutionPolicy:
                             ) is bool
                             and old["recalculation_latency_optimization_enabled"]
                                 == recalc_opt
+                            and "publication_candidate_analyze_enabled" in old
+                            and type(old["publication_candidate_analyze_enabled"]) is bool
+                            and old["publication_candidate_analyze_enabled"] == analyze_opt
+                        )
+                    elif old_ver == EXECUTION_SCHEMA_V4:
+                        # Historical v4 records predate FACTOR-09 B1-A candidate ANALYZE switch.
+                        valid = (
+                            "source_verify_optimization_enabled" in old
+                            and type(old["source_verify_optimization_enabled"]) is bool
+                            and old["source_verify_optimization_enabled"] == source_opt
+                            and "publication_candidate_lookup_optimization_enabled" in old
+                            and type(
+                                old["publication_candidate_lookup_optimization_enabled"]
+                            ) is bool
+                            and old["publication_candidate_lookup_optimization_enabled"]
+                                == lookup_opt
+                            and "recalculation_latency_optimization_enabled" in old
+                            and type(
+                                old["recalculation_latency_optimization_enabled"]
+                            ) is bool
+                            and old["recalculation_latency_optimization_enabled"]
+                                == recalc_opt
+                            and "publication_candidate_analyze_enabled" not in old
+                            and analyze_opt is False
                         )
                     elif old_ver == EXECUTION_SCHEMA_V3:
-                        # Historical v3 records predate FACTOR-08 recalculation latency switch.
+                        # Historical v3 records predate FACTOR-08 & FACTOR-09 B1-A switches.
                         valid = (
                             "source_verify_optimization_enabled" in old
                             and type(old["source_verify_optimization_enabled"]) is bool
@@ -757,28 +837,34 @@ class ExecutionPolicy:
                             and old["publication_candidate_lookup_optimization_enabled"]
                                 == lookup_opt
                             and "recalculation_latency_optimization_enabled" not in old
+                            and "publication_candidate_analyze_enabled" not in old
                             and recalc_opt is False
+                            and analyze_opt is False
                         )
                     elif old_ver == EXECUTION_SCHEMA_V2:
-                        # Historical v2 records predate candidate lookup & F08 switches.
+                        # Historical v2 records predate candidate lookup, F08 & F09 B1-A switches.
                         valid = (
                             "source_verify_optimization_enabled" in old
                             and type(old["source_verify_optimization_enabled"]) is bool
                             and old["source_verify_optimization_enabled"] == source_opt
                             and "publication_candidate_lookup_optimization_enabled" not in old
                             and "recalculation_latency_optimization_enabled" not in old
+                            and "publication_candidate_analyze_enabled" not in old
                             and lookup_opt is False
                             and recalc_opt is False
+                            and analyze_opt is False
                         )
                     elif old_ver == EXECUTION_SCHEMA_V1:
-                        # Historical v1 records predate F03/F06/F08 switches.
+                        # Historical v1 records predate F03/F06/F08/F09 B1-A switches.
                         valid = (
                             "source_verify_optimization_enabled" not in old
                             and "publication_candidate_lookup_optimization_enabled" not in old
                             and "recalculation_latency_optimization_enabled" not in old
+                            and "publication_candidate_analyze_enabled" not in old
                             and source_opt is False
                             and lookup_opt is False
                             and recalc_opt is False
+                            and analyze_opt is False
                         )
                     else:
                         valid = False
@@ -794,6 +880,8 @@ class ExecutionPolicy:
         self._source_verify_optimized = source_opt
         self._candidate_lookup_optimized = lookup_opt
         self._recalc_latency_optimized = recalc_opt
+        self._candidate_analyze_optimized = analyze_opt
+        self._entity_lookup_optimized = entity_lookup_opt
         self.failure = None
         self.source_diagnostics = dict(
             worker_source=source_audit(resident), observed_source=source_audit(observed),
@@ -802,7 +890,9 @@ class ExecutionPolicy:
         self.source_verify_metrics = SourceVerifyMetrics(
             optimization_mode="ON" if source_opt else "OFF"
         )
-        self.reads, self.driver_reads, self.sql, self.stages = {}, {}, {}, {}
+        self.reads, self.driver_reads, self.sql, self.stages, self.stages_by_kind = (
+            {}, {}, {}, {}, {},
+        )
         self.started = monotonic()
         job.job_metadata = {**dict(job.job_metadata or {}), "calculation_execution": self.record}
         return self
@@ -822,6 +912,8 @@ class ExecutionPolicy:
             opt_enabled = _source_opt_enabled(target)
             lookup_opt_enabled = _candidate_lookup_opt_enabled(target)
             recalc_opt_enabled = _recalc_latency_opt_enabled(target)
+            analyze_opt_enabled = _candidate_analyze_opt_enabled(target)
+            entity_lookup_opt_enabled_val = _entity_lookup_opt_enabled(target)
         except ValueError:
             self._reject("OPTIMIZATION_FLAGS_CHANGED", self.source)
         if (
@@ -829,6 +921,8 @@ class ExecutionPolicy:
             or opt_enabled != self._source_verify_optimized
             or lookup_opt_enabled != self._candidate_lookup_optimized
             or recalc_opt_enabled != self._recalc_latency_optimized
+            or analyze_opt_enabled != self._candidate_analyze_optimized
+            or entity_lookup_opt_enabled_val != self._entity_lookup_optimized
         ):
             self._reject("OPTIMIZATION_FLAGS_CHANGED", self.source)
 
@@ -890,6 +984,18 @@ class ExecutionPolicy:
         value["calls"] += 1
         value["seconds"] += seconds
         value["failures"] += int(failed)
+        by_kind_key = f"{name}:{kind}"
+        by_kind_map = getattr(self, "stages_by_kind", None)
+        if by_kind_map is None:
+            by_kind_map = {}
+            self.stages_by_kind = by_kind_map
+        if by_kind_key in by_kind_map or len(by_kind_map) < 128:
+            entry = by_kind_map.setdefault(
+                by_kind_key, dict(name=name, kind=kind, calls=0, seconds=0.0, failures=0),
+            )
+            entry["calls"] += 1
+            entry["seconds"] += seconds
+            entry["failures"] += int(failed)
 
     def observe_driver_fetch(self, name, rows, seconds, failed=False):
         value = self.driver_reads.setdefault(name, dict(
@@ -915,6 +1021,7 @@ class ExecutionPolicy:
             driver_reads=deepcopy(self.driver_reads),
             sql=deepcopy(self.sql),
             stages=deepcopy(self.stages),
+            stages_by_kind=deepcopy(getattr(self, "stages_by_kind", {})),
             elapsed_seconds=monotonic() - self.started,
             fetch_scope="DELIVERED_PARTITIONS_NOT_WIRE_FETCH",
             driver_fetch_scope="SERVER_CURSOR_FETCHMANY_INCLUDING_PRIMING_AND_EOF",

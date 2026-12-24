@@ -1,10 +1,7 @@
 """Count actual candidate-path calls without executing SQL or opening a connection."""
 
 import ast
-import hashlib
-import inspect as python_inspect
 import json
-import textwrap
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
@@ -316,31 +313,15 @@ def test_candidate_stop_before_store_is_not_swallowed(monkeypatch):
 
 @pytest.fixture
 def previous_upsert():
-    """Restore historical JSON preparation/placement; verify the bf7b6a3 AST.
+    """Load the frozen bf7b6a3 historical upsert reference verified by AST SHA256.
 
     Current calls below use the real imported module method, never this reference.
     No subprocess, database, module stub or production source write is involved.
     """
-    source = python_inspect.getsource(publication.PublicationWorkspace.upsert)
-    tree = ast.parse(textwrap.dedent(source))
-    method = tree.body[0]
-    # Restore R4's two direct staging values to the exact historical reference.
-    for node in ast.walk(method):
-        if isinstance(node, ast.keyword) and node.arg in {"row_key", "row_data"}:
-            assert isinstance(node.value, ast.Name)
-            assert node.value.id == {"row_key": "key", "row_data": "final"}[node.arg]
-            node.value = ast.Call(func=ast.Name(id="_json", ctx=ast.Load()),
-                                  args=[node.value], keywords=[])
-    batch = next(n for n in method.body if isinstance(n, ast.For))
-    rows = next(n for n in batch.body if isinstance(n, ast.For))
-    assignment = next(n for n in batch.body if isinstance(n, ast.Assign)
-                      and any(isinstance(t, ast.Name) and t.id == "updates" for t in n.targets))
-    batch.body.remove(assignment)
-    previous = next(n for n in rows.body if isinstance(n, ast.If)
-                    and isinstance(n.test, ast.Name) and n.test.id == "previous")
-    rows.body.insert(rows.body.index(previous), assignment)
-    assert hashlib.sha256(ast.dump(method).encode()).hexdigest() == (
-        "083180e575856afe00b876f674e8b3cb352b1817dc5d37230eb21a8644e7e000")
+    from tests.unit._frozen_bf7b6a3_upsert import load_frozen_bf7b6a3_upsert_ast
+
+    method = load_frozen_bf7b6a3_upsert_ast()
+    tree = ast.Module(body=[method], type_ignores=[])
     namespace = dict(vars(publication))
     exec(compile(ast.fix_missing_locations(tree), "<bf7b6a3-upsert-reference>", "exec"), namespace)
     return namespace["upsert"]

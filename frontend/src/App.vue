@@ -32,6 +32,7 @@ import { fetchCurrentUser, logout } from "./services/auth";
 import type { ResearchContext, ResearchNavigationContext } from "./services/agent";
 import type { ReportSourceSelection } from "./services/agentReports";
 import {
+  ApiError,
   cancelJob,
   enqueueBackfillJob,
   enqueueRecalculateJob,
@@ -478,6 +479,68 @@ async function submitRecalculation() {
   }
 }
 
+async function handleCancelConflictRefresh(jobId: string, generation: number) {
+  await jobPoller.refreshAfterMutation();
+  if (generation !== workspaceGeneration) return;
+  if (jobsError.value) {
+    errorMessage.value = "取消状态回读失败，请手动刷新确认";
+    return;
+  }
+  const refreshed = jobs.value.find((row) => row.id === jobId);
+  if (!refreshed) {
+    errorMessage.value = "未在当前任务列表找到该任务，请手动刷新确认";
+    return;
+  }
+  const topPub =
+    refreshed.publication && typeof refreshed.publication === "object"
+      ? (refreshed.publication as Record<string, unknown>)
+      : null;
+  const metaRaw = (refreshed.metadata as Record<string, unknown> | undefined)?.publication;
+  const metaPub = metaRaw && typeof metaRaw === "object" ? (metaRaw as Record<string, unknown>) : null;
+  const topState = topPub && "state" in topPub ? String(topPub.state ?? "") : "";
+  const metaState = metaPub && "state" in metaPub ? String(metaPub.state ?? "") : "";
+  const pub = topPub || metaPub;
+  const pubState = topPub ? topState : metaState;
+  const parentOwned = Boolean(pub && pub.parent_owned);
+  const stateConflict = Boolean(topState && metaState && topState !== metaState);
+
+  if (refreshed.status === "SUCCESS") {
+    if (stateConflict) {
+      errorMessage.value = `发布状态存在冲突（当前为 ${topState}），请手动刷新确认`;
+    } else if (pubState === "PUBLISHED") {
+      jobMessage.value = "任务已完成并已发布";
+    } else if (pubState === "NO_CHANGES") {
+      jobMessage.value = "任务已完成（无发布变更）";
+    } else if (pubState === "ABORTED") {
+      errorMessage.value = "任务已完成但未发布（候选未替换已发布结果）";
+    } else if (parentOwned) {
+      jobMessage.value = "子任务候选已完成，等待父任务整体发布";
+    } else if (pubState === "PREPARING") {
+      jobMessage.value = "任务已完成，候选尚未发布";
+    } else {
+      jobMessage.value = "任务已完成（无发布信息）";
+    }
+  } else if (refreshed.status === "CANCELLED") {
+    jobMessage.value = "任务已取消";
+  } else if (refreshed.status === "PARTIAL") {
+    errorMessage.value = "任务已部分完成，无法取消";
+  } else if (refreshed.status === "FAILED" || refreshed.status === "BLOCKED") {
+    errorMessage.value = "任务已失败结束，无法取消";
+  } else if (refreshed.execution_unconfirmed) {
+    errorMessage.value = "任务执行状态待确认，暂不可取消";
+  } else if (refreshed.status === "RUNNING" && refreshed.cancel_requested) {
+    jobMessage.value = "已请求取消，等待当前安全点";
+  } else if (refreshed.status === "RUNNING" || refreshed.status === "QUEUED") {
+    if (refreshed.can_cancel === false) {
+      errorMessage.value = "当前任务不可取消";
+    } else {
+      errorMessage.value = "任务正忙，取消请求尚未登记，请稍后手动重试";
+    }
+  } else {
+    errorMessage.value = "任务状态已更新，请确认当前状态";
+  }
+}
+
 async function requestJobCancellation(jobId: string) {
   if (cancellingJobs.value.includes(jobId)) return;
   const job = jobs.value.find((row) => row.id === jobId);
@@ -494,7 +557,19 @@ async function requestJobCancellation(jobId: string) {
     await jobPoller.refreshAfterMutation();
   } catch (error) {
     if (generation === workspaceGeneration) {
-      errorMessage.value = error instanceof Error ? error.message : "取消请求失败";
+      if (
+        error instanceof ApiError &&
+        (error.code === "JOB_CANCEL_BUSY" ||
+          error.code === "JOB_CANCEL_LOCK_BUSY" ||
+          error.code === "JOB_ALREADY_TERMINAL")
+      ) {
+        await handleCancelConflictRefresh(jobId, generation);
+      } else if (error instanceof ApiError && error.code === "JOB_EXECUTION_UNCONFIRMED") {
+        errorMessage.value = "任务执行状态待确认，暂不可取消";
+        await jobPoller.refreshAfterMutation();
+      } else {
+        errorMessage.value = error instanceof Error ? error.message : "取消请求失败";
+      }
     }
   } finally {
     if (generation === workspaceGeneration) {
