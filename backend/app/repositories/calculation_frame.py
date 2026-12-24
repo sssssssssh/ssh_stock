@@ -37,7 +37,12 @@ def read_calculation_frame(
     fetch_observer = None
     timing_phase = "query"
     try:
-        from app.services.calculation_policy import DriverFetchObserver, active_policy
+        from app.core.config import get_settings
+        from app.services.calculation_policy import (
+            DriverFetchObserver,
+            active_policy,
+            recalc_latency_opt_enabled,
+        )
 
         policy = active_policy.get()
         if policy is not None:
@@ -47,7 +52,21 @@ def read_calculation_frame(
                 yield_per=FETCH_ROWS, calculation_query_name=name))
         fetched_at = monotonic()
         timing_phase = "fetch"
-        for index, batch in enumerate(result.mappings().partitions(FETCH_ROWS), start=1):
+        use_tuple_frame = (
+            not records_only
+            and check_batch is None
+            and consume_batch is None
+            and recalc_latency_opt_enabled(get_settings())
+            and hasattr(result, "keys")
+            and hasattr(result, "partitions")
+        )
+        tuple_keys = list(result.keys()) if use_tuple_frame else None
+        batches = (
+            result.partitions(FETCH_ROWS)
+            if use_tuple_frame
+            else result.mappings().partitions(FETCH_ROWS)
+        )
+        for index, batch in enumerate(batches, start=1):
             measured_interval(stage, monotonic()-fetched_at, rows=len(batch), batches=1)
             record_duration(name, "fetch", monotonic()-fetched_at, rows=len(batch))
             if policy is not None:
@@ -72,7 +91,12 @@ def read_calculation_frame(
         progress.report("frame", completed_rows=row_count, log=True)
         timing_phase = "frame"
         with span("data.transform"), operation(name, "frame"):
-            frame = rows if records_only else pd.DataFrame(rows)
+            if records_only:
+                frame = rows
+            elif use_tuple_frame:
+                frame = pd.DataFrame(rows, columns=tuple_keys) if rows else pd.DataFrame()
+            else:
+                frame = pd.DataFrame(rows)
         progress.report("complete", completed_rows=row_count, advanced=True, log=True)
         logger.info("calculation read complete query={} rows={} elapsed_seconds={:.1f}",
                     name, row_count, monotonic() - started)

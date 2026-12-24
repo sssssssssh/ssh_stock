@@ -148,3 +148,76 @@ def test_vectorized_engine_without_optional_inputs_and_respects_cancel() -> None
             daily, adj, None, None, "000300.SH", start, end, cfg,
             optimize_cpu=True, optimize_latency=True, check_cancelled=cancel_on_third,
         )
+
+
+def test_read_calculation_frame_tuple_path_matches_mappings_path(monkeypatch) -> None:
+    from app.core import config as cfg_mod
+    from app.repositories.calculation_frame import read_calculation_frame
+
+    class _FakeStatement:
+        def execution_options(self, **kwargs):
+            return self
+
+    class _FakeMappings:
+        def __init__(self, cols, tuples):
+            self._cols = cols
+            self._tuples = tuples
+
+        def partitions(self, size):
+            for i in range(0, len(self._tuples), size):
+                yield [dict(zip(self._cols, r, strict=True)) for r in self._tuples[i : i + size]]
+
+    class _FakeResult:
+        def __init__(self, cols, tuples):
+            self._cols = cols
+            self._tuples = tuples
+            self.used_mappings = False
+            self.used_tuples = False
+
+        def keys(self):
+            return list(self._cols)
+
+        def partitions(self, size):
+            self.used_tuples = True
+            for i in range(0, len(self._tuples), size):
+                yield list(self._tuples[i : i + size])
+
+        def mappings(self):
+            self.used_mappings = True
+            return _FakeMappings(self._cols, self._tuples)
+
+        def close(self):
+            pass
+
+    class _FakeDB:
+        def __init__(self, result):
+            self._result = result
+
+        def execute(self, stmt):
+            return self._result
+
+    cols = ["trade_date", "ts_code", "close", "nullable_col"]
+    sample_rows = [
+        (date(2025, 1, 2), "000001.SZ", 10.5, None),
+        (date(2025, 1, 3), "000001.SZ", 11.0, None),
+    ]
+    settings = cfg_mod.get_settings()
+
+    # Non-empty: OFF vs ON exact equality
+    monkeypatch.setattr(settings, "recalculation_latency_optimization_enabled", False)
+    r_off = _FakeResult(cols, sample_rows)
+    df_off = read_calculation_frame(_FakeDB(r_off), _FakeStatement(), name="factors.stock_daily")
+    assert r_off.used_mappings is True and r_off.used_tuples is False
+
+    monkeypatch.setattr(settings, "recalculation_latency_optimization_enabled", True)
+    r_on = _FakeResult(cols, sample_rows)
+    df_on = read_calculation_frame(_FakeDB(r_on), _FakeStatement(), name="factors.stock_daily")
+    assert r_on.used_tuples is True and r_on.used_mappings is False
+    pd.testing.assert_frame_equal(df_off, df_on, check_exact=True)
+
+    # Empty result: OFF vs ON exact equality (both empty RangeIndex(0))
+    r_empty_on = _FakeResult(cols, [])
+    df_empty_on = read_calculation_frame(
+        _FakeDB(r_empty_on), _FakeStatement(), name="factors.stock_daily"
+    )
+    pd.testing.assert_frame_equal(pd.DataFrame(), df_empty_on, check_exact=True)
