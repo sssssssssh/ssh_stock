@@ -377,6 +377,7 @@ def test_T11_only_reviewed_test_functions_changed_and_no_original_test_removed()
             "test_frozen_baseline_bytes_and_old_workflows_unchanged",
         },
         "tests/unit/test_a42341_environment_guard.py": {
+            "fake_repository",
             "test_AT20_exact_ci_additions_no_other_workflow_or_old_step_change",
         },
         "tests/unit/test_business_source_contract.py": {

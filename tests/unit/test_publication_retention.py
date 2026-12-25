@@ -31,8 +31,11 @@ def test_purge_rejects_invalid_batch_size_and_negative_keep():
         purge_terminal_publication_rows(None, keep_published_latest=-1)
 
 
-def test_cli_publication_row_purge_requires_confirm():
+def test_cli_publication_row_purge_requires_confirm(monkeypatch):
+    def unsafe_connection(*args, **kwargs):
+        raise AssertionError("unconfirmed command connected to a database")
+
+    monkeypatch.setattr("app.cli.SessionLocal", unsafe_connection)
     runner = CliRunner()
     result = runner.invoke(cli, ["publication-row-purge"])
-    assert result.exit_code != 0
-    assert "--confirm" in result.output
+    assert result.exit_code == 2

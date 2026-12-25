@@ -150,6 +150,19 @@ def restore_environment_guard_test(current):
     The original business verifier and its negative cases remain unchanged.
     """
     before = environment_guard_test_baseline()
+    old_ls = (
+        b"        if args[0] == 'show':\n"
+        b"            return (ROOT / args[1].removeprefix('HEAD:')).read_bytes()\n"
+        b"        return actual(root, *args, binary=binary)\n"
+    )
+    new_ls = (
+        b"        if args[0] == 'show':\n"
+        b"            return (ROOT / args[1].removeprefix('HEAD:')).read_bytes()\n"
+        b"        if args[0] == 'ls-tree':\n"
+        b"            pinned = tuple(c.BASELINE if a == 'HEAD' else a for a in args)\n"
+        b"            return actual(root, *pinned, binary=binary)\n"
+        b"        return actual(root, *args, binary=binary)\n"
+    )
     old = (
         b"    for name in ('ci.yml', 'ab-read-a4-baseline.yml', 'ab-read-a4-2.yml',\n"
         b"                 'publication-v13.yml', 'a4232-statistics-tail-diagnostic.yml'):\n"
@@ -165,7 +178,12 @@ def restore_environment_guard_test(current):
         b"            actual = baseline_bytes(name)\n"
         b"        assert actual == c.git(\n"
     )
-    if before.count(old) != 1 or current.replace(b"\r\n", b"\n") != before.replace(old, new, 1):
+    if (
+        before.count(old) != 1
+        or before.count(old_ls) != 1
+        or current.replace(b"\r\n", b"\n")
+        != before.replace(old_ls, new_ls, 1).replace(old, new, 1)
+    ):
         raise ValueError("CI_OPT_UNREVIEWED_TEST_SOURCE_CHANGE")
     return before
 
