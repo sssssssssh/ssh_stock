@@ -195,7 +195,8 @@ def repository_mocks(monkeypatch):
         if args[0] == 'show':
             return (ROOT / args[1].removeprefix('HEAD:')).read_bytes()
         assert args[0] == 'ls-tree'
-        return guard.subprocess.check_output(['git', *args], cwd=ROOT)
+        pinned = tuple(contract.BASELINE if a == 'HEAD' else a for a in args)
+        return guard.subprocess.check_output(['git', *pinned], cwd=ROOT)
     monkeypatch.setattr(guard, 'git', fake)
     monkeypatch.setattr(guard.importlib.metadata, 'version', lambda name: next(
         line.split('==')[1] for line in (ROOT / 'requirements.lock').read_text().splitlines()

@@ -35,4 +35,4 @@ def test_cli_publication_row_purge_requires_confirm():
     runner = CliRunner()
     result = runner.invoke(cli, ["publication-row-purge"])
     assert result.exit_code != 0
-    assert "--confirm" in (result.stdout + result.stderr)
+    assert "--confirm" in result.output

@@ -136,6 +136,9 @@ def fake_repository(monkeypatch):
             return ''
         if args[0] == 'show':
             return (ROOT / args[1].removeprefix('HEAD:')).read_bytes()
+        if args[0] == 'ls-tree':
+            pinned = tuple(c.BASELINE if a == 'HEAD' else a for a in args)
+            return actual(root, *pinned, binary=binary)
         return actual(root, *args, binary=binary)
     monkeypatch.setattr(guard, 'git', fake)
     return target, fake
