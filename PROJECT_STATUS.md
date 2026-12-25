@@ -1,3 +1,16 @@
+<a id="factor10-part1-part2-current"></a>
+
+# 空间：FACTOR-10（Part 1 + Part 2）常规热点优化入库并通过 4/4 CI 全绿（80 股端到端 -36.84%，生产默认开关全 `False`）
+
+唯一任务：**BIZ-PERF-FACTOR-10**。当前子任务 **BIZ-PERF-FACTOR-10-PART1-PART2-CLOSEOUT**；当前状态 **`FACTOR10_PART1_PART2_COMPLETE / CI_4_OF_4_SUCCESS / PRODUCTION_SWITCHES_FALSE`**。只在 `master` 工作。
+
+承接 `FACTOR-09` 收口（`d163a782` / `96ec24ad`）。本阶段代码与 CI 验收基线 SHA：**`03727fe8ccd694e167f30f6260e0e21d364e691a`**（包含 Part 1 `a31e905e5616083de766f11ffe511d85f15fc458`、Part 2 `2341b250701278f71f87a5db89de550173adfdff` 与治理锚点修复 `03727fe8`；全部 11 项优化/诊断开关默认均保持 **`False`**，零迁移/索引/金融公式改动，历史 `r1 v2..v10`、`factor02 v1..v26`、`AST v1..v16` 原字节不变）。`03727fe8` 四条 GitHub Actions CI 全部 **`attempt 1 SUCCESS`**：Main [51631959050](https://github.com/sssssssssh/ssh_stock/actions/runs/51631959050)（**`9,398 passed, 1 skipped, 0 failed, 0 errors`**，覆盖率 **`90.21%`**，前端 `23/23` 文件 `179/179` 通过）、A4-1 [51631959084](https://github.com/sssssssssh/ssh_stock/actions/runs/51631959084)、A4-2 [51631959108](https://github.com/sssssssssh/ssh_stock/actions/runs/51631959108)、Publication V1.3 [51631959272](https://github.com/sssssssssh/ssh_stock/actions/runs/51631959272)。文档提交与代码 SHA 分开验收，不追填自身 SHA。
+
+- **已完成优化与 80 股隔离 PG17 实测**：在 `recalculation_latency_optimization_enabled`（默认 `False`）下完成 Part 1（`backend/app/services/factors/engine.py` 28 处 `groupby.transform(lambda)` 向量化为 Cython `groupby(..., sort=False).rolling/.shift`）与 Part 2（`backend/app/repositories/calculation_frame.py` `result.partitions()` 元组直建 DataFrame 替代 `result.mappings()` 逐行字典构造），OFF 路径原样保留。80 股常规场景隔离 PG17 三臂对照（`arm_a_base` vs `arm_b_f10_vec`）：端到端等待 **`46.9361 s → 29.6427 s`（`-17.2934 s / -36.84%`）**，`factors_compute` **`6.3051 s → 2.1374 s`（`-66.10%`）**，Python `gc_gen2` **`41x/4285.9 ms → 29x/2982.1 ms`（`-1.30 s`）**，App RSS `298.23 → 298.16 MiB`，PG `temp=0`，**10/10 表业务输出 100% 等价**。
+- **四项独立结论与未闭环项**：代码保留=`YES`、80 股隔离常规对照通过=`YES`、长期正式达标=`NO`、生产默认启用=`NO`；不替代百万行 1/3/12 月 `-30%` 长期性能合同（仍 `PERFORMANCE_OPEN`）；历史 4 次发布超时与 1 次范围核对超时继续 OPEN，用户现场开关状态仍 `UNKNOWN`。`S3/S4 BLOCKED`、`W05 HOLD_REAL_EXECUTION`、`C2 NOT_ADMITTED`、`R1 V4–V10 execution_authorized=false`。入口：[FACTOR-10 验收报告](docs/acceptance/BIZ_PERF_FACTOR_10_PART1_PART2.md#factor10-part1-part2-result)、[决策日志](DECISION_LOG.md#dec-20261225-factor10-part1-part2)、[路线图](PROJECT_ROADMAP.md)、[交接](docs/NEW_AGENT_HANDOFF.md)。
+
+## 历史状态与接续记录（以下不是当前执行指针）
+
 <a id="factor09-closeout-01-current"></a>
 
 # 空间：FACTOR-09 工程与可靠性成果收口入库（4/4 CI 全绿，生产默认开关全 `False`），转向 F03/F04/F08 现场评估与 FACTOR-10 常规热点

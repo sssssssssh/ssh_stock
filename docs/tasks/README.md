@@ -1,3 +1,15 @@
+<a id="factor10-part1-part2-current"></a>
+
+# 当前任务入口：FACTOR-10（Part 1 + Part 2）常规热点优化入库并通过 4/4 CI 全绿
+
+唯一任务：**BIZ-PERF-FACTOR-10**。当前子任务 **BIZ-PERF-FACTOR-10-PART1-PART2-CLOSEOUT**。验收报告：[FACTOR-10 验收报告](../acceptance/BIZ_PERF_FACTOR_10_PART1_PART2.md#factor10-part1-part2-result)，当前事实：[PROJECT_STATUS](../../PROJECT_STATUS.md#factor10-part1-part2-current)，决策记录：[DECISION_LOG](../../DECISION_LOG.md#dec-20261225-factor10-part1-part2)。
+
+代码与 CI 验收基线 SHA `03727fe8ccd694e167f30f6260e0e21d364e691a`（含 Part 1 `a31e905e` `factors/engine.py` 28 处 `groupby.transform(lambda)` 向量化、Part 2 `2341b250` `calculation_frame.py` 元组直建 DataFrame 及锚点修复 `03727fe8`；全部 11 项优化/诊断开关默认保持 `False`，历史合同原字节不变）取得四条 GitHub Actions CI `attempt 1 SUCCESS`（Main `51631959050` `9,398 passed / 1 skipped / 90.21%`、A4-1 `51631959084`、A4-2 `51631959108`、Publication V1.3 `51631959272`）。隔离 PG17 80 股常规三臂对照实测端到端 **`46.9361 s → 29.6427 s`（`-36.84%`）**、`factors_compute` **`-66.10%`**、`gc_gen2` `-1.30 s`、10/10 表业务输出 100% 等价。
+
+下一步由负责人决定：（1）只读核查本地业务环境配置与历史发布超时，评估分步验证 F03+F04+F08（含 FACTOR-10）开关；或（2）继续 `FACTOR-10` Part 3 拆解剩余常规热点（剩余 GC gen2 / `raw_prereq` / `stock_factor_daily.store`）。`PERFORMANCE_OPEN`、`S3/S4 BLOCKED`、`W05 HOLD_REAL_EXECUTION`、`C2 NOT_ADMITTED`、`R1 V4–V10 execution_authorized=false` 保持。
+
+## 历史任务与接续原文（非当前指针）
+
 <a id="factor09-closeout-01-current"></a>
 
 # 当前任务入口：FACTOR-09 工程与可靠性收口完成（4/4 CI 全绿），待启动下一阶段

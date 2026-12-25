@@ -1,3 +1,15 @@
+<a id="dec-20261225-factor10-part1-part2"></a>
+
+## DEC-20261225-FACTOR10-PART1-PART2：FACTOR-10 常规热点向量化与元组直建 DataFrame 入库，4/4 CI 全绿（生产默认开关全 `False`）
+
+- 日期/来源：2026-12-25；负责人明确批准执行 FACTOR-10 常规热点优化、提交推送与文档收口。
+- 代码与 CI 基线：Part 1 `a31e905e5616083de766f11ffe511d85f15fc458`（`factors/engine.py` 28 处 `groupby.transform(lambda)` 向量化）、Part 2 `2341b250701278f71f87a5db89de550173adfdff`（`calculation_frame.py` `result.partitions()` 元组直建 DataFrame），及治理锚点修复 **`03727fe8ccd694e167f30f6260e0e21d364e691a`**。四条 GitHub Actions CI 全部 `attempt 1 SUCCESS`：Main [51631959050](https://github.com/sssssssssh/ssh_stock/actions/runs/51631959050)（`9,398 passed, 1 skipped, 0 failed, 0 errors`，覆盖率 `90.21%`，前端 `23/23` 文件 `179/179` 通过）、A4-1 [51631959084](https://github.com/sssssssssh/ssh_stock/actions/runs/51631959084)、A4-2 [51631959108](https://github.com/sssssssssh/ssh_stock/actions/runs/51631959108)、Publication V1.3 [51631959272](https://github.com/sssssssssh/ssh_stock/actions/runs/51631959272)。历史合同（`r1 v2..v10`、`factor02 v1..v26`、`AST v1..v16`）原字节不变。
+- 实测与取舍：隔离 PG17 80 股常规三臂对照中，`arm_b_f10_vec`（Part 1 + Part 2，`F08=ON`）较 `arm_a_base`（`F08=OFF`）端到端耗时由 `46.9361 s` 降至 **`29.6427 s`（`-17.2934 s / -36.84%`）**，`factors_compute` 由 `6.3051 s` 降至 **`2.1374 s`（`-66.10%`）**，`gc_gen2` 由 `41x/4285.9 ms` 降至 **`29x/2982.1 ms`（`-1.30 s`）**，App RSS 基本持平（`298.23 → 298.16 MiB`），PG `temp=0`，10/10 表业务等价通过。叠加 `raw_preflight_batch_enabled=True` 的 `arm_c_f10_both`（`31.9354 s`）未带来端到端净收益，暂不启用。
+- 安全与治理边界：全部 11 项优化/诊断开关默认仍保持 **`False`**，OFF 路径未改；零数据库迁移/索引/公式改动；未触碰本地业务容器 `ssh_stock_local-*` 与 `stock_db_local`。另记取教训：后续所有治理文档提交前均在隔离 App 容器内执行 `tests/unit/test_w04a_line_ending_integrity.py`，杜绝锚点遗漏导致 CI 失败。
+- 未闭环边界与下一步：80 股对照不替代百万行 1/3/12 月 `-30%` 正式性能合同（`PERFORMANCE_OPEN`）；历史 4 次发布超时与 1 次范围核对超时继续 OPEN；用户现场状态仍 `UNKNOWN`。下一步可按负责人意愿核查本地业务环境配置（评估 F03+F04+F08 开关），或继续 `FACTOR-10` Part 3 拆解剩余常规热点。详见 [BIZ_PERF_FACTOR_10_PART1_PART2.md](docs/acceptance/BIZ_PERF_FACTOR_10_PART1_PART2.md#factor10-part1-part2-result)。
+
+---
+
 <a id="dec-20261224-factor09-closeout"></a>
 
 ## DEC-20261224-FACTOR09-CLOSEOUT：FACTOR-09 工程成果收口入库，停止 FETCH-01 实体查找分支深挖并转向常规热点

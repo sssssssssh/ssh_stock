@@ -1,3 +1,14 @@
+# 当前阶段：FACTOR-10（Part 1 + Part 2）常规热点优化入库并通过 4/4 CI 全绿
+
+当前代码与 CI 验收基线 SHA `03727fe8ccd694e167f30f6260e0e21d364e691a`（含 Part 1 `a31e905e` 因子引擎向量化 + Part 2 `2341b250` 计算帧元组直建 DataFrame + 治理锚点修复 `03727fe8`；4/4 GitHub Actions CI `attempt 1 SUCCESS`，Main `51631959050` `9,398 passed / 1 skipped / 90.21%`；全部 11 项生产默认开关保持 `False`），唯一事实见 [PROJECT_STATUS](PROJECT_STATUS.md#factor10-part1-part2-current) 与 [BIZ_PERF_FACTOR_10_PART1_PART2](docs/acceptance/BIZ_PERF_FACTOR_10_PART1_PART2.md#factor10-part1-part2-result)。隔离 PG17 80 股常规对照中，端到端耗时由 `46.9361 s` 降至 **`29.6427 s`（`-36.84%`）**，`factors_compute` 降 **`-66.10%`**，`gc_gen2` 降 `-1.30 s`，10/10 表业务输出 100% 等价。
+
+后续路线（按 ROI 排序）：
+1. **高确定性收益落地评估**：在获准范围内只读核查本地业务环境配置与历史 4 次发布超时 / 1 次范围核对超时日志，评估分步验证已验收的 **F03 + F04 + F08（含 FACTOR-10 Part 1 + Part 2）** 的安全启用与回退方案。
+2. **`FACTOR-10` Part 3（剩余常规热点深挖）**：针对 80 股剩余 `29.64 s` 中的 Python GC gen2（`2.98 s`）、`raw_prereq` 与 `stock_factor_daily.store` 写入链路继续剖析优化（不盲目启用无净端到端收益的 `raw_preflight_batch_enabled`）。
+3. **长期正式容量验收**：在常规热点与现场核验完成后，规划百万行 1/3/12 月 `-30%` 长期性能合同验收（当前仍 `PERFORMANCE_OPEN`）。`S3/S4 BLOCKED`、`W05 HOLD_REAL_EXECUTION`、`C2 NOT_ADMITTED`、`R1 V4–V10 execution_authorized=false`。
+
+## 上轮路线图快照（以下保留原时间语境）
+
 # 当前阶段：FACTOR-09 工程与可靠性收口完成（4/4 CI 全绿），转向高 ROI 双轨攻坚
 
 当前收口基线 SHA `d163a78221c2fcb0b06f4e04b41deef1a01c34bc`（4/4 GitHub Actions CI `attempt 1 SUCCESS`，R1 `v10` 接续，生产默认开关全部保持 `False`），唯一事实见 [PROJECT_STATUS](PROJECT_STATUS.md#factor09-closeout-01-current) 与 [BIZ_PERF_FACTOR_09_CLOSEOUT](docs/acceptance/BIZ_PERF_FACTOR_09_CLOSEOUT.md#factor09-closeout-01-result)。本阶段已将取消防阻塞（`CANCEL-LOCK-01`）、原子发布语句级归因、`data_publication` 强类型/`int4`/`int8` 范围/载荷/SQL `CASE` 短路键校验加固及默认关闭的实体查找护盾洁净入库，并通过 FETCH-01-R5 80 股双向配对证实实体查找在常规场景仅省 `-1.49%`（尖峰省 `-46.38%`），据此正式停止实体查找单分支继续投入。
