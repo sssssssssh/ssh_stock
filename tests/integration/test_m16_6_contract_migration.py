@@ -19,7 +19,7 @@ def test_0052_empty_roundtrip_owner_fks_uniqueness_and_immutability(archive_migr
     owned.migrate('upgrade', 'head')
     with owned.factory() as db:
         assert db.scalar(sa.text("SELECT version_num FROM alembic_version")) == (
-            "0058_data_publication"
+            "0059_publication_row_retention"
         )
         owner = _user(db, "contract-migration")
         other = _user(db, "contract-other")

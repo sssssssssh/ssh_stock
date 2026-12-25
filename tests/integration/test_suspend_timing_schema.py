@@ -51,7 +51,7 @@ def test_fresh_postgresql_head_matches_nullable_text_orm(suspend_db):
     ]
     with engine.connect() as c:
         assert c.scalar(sa.text("SELECT version_num FROM alembic_version")) == (
-            "0058_data_publication"
+            "0059_publication_row_retention"
         )
 
 
@@ -108,5 +108,5 @@ def test_downgrade_refuses_long_text_atomically(suspend_db, length):
     assert isinstance(column(engine)["type"], sa.Text)
     with engine.connect() as c:
         assert c.scalar(sa.text("SELECT version_num FROM alembic_version")) == (
-            "0058_data_publication"
+            "0059_publication_row_retention"
         )

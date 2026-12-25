@@ -21,6 +21,20 @@ x-runtime: &runtime
 services:
   postgres:
     image: postgres:17-bookworm
+    command:
+      - postgres
+      - -c
+      - shared_buffers=1GB
+      - -c
+      - work_mem=32MB
+      - -c
+      - maintenance_work_mem=512MB
+      - -c
+      - effective_cache_size=4GB
+      - -c
+      - max_wal_size=4GB
+      - -c
+      - checkpoint_completion_target=0.9
     environment:
       POSTGRES_USER: stock_local
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Local password required}
@@ -28,7 +42,7 @@ services:
       TZ: Asia/Shanghai
     volumes:
       - pgdata:/var/lib/postgresql/data
-    shm_size: 256mb
+    shm_size: 1gb
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U stock_local -d stock_db_local"]
       interval: 5s

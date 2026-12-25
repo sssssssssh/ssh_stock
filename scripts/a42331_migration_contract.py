@@ -11,7 +11,7 @@ from sqlalchemy.orm import sessionmaker
 
 ARCHIVES = ('agent_tool_result_archive','agent_evidence_archive_binding',
             'agent_turn_archive_manifest')
-HEAD = '0058_data_publication'
+HEAD = '0059_publication_row_retention'
 
 
 def require(value, code):

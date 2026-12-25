@@ -612,7 +612,7 @@ def test_nonempty_0057_upgrade_preserves_old_rows_and_history(monkeypatch):
         with factory() as db:
             assert (
                 db.scalar(text("SELECT version_num FROM alembic_version"))
-                == "0058_data_publication"
+                == "0059_publication_row_retention"
             )
             assert (
                 db.scalar(text("SELECT jsonb_agg(to_jsonb(t)) FROM stock_factor_daily t")) == before

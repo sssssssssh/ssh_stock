@@ -118,6 +118,57 @@ def retention_run(confirm: bool = typer.Option(False, "--confirm")) -> None:
             raise typer.Exit(code=1)
 
 
+@cli.command("publication-row-purge-check")
+def publication_row_purge_check(
+    states: str = typer.Option("ABORTED,PUBLISHED", "--states"),
+    keep_published_latest: int = typer.Option(0, "--keep-published-latest"),
+) -> None:
+    """Read-only inventory of terminal data_publication_row staging payloads."""
+    import json
+
+    from app.services.publication_retention import purge_terminal_publication_rows
+
+    state_list = [part.strip() for part in states.split(",") if part.strip()]
+    with SessionLocal() as db:
+        result = purge_terminal_publication_rows(
+            db,
+            states=state_list,
+            keep_published_latest=keep_published_latest,
+            dry_run=True,
+        )
+        typer.echo(json.dumps(result, default=str, ensure_ascii=False))
+
+
+@cli.command("publication-row-purge")
+def publication_row_purge(
+    confirm: bool = typer.Option(False, "--confirm"),
+    states: str = typer.Option("ABORTED,PUBLISHED", "--states"),
+    keep_published_latest: int = typer.Option(0, "--keep-published-latest"),
+    batch_size: int = typer.Option(50000, "--batch-size"),
+    reclaim: bool = typer.Option(False, "--reclaim"),
+    vacuum_full: bool = typer.Option(False, "--vacuum-full"),
+) -> None:
+    """Purge terminal data_publication_row staging payloads; audit ledgers stay immutable."""
+    import json
+
+    from app.services.publication_retention import purge_terminal_publication_rows
+
+    if not confirm:
+        raise typer.BadParameter("requires --confirm to purge terminal data_publication_row rows")
+    state_list = [part.strip() for part in states.split(",") if part.strip()]
+    with SessionLocal() as db:
+        result = purge_terminal_publication_rows(
+            db,
+            states=state_list,
+            keep_published_latest=keep_published_latest,
+            batch_size=batch_size,
+            dry_run=False,
+            reclaim_space=reclaim,
+            vacuum_full=vacuum_full,
+        )
+        typer.echo(json.dumps(result, default=str, ensure_ascii=False))
+
+
 @cli.command("retention-indexes")
 def retention_indexes(
     apply: bool = typer.Option(False, "--apply"),

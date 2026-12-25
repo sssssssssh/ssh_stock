@@ -30,7 +30,7 @@ from m16_6_support import isolated_contract_database
 from sqlalchemy.exc import DBAPIError
 from test_m16_4_research_reports import _source, _user
 
-HEAD = "0058_data_publication"
+HEAD = "0059_publication_row_retention"
 PARENT = "0052_m16_6_frozen_research_contracts"
 MODELS = (
     PaperAccount,

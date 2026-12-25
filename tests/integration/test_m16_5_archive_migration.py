@@ -34,7 +34,7 @@ def test_empty_archive_roundtrip_restores_head(archive_migration_database):
     owned.migrate('downgrade','0050_m16_4_reports')
     owned.migrate('upgrade','head')
     with owned.engine.connect() as db:
-        assert owned.verify(db)['revision'] == '0058_data_publication'
+        assert owned.verify(db)['revision'] == '0059_publication_row_retention'
 
 
 @pytest.mark.parametrize('kind',['tool','binding_with_parent','manifest'])
@@ -79,7 +79,7 @@ def test_each_valid_archive_presence_refuses_downgrade_without_data_loss(
         owned.migrate('downgrade','0050_m16_4_reports')
     assert owned.counts() == counts
     with owned.engine.connect() as db:
-        assert owned.verify(db)['revision'] == '0058_data_publication'
+        assert owned.verify(db)['revision'] == '0059_publication_row_retention'
 
 
 def test_different_uuid_database_fails_closed_before_any_migration(archive_migration_database):
@@ -156,7 +156,7 @@ def test_0051_empty_upgrade_downgrade_and_real_archive_owner_constraints(
     with owned.factory() as db:
         assert (
             db.scalar(sa.text("SELECT version_num FROM alembic_version"))
-            == "0058_data_publication"
+            == "0059_publication_row_retention"
         )
         owner = _user(db, "archive-migration")
         other = _user(db, "archive-other")
@@ -274,7 +274,7 @@ def test_0051_empty_upgrade_downgrade_and_real_archive_owner_constraints(
                 owned.migrate('downgrade', '0050_m16_4_reports')
             assert (
                 db.scalar(sa.text("SELECT version_num FROM alembic_version"))
-                == "0058_data_publication"
+                == "0059_publication_row_retention"
             )
         finally:
             db.rollback()
