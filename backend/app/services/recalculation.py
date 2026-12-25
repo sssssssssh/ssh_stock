@@ -109,7 +109,7 @@ def run_recalculation(
             mode=mode,
             dirty_ranges=dirty_ranges,
             strategy=settings.strategy,
-            algo_version=settings.algo_version,
+            algo_version=getattr(settings, "algo_version", ""),
             enabled=recalc_latency_opt_enabled(settings),
         )
         stage_start = warmup_decision.effective_start

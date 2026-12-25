@@ -14,7 +14,7 @@
     "backend/app/services/data_publication.py": "ffc7a43da8690acfd3f72a29fb55e5d2f5fa0136b77a33f7e91c588954e7bfd5",
     "backend/app/services/job_guard.py": "e9654107d525ca03bf412c3199f2add1ed0b376b648a9a20af5590b2cd80462b",
     "backend/app/services/job_worker.py": "7f137e4db226711697b4128028d2e6b4a495da1508d740c1215e0420870b2d44",
-    "backend/app/services/recalculation.py": "91641bd1984abd5a99d992f5b300a4bb84b5387fdffd4d591868ed541e04ce92",
+    "backend/app/services/recalculation.py": "5b6a03a7b3e574a3fe2aab8d7b7a1bf2f8ff2f8cad29d6b0bf27cacb995e5fdf",
     "backend/app/services/worker_observation.py": "d6cac9bca33c87a7d245c7c57feef5937ec90290fbbef05676e8d4eb0e2529e5",
     "config/strategy.yaml": "2ac50c63f3b522ae84e97dad2c9eb2eabd2206c224cea25f83d8d049e7d2864b",
     "requirements-biz-perf-linux-py312-v1.lock": "88549dce3164364430e20970fa10eb2125b60ff05f456d7bef4474876a98dcfc",
