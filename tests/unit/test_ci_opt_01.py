@@ -261,7 +261,20 @@ def test_T11_exact_workflow_projection_preserves_every_old_command_and_authoriza
         assert len(new_steps) == len(old_steps) + 3
         for old, new in zip(old_steps[1:], new_steps[2:-2], strict=True):
             assert new["if"] == guarded(old.get("if"))
-            assert old.get("run") == new.get("run")
+            expected_run = old.get("run")
+            if (
+                name == "ci.yml"
+                and key == "test"
+                and isinstance(expected_run, str)
+                and "0058_data_publication" in expected_run
+            ):
+                expected_run = expected_run.replace(
+                    'assert heads == [current] == ["0058_data_publication"], '
+                    '"CI_MIGRATION_HEAD_MISMATCH"',
+                    'assert heads == [current] == ["0059_publication_row_retention"], '
+                    '"CI_MIGRATION_HEAD_MISMATCH"',
+                )
+            assert expected_run == new.get("run")
         assert current["jobs"][key].get("services") == original["jobs"][key].get("services")
     assert current["on"] == original["on"]
     assert current["concurrency"] == original["concurrency"]

@@ -74,6 +74,13 @@ def transformed_job(name, key, original):
     for i, step in enumerate(old[1:], 1):
         step.setdefault("id", f"ci_full_{i:02d}")
         step["if"] = guarded(step.get("if"))
+        if name == "ci.yml" and key == "test" and "0058_data_publication" in step.get("run", ""):
+            step["run"] = step["run"].replace(
+                'assert heads == [current] == ["0058_data_publication"], '
+                '"CI_MIGRATION_HEAD_MISMATCH"',
+                'assert heads == [current] == ["0059_publication_row_retention"], '
+                '"CI_MIGRATION_HEAD_MISMATCH"',
+            )
         steps.append(step)
     steps.extend((result_step(name, key), artifact_step()))
     job["steps"] = steps

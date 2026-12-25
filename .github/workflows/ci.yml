@@ -555,7 +555,7 @@ jobs:
           finally:
               engine.dispose()
           heads = ScriptDirectory.from_config(Config("alembic.ini")).get_heads()
-          assert heads == [current] == ["0058_data_publication"], "CI_MIGRATION_HEAD_MISMATCH"
+          assert heads == [current] == ["0059_publication_row_retention"], "CI_MIGRATION_HEAD_MISMATCH"
           assert pg_version.startswith("17"), "CI_POSTGRES_MAJOR_MISMATCH"
           assert timing_column == {
               "data_type": "text", "character_maximum_length": None, "is_nullable": "YES",
