@@ -495,9 +495,16 @@ def test_database_lifecycle_contains_no_child_drop_and_preserves_all_fixed_files
             ["git", "show", f"9d23e1f70706954d67872c983ac33526ce97d8cf:{relative}"], timeout=5
         ).replace(b"\r\n", b"\n")
         assert hashlib.sha256(raw).hexdigest() == digest
-    # Current business sources are verified against the v10 continuation manifest.
+    # Historical v10 manifest remains verified against its frozen commit.
     v10 = json.loads(Path("docs/acceptance/r1_current_business_sources_v10.json").read_text())
     for relative, digest in v10["sources"].items():
+        raw = subprocess.check_output(
+            ["git", "show", f"92926e53159133833a11f6cd907c2d993b9dc226:{relative}"], timeout=5
+        ).replace(b"\r\n", b"\n")
+        assert hashlib.sha256(raw).hexdigest() == digest
+    # Current business sources are verified against the v11 continuation manifest.
+    v11 = json.loads(Path("docs/acceptance/r1_current_business_sources_v11.json").read_text())
+    for relative, digest in v11["sources"].items():
         raw = Path(relative).read_bytes().replace(b"\r\n", b"\n")
         assert hashlib.sha256(raw).hexdigest() == digest
 

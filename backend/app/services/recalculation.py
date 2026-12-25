@@ -22,7 +22,7 @@ from app.services.analysis_identity import (
     analysis_strategy_hash,
 )
 from app.services.calc_metadata import config_hash
-from app.services.calculation_policy import effective_flag
+from app.services.calculation_policy import effective_flag, recalc_latency_opt_enabled
 from app.services.calculation_progress import ProgressStep
 from app.services.dirty import (
     mark_dirty_ranges_failed,
@@ -42,6 +42,7 @@ from app.services.theme import ThemeFactorService
 from app.services.trade_status import TradeStatusService
 from app.services.trading_calendar_guard import require_recalculation_days
 from app.services.trend import TrendService
+from app.services.warmup_reuse import resolve_recalculation_warmup_start
 
 
 def run_recalculation(
@@ -100,6 +101,33 @@ def run_recalculation(
             strategy=settings.strategy,
         )
         progress.report("complete", advanced=True, log=True)
+        warmup_decision = resolve_recalculation_warmup_start(
+            db,
+            start=start,
+            end=end,
+            analysis_start=analysis_start,
+            mode=mode,
+            dirty_ranges=dirty_ranges,
+            strategy=settings.strategy,
+            algo_version=settings.algo_version,
+            enabled=recalc_latency_opt_enabled(settings),
+        )
+        stage_start = warmup_decision.effective_start
+        metadata = {
+            **metadata,
+            "warmup_reused": warmup_decision.reused,
+            "warmup_reuse_reason": warmup_decision.reason,
+            "effective_stage_start": stage_start.isoformat(),
+        }
+        if warmup_decision.reused:
+            logger.info(
+                "recalculation reusing verified published warmup job_id={} "
+                "analysis_start={} stage_start={} warmup_days={}",
+                job.id,
+                analysis_start,
+                stage_start,
+                warmup_decision.warmup_days,
+            )
         if dirty_ranges:
             mark_dirty_ranges_processing(db, dirty_ranges)
         metadata = {**metadata, "stage": "trade_status", "progress_pct": 4}
@@ -112,11 +140,11 @@ def run_recalculation(
             metadata=metadata,
         )
         total_rows += TradeStatusService(db).recalc(
-            analysis_start,
+            stage_start,
             end,
             calc_run_id=job.id,
         )
-        factor_chunks = _month_chunks(analysis_start, end)
+        factor_chunks = _month_chunks(stage_start, end)
         factor_service = FactorService(db)
         if effective_flag(settings, "factor_input_reuse_enabled"):
             from app.services.factors.input_window import FactorInputWindow
@@ -177,7 +205,7 @@ def run_recalculation(
             row_count=total_rows,
             metadata=metadata,
         )
-        total_rows += MarketService(db).recalc(analysis_start, end, calc_run_id=job.id)
+        total_rows += MarketService(db).recalc(stage_start, end, calc_run_id=job.id)
 
         metadata = {**metadata, "stage": "sectors", "progress_pct": 78}
         update_job(
@@ -187,7 +215,7 @@ def run_recalculation(
             row_count=total_rows,
             metadata=metadata,
         )
-        total_rows += SectorService(db).recalc(analysis_start, end, calc_run_id=job.id)
+        total_rows += SectorService(db).recalc(stage_start, end, calc_run_id=job.id)
 
         theme_chunks = _month_chunks(start, end)
         theme_service = ThemeFactorService(db)
@@ -227,7 +255,7 @@ def run_recalculation(
             row_count=total_rows,
             metadata=metadata,
         )
-        trend_rows = TrendService(db).recalc(analysis_start, end, calc_run_id=job.id)
+        trend_rows = TrendService(db).recalc(stage_start, end, calc_run_id=job.id)
         total_rows += trend_rows["states"] + trend_rows["signals"]
 
         opportunity_chunks = _month_chunks(start, end)
