@@ -1,3 +1,15 @@
+<a id="storage-retention-warmup-reuse-01-current"></a>
+
+# 当前任务入口：STORAGE-RETENTION-01 与 WARMUP-REUSE-01 完成并通过 4/4 CI 全绿
+
+唯一任务：**STORAGE-WARMUP-01**。当前子任务 **STORAGE-RETENTION-AND-WARMUP-REUSE-CLOSEOUT**。验收报告：[阶段 1+2 验收报告](../acceptance/STORAGE_RETENTION_AND_WARMUP_REUSE_01.md#storage-retention-warmup-reuse-01-result)，当前事实：[PROJECT_STATUS](../../PROJECT_STATUS.md#storage-retention-warmup-reuse-01-current)，决策记录：[DECISION_LOG](../../DECISION_LOG.md#dec-20261226-storage-retention-warmup-reuse)。
+
+最终代码与 CI 验收基线 SHA `9a1a5fb450b8639e4baa0f6c30c19330f33716e8`（阶段 1 `0059_publication_row_retention` 迁移 + 终态暂存清理 + PG17 调优 `92926e53`；阶段 2 fail-closed 预热复用 `f2adc9e4` / `9a1a5fb4`；R1 `v11` 合同接续，历史合同原字节不变，全部 11 项生产默认开关保持 `False`）取得四条 GitHub Actions CI `attempt 1 SUCCESS`（Main `51802914493` `9,409 passed / 1 skipped / 90.21%`、A4-1 `51802914516`、A4-2 `51802914580`、Publication V1.3 `51802914693`）。本地 `stock_db_local` 已回收 `83.9 GB`（`90 GB → 6.13 GB`），增量补算预热暂存写放大已从源头消除（PG17 7 表零差异等价）。
+
+下一步：在本地升级后的 Docker 环境中验证日常增量补算表现，并逐步将开发重心回归选股策略、因子研究、回测与前端产品能力。`PERFORMANCE_OPEN`、`S3/S4 BLOCKED`、`W05 HOLD_REAL_EXECUTION`、`C2 NOT_ADMITTED`、`R1 V4–V11 execution_authorized=false` 保持。
+
+## 历史任务与接续原文（非当前指针）
+
 <a id="factor10-part1-part2-current"></a>
 
 # 当前任务入口：FACTOR-10（Part 1 + Part 2）常规热点优化入库并通过 4/4 CI 全绿

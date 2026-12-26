@@ -1,3 +1,17 @@
+<a id="storage-retention-warmup-reuse-01-current"></a>
+
+# 空间：STORAGE-RETENTION-01 与 WARMUP-REUSE-01 完成并通过 4/4 CI 全绿（本地库 90 GB → 6.1 GB，消除 10× 预热暂存写放大，生产默认开关全 `False`）
+
+唯一任务：**STORAGE-WARMUP-01**。当前子任务 **STORAGE-RETENTION-AND-WARMUP-REUSE-CLOSEOUT**；当前状态 **`STORAGE_RETENTION_AND_WARMUP_REUSE_COMPLETE / CI_4_OF_4_SUCCESS / PRODUCTION_SWITCHES_FALSE`**。只在 `master` 工作。
+
+承接 `FACTOR-10`（`03727fe8` / `072b1e20`）。本阶段最终代码与 CI 验收基线 SHA：**`9a1a5fb450b8639e4baa0f6c30c19330f33716e8`**（含阶段 1 迁移 `0059_publication_row_retention` 与清理基线 `92926e53159133833a11f6cd907c2d993b9dc226`、阶段 2 预热复用 `f2adc9e4` 及兼容修复 `9a1a5fb4`；全部 11 项优化/诊断开关默认仍保持 **`False`**，R1 合同接续至 [v11](docs/acceptance/r1_current_business_sources_v11.json)，历史 `r1 v2..v10`、`factor02 v1..v26`、`AST v1..v16` 原字节不变）。`9a1a5fb4` 四条 GitHub Actions CI 全部 **`attempt 1 SUCCESS`**：Main [51802914493](https://github.com/sssssssssh/ssh_stock/actions/runs/51802914493)（**`9,409 passed, 1 skipped, 0 failed, 0 errors`**，覆盖率 **`90.21%`**，前端 `23/23` 文件 `179/179` 通过，Alembic `current == heads == 0059_publication_row_retention`）、A4-1 [51802914516](https://github.com/sssssssssh/ssh_stock/actions/runs/51802914516)、A4-2 [51802914580](https://github.com/sssssssssh/ssh_stock/actions/runs/51802914580)、Publication V1.3 [51802914693](https://github.com/sssssssssh/ssh_stock/actions/runs/51802914693)。文档提交与代码 SHA 分开验收，不追填自身 SHA。
+
+- **阶段 1（`STORAGE-RETENTION-01`）**：只读体检定位本地 `stock_db_local` 90 GB 中 **`84 GB`（93.3%）** 为终态 `data_publication_row` 永久锁死载荷（10 次发布累积 `5,569` 万行，其中 6 次 `ABORTED` 占 ~57 GB），且 PG17 仍用 `128MB/4MB` 默认内存。通过 Alembic 迁移 `0059_publication_row_retention`（仅允许事务局部 GUC 授权删除终态 `data_publication_row`，4 张审计表保持 100% 不可变）、分批清理服务与 CLI、以及 `docker-compose.local.yml` PG17 内存调优（`1GB/32MB/512MB/4GB`），经负责人确认后实测清理 `55,690,189` 行并 `VACUUM FULL`，本地库由 **`90 GB` 降至 `6,281 MB`（-93.2%）**，全部审计与正式业务表 100% 完整保留。
+- **阶段 2（`WARMUP-REUSE-01`）**：新增 `backend/app/services/warmup_reuse.py` 并接入 `recalculation.py`（门控于 `recalculation_latency_optimization_enabled`，默认 `False`），在确认 0 脏区间、5 张上游派生公开表全交易日身份一致、边界行数一致且 4 张原始表无更新时跳过 250 天预热行重复暂存，任意异常严格 fail-closed 回退全量 250 天。隔离 PG17 端到端实测预热暂存行降至 **`0` 行**、7 张发布表 **100% 零差异等价**、3 项故障注入全拒绝复用。
+- **四项独立结论与未闭环项**：代码保留=`YES`、隔离验证通过=`YES`、长期百万行 `-30%` 正式达标=`NO`（`PERFORMANCE_OPEN`）、生产默认启用=`NO`。`S3/S4 BLOCKED`、`W05 HOLD_REAL_EXECUTION`、`C2 NOT_ADMITTED`、`R1 V4–V11 execution_authorized=false`。入口：[阶段 1+2 验收报告](docs/acceptance/STORAGE_RETENTION_AND_WARMUP_REUSE_01.md#storage-retention-warmup-reuse-01-result)、[决策日志](DECISION_LOG.md#dec-20261226-storage-retention-warmup-reuse)、[路线图](PROJECT_ROADMAP.md)、[交接](docs/NEW_AGENT_HANDOFF.md)。
+
+## 历史状态与接续记录（以下不是当前执行指针）
+
 <a id="factor10-part1-part2-current"></a>
 
 # 空间：FACTOR-10（Part 1 + Part 2）常规热点优化入库并通过 4/4 CI 全绿（80 股端到端 -36.84%，生产默认开关全 `False`）

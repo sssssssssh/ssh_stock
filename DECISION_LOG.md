@@ -1,3 +1,15 @@
+<a id="dec-20261226-storage-retention-warmup-reuse"></a>
+
+## DEC-20261226-STORAGE-RETENTION-WARMUP-REUSE：根治 84 GB 暂存膨胀与 10 倍预热写放大，双阶段 4/4 CI 全绿
+
+- 日期/来源：2026-12-26；经负责人明确授权对本地 `ssh_stock_local-*` 与 `stock_db_local` 执行只读体检，并批准依次实施阶段 1（`STORAGE-RETENTION-01`）与阶段 2（`WARMUP-REUSE-01`）。
+- 现场根因确认：本地 `stock_db_local` 总计 `90 GB`，全部正式业务表仅约 `5.0 GB`，而 `data_publication_row` 独占 **`84 GB`（`55,690,189` 行 / 93.3%）**——源头为（1）`recalculation.py` 每次补算均将 250 天永不发布的预热行写入 `data_publication_row` 造成 `9.8×`–`11.2×` 写放大；（2）`0058` 触发器将 `PUBLISHED`/`ABORTED` 暂存载荷永久锁死（6 次 `ABORTED` 占 ~57 GB）；（3）本地 PG17 仍采用 `shared_buffers=128MB` / `work_mem=4MB`。
+- 阶段 1 决策与结果（SHA `92926e53159133833a11f6cd907c2d993b9dc226`，4/4 CI `attempt 1 SUCCESS`）：保持 `data_publication` / `preimage` / `source` / `scope` 100% 不可变，通过 Alembic 迁移 `0059_publication_row_retention` 仅开放事务局部 GUC 授权的终态 `data_publication_row` `DELETE` 通道；交付分批清理服务与 CLI，调优 `docker-compose.local.yml` PG17 内存（`1GB/32MB/512MB/4GB`）。经负责人确认后清理 `55,690,189` 行并 `VACUUM FULL`，本地库由 **`90 GB` 瘦身至 `6,281 MB`（-93.2%）**。
+- 阶段 2 决策与结果（SHA `9a1a5fb450b8639e4baa0f6c30c19330f33716e8`，4/4 CI `attempt 1 SUCCESS`）：新增 `backend/app/services/warmup_reuse.py`（门控于 `recalculation_latency_optimization_enabled`，生产默认保持 `False`），严格校验 0 脏区间、5 张上游派生公开表全交易日身份一致、边界行数一致与原始表无新更新后复用已发布预热窗口，任意不满足即 fail-closed 回退全量 250 天。隔离 PG17 端到端证实预热暂存行降至 `0` 行、7 张发布表 100% 零差异等价、3 项故障注入全拒绝复用。合同接续至 [r1_current_business_sources_v11.json](docs/acceptance/r1_current_business_sources_v11.json)（`execution_authorized=false`，历史 `v2..v10` 原字节不变）。
+- 四条 CI 验收（`9a1a5fb4`）：Main [51802914493](https://github.com/sssssssssh/ssh_stock/actions/runs/51802914493)（`9,409 passed, 1 skipped, 0 failed`，覆盖率 `90.21%`，前端 `23/23` `179/179`，Alembic `0059_publication_row_retention`）、A4-1 [51802914516](https://github.com/sssssssssh/ssh_stock/actions/runs/51802914516)、A4-2 [51802914580](https://github.com/sssssssssh/ssh_stock/actions/runs/51802914580)、Publication V1.3 [51802914693](https://github.com/sssssssssh/ssh_stock/actions/runs/51802914693) 全部 `attempt 1 SUCCESS`。详见 [STORAGE_RETENTION_AND_WARMUP_REUSE_01.md](docs/acceptance/STORAGE_RETENTION_AND_WARMUP_REUSE_01.md#storage-retention-warmup-reuse-01-result)。
+
+---
+
 <a id="dec-20261225-factor10-part1-part2"></a>
 
 ## DEC-20261225-FACTOR10-PART1-PART2：FACTOR-10 常规热点向量化与元组直建 DataFrame 入库，4/4 CI 全绿（生产默认开关全 `False`）

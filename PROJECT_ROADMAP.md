@@ -1,3 +1,14 @@
+# 当前阶段：STORAGE-RETENTION-01 与 WARMUP-REUSE-01 双阶段收口（4/4 CI 全绿），回归核心投资研究主线
+
+当前代码与 CI 验收基线 SHA `9a1a5fb450b8639e4baa0f6c30c19330f33716e8`（阶段 1 迁移 `0059_publication_row_retention` + 终态暂存分批清理 + 本地 PG17 调优 `92926e53`；阶段 2 fail-closed 预热复用 `f2adc9e4` / `9a1a5fb4`；4/4 GitHub Actions CI `attempt 1 SUCCESS`，Main `51802914493` `9,409 passed / 1 skipped / 90.21%`；全部 11 项生产默认开关保持 `False`），唯一事实见 [PROJECT_STATUS](PROJECT_STATUS.md#storage-retention-warmup-reuse-01-current) 与 [STORAGE_RETENTION_AND_WARMUP_REUSE_01](docs/acceptance/STORAGE_RETENTION_AND_WARMUP_REUSE_01.md#storage-retention-warmup-reuse-01-result)。本地业务库已从 `90 GB` 瘦身至 `6.13 GB`（回收 `83.9 GB` / `55,690,189` 行废载荷），并从源头消除了增量补算 10× 预热暂存写放大（隔离 PG17 7 表零差异等价）。
+
+后续路线（按业务价值排序）：
+1. **本地日常增量补算实测**：在升级后的本地 Docker（`6.1 GB` 健康库 + `PG17 1GB` + `F03/F04/F08/F10` + `WARMUP-REUSE-01`）上验证日常单日/单月补算耗时与磁盘稳定性。
+2. **回归核心产品目标（`PROJECT_CHARTER.md`）**：在底层算得快、存得稳、可随时取消后，将开发重心转回选股策略迭代、因子有效性分析、历史回测/样本外验证与前端研究体验。
+3. **长期正式容量验收**：在合适窗口规划百万行 1/3/12 月 `-30%` 长期性能合同验收（当前仍 `PERFORMANCE_OPEN`）。`S3/S4 BLOCKED`、`W05 HOLD_REAL_EXECUTION`、`C2 NOT_ADMITTED`、`R1 V4–V11 execution_authorized=false`。
+
+## 上轮路线图快照（以下保留原时间语境）
+
 # 当前阶段：FACTOR-10（Part 1 + Part 2）常规热点优化入库并通过 4/4 CI 全绿
 
 当前代码与 CI 验收基线 SHA `03727fe8ccd694e167f30f6260e0e21d364e691a`（含 Part 1 `a31e905e` 因子引擎向量化 + Part 2 `2341b250` 计算帧元组直建 DataFrame + 治理锚点修复 `03727fe8`；4/4 GitHub Actions CI `attempt 1 SUCCESS`，Main `51631959050` `9,398 passed / 1 skipped / 90.21%`；全部 11 项生产默认开关保持 `False`），唯一事实见 [PROJECT_STATUS](PROJECT_STATUS.md#factor10-part1-part2-current) 与 [BIZ_PERF_FACTOR_10_PART1_PART2](docs/acceptance/BIZ_PERF_FACTOR_10_PART1_PART2.md#factor10-part1-part2-result)。隔离 PG17 80 股常规对照中，端到端耗时由 `46.9361 s` 降至 **`29.6427 s`（`-36.84%`）**，`factors_compute` 降 **`-66.10%`**，`gc_gen2` 降 `-1.30 s`，10/10 表业务输出 100% 等价。
