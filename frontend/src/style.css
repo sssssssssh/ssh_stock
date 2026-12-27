@@ -1439,12 +1439,23 @@ button {
   color: #1d4ed8;
 }
 
-.calendar-day.complete {
+.calendar-day.core_complete {
+  border-color: #99f6e4;
+  background: #f0fdfa;
+}
+
+.calendar-day.core_complete strong {
+  color: #0f766e;
+}
+
+.calendar-day.complete,
+.calendar-day.opportunity_complete {
   border-color: #bbf7d0;
   background: #f0fdf4;
 }
 
-.calendar-day.complete strong {
+.calendar-day.complete strong,
+.calendar-day.opportunity_complete strong {
   color: #15803d;
 }
 

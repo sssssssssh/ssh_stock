@@ -24,8 +24,10 @@ class _FakeDb:
         self._scalar_iter = iter(
             [dirty_id, boundary_counts[0], boundary_counts[1], *raw_timestamps]
         )
+        self.scalar_stmts: list[object] = []
 
     def scalar(self, _stmt):
+        self.scalar_stmts.append(_stmt)
         return next(self._scalar_iter)
 
     def scalars(self, _stmt):
@@ -70,8 +72,12 @@ def test_warmup_reuse_fails_closed_when_disabled_or_dirty_mode():
 
 
 def test_warmup_reuse_fails_closed_on_unresolved_dirty_or_incomplete_derived():
-    d1 = _call(_FakeDb(dirty_id=99))
+    db_dirty = _FakeDb(dirty_id=99)
+    d1 = _call(db_dirty)
     assert (d1.reused, d1.reason) == (False, "unresolved_dirty_range")
+    dirty_sql = str(db_dirty.scalar_stmts[0])
+    assert "dirty_start_date <" in dirty_sql
+    assert "dirty_end_date >=" in dirty_sql
 
     t0 = datetime(2026, 1, 31, 10, 0, tzinfo=UTC)
     d2 = _call(

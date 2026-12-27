@@ -77,6 +77,7 @@ def resolve_recalculation_warmup_start(
         .where(
             DataDirtyRange.status.in_(("OPEN", "PROCESSING", "FAILED")),
             DataDirtyRange.dirty_start_date < start,
+            DataDirtyRange.dirty_end_date >= analysis_start,
         )
         .limit(1)
     )
