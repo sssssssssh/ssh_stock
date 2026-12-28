@@ -28,17 +28,17 @@ async function render() {
     instance = init(element.value, undefined, { renderer: "svg" });
     instance.setOption({
       animation: false,
-      tooltip: { trigger: "axis", renderMode: "richText", backgroundColor: "#141d30", borderColor: "#2c3e5e", textStyle: { color: "#eef2f8" }, formatter: (params: unknown) => {
+      tooltip: { trigger: "axis", renderMode: "richText", backgroundColor: "#ffffff", borderColor: "#dbe3ef", textStyle: { color: "#0f172a" }, formatter: (params: unknown) => {
         const point = (Array.isArray(params) ? params[0] : params) as { dataIndex?: number };
         const index = point?.dataIndex;
         return typeof index === "number"
           ? `${data.value.labels[index]}\n${data.value.raw[index]} ${props.chart.unit}` : "";
       } },
       grid: { left: 60, right: 20, top: 24, bottom: 60, containLabel: true },
-      xAxis: { type: "category", data: data.value.labels, axisLabel: { rotate: 25, color: "#8fa3bf" }, axisLine: { lineStyle: { color: "#273754" } } },
-      yAxis: { type: "value", name: props.chart.unit, nameTextStyle: { color: "#8fa3bf" }, axisLabel: { color: "#8fa3bf" }, splitLine: { lineStyle: { color: "#1d293e" } } },
+      xAxis: { type: "category", data: data.value.labels, axisLabel: { rotate: 25, color: "#64748b" }, axisLine: { lineStyle: { color: "#cbd5e1" } } },
+      yAxis: { type: "value", name: props.chart.unit, nameTextStyle: { color: "#64748b" }, axisLabel: { color: "#64748b" }, splitLine: { lineStyle: { color: "#e5eaf2" } } },
       series: [{ type: "bar", name: props.chart.metric_id, data: data.value.values,
-        itemStyle: { color: "#38bdf8", borderRadius: [4, 4, 0, 0] } }]
+        itemStyle: { color: "#2563eb", borderRadius: [4, 4, 0, 0] } }]
     });
   } catch {
     instance?.dispose();

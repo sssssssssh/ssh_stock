@@ -102,40 +102,50 @@ function updateEnd(event: Event) {
       <p v-if="loadError" class="job-error" role="alert">任务状态查询失败：{{ loadError }}；已有内容仅为上次成功查询结果。</p>
       <section class="job-current" :class="activeJob?.status.toLowerCase() || 'idle'">
         <div class="job-current-head">
-          <span>当前执行</span><strong>{{ loading ? "任务状态待加载" : activeJob ? label(activeJob) : loadError ? "任务状态待确认" : "无运行任务" }}</strong>
+          <span class="job-beacon-label"><i class="status-beacon" :class="activeJob?.status.toLowerCase() || 'idle'" aria-hidden="true"></i>当前执行</span>
+          <strong>{{ loading ? "任务状态待加载" : activeJob ? label(activeJob) : loadError ? "任务状态待确认" : "无运行任务" }}</strong>
         </div>
         <template v-if="activeJob">
           <p v-if="activeJob.execution_unconfirmed" class="job-error" role="status">执行身份或数据库结果无法确认，无法证明旧 SQL 已停止；执行槽位保持阻塞，需人工确认执行者与写事务停止后对账。不会把取消请求伪报为已停止。</p>
           <p v-if="activeJob.heartbeat_stale" class="job-error" role="status">任务心跳已超时，Worker 可能已退出；当前进度不代表仍在执行。执行槽位保持阻塞，须确认旧执行者已停止后人工对账，不会自动续算。</p>
           <p v-if="activeJob.progress_stalled" class="job-error">业务进度长时间未变化，疑似卡住；心跳正常不代表计算仍有进展。</p>
-          <p v-if="activeJob.cancel_requested" role="status">已请求取消，等待当前安全点</p>
+          <p v-if="activeJob.cancel_requested" class="job-cancel-banner" role="status">已请求取消，等待当前安全点</p>
           <p v-if="activeJob.cancel_delayed" class="job-error">取消耗时较长，当前调用尚未安全退出，不会放行下一数据任务。</p>
-          <div class="job-progress-track"><i :style="{ width: `${progressPct(activeJob)}%` }"></i></div>
-          <div class="job-progress-meta">
-            <span>{{ progressPct(activeJob).toFixed(1) }}%</span>
-            <span :title="activeJob.step || '--'">{{ jobStepText(activeJob) }}</span>
+          <div class="job-hero-progress">
+            <div class="job-progress-meta">
+              <span class="job-pct-hero">{{ progressPct(activeJob).toFixed(1) }}%</span>
+              <span class="job-step-pill" :title="activeJob.step || '--'">{{ jobStepText(activeJob) }}</span>
+            </div>
+            <div class="job-progress-track"><i :style="{ width: `${progressPct(activeJob)}%` }"></i></div>
           </div>
-          <p>{{ metadataText(activeJob) }}</p>
-          <div class="job-time-row"><span>已耗时</span><strong>{{ formatJobElapsed(activeJob) }}</strong></div>
-          <p>Worker：{{ activeJob.worker_id || "--" }}</p>
-          <p>最近心跳：{{ activeJob.heartbeat_at || "--" }}</p>
-          <p>最近进度：{{ activeJob.last_progress_at || "--" }}</p>
+          <p class="job-range-line">{{ metadataText(activeJob) }}</p>
+          <div class="job-telemetry-grid">
+            <div class="job-time-row"><span>已耗时</span><strong>{{ formatJobElapsed(activeJob) }}</strong></div>
+            <div class="job-meta-cell"><span>Worker</span><strong>{{ activeJob.worker_id || "--" }}</strong></div>
+            <div class="job-meta-cell"><span>最近心跳</span><strong>{{ activeJob.heartbeat_at || "--" }}</strong></div>
+            <div class="job-meta-cell"><span>最近进度</span><strong>{{ activeJob.last_progress_at || "--" }}</strong></div>
+          </div>
           <CalculationProgress :value="activeJob.metadata.calculation_progress" :running="activeJob.status === 'RUNNING'" />
-          <p v-if="activeJob.job_type === 'recalculate' && !activeJob.metadata.calculation_progress">当前执行尚未上报阶段内明细。</p>
-          <p v-if="activeJob.metadata.last_completed_end">最近确认完成：{{ activeJob.metadata.last_completed_stage }} / {{ activeJob.metadata.last_completed_start }} ~ {{ activeJob.metadata.last_completed_end }}</p>
+          <p v-if="activeJob.job_type === 'recalculate' && !activeJob.metadata.calculation_progress" class="job-muted-note">当前执行尚未上报阶段内明细。</p>
+          <p v-if="activeJob.metadata.last_completed_end" class="job-checkpoint-line">最近确认完成：{{ activeJob.metadata.last_completed_stage }} / {{ activeJob.metadata.last_completed_start }} ~ {{ activeJob.metadata.last_completed_end }}</p>
           <p v-if="publicationText(activeJob)" class="job-publication" role="status">{{ publicationText(activeJob) }}</p>
-          <button v-if="activeJob.can_cancel || canCancel(activeJob) || activeJob.cancel_requested" class="secondary-button" type="button"
-            :disabled="!canCancel(activeJob)" @click="$emit('cancel', activeJob.id)">
-            {{ activeJob.cancel_requested ? "取消中" : cancellingJobs?.includes(activeJob.id) ? "提交中" : "请求取消" }}
-          </button>
+          <div class="job-current-footer">
+            <button v-if="activeJob.can_cancel || canCancel(activeJob) || activeJob.cancel_requested" class="secondary-button job-cancel-btn" type="button"
+              :disabled="!canCancel(activeJob)" @click="$emit('cancel', activeJob.id)">
+              {{ activeJob.cancel_requested ? "取消中" : cancellingJobs?.includes(activeJob.id) ? "提交中" : "请求取消" }}
+            </button>
+            <small class="job-row-count">
+              已写入/处理行数：{{ activeJob.row_count }}
+              <template v-if="rowCountHint(activeJob)"> / {{ rowCountHint(activeJob) }}</template>
+            </small>
+          </div>
           <p v-if="activeJob.error_message" class="job-error">{{ activeJob.error_message }}</p>
-          <small>
-            已写入/处理行数：{{ activeJob.row_count }}
-            <template v-if="rowCountHint(activeJob)"> / {{ rowCountHint(activeJob) }}</template>
-          </small>
-          <p><small>处理行数不代表发布行数。计算检查点保存在候选区；整体发布前仍读取旧成功结果。</small></p>
+          <p class="job-footnote"><small>处理行数不代表发布行数。计算检查点保存在候选区；整体发布前仍读取旧成功结果。</small></p>
         </template>
-        <p v-else>最近状态会每 5 秒自动刷新</p>
+        <div v-else class="job-idle-state">
+          <span class="idle-pulse" aria-hidden="true"></span>
+          <p>最近状态会每 5 秒自动刷新</p>
+        </div>
       </section>
       <section class="job-list">
         <div class="job-list-head"><span>等待队列</span><strong>{{ queued.length }} 条</strong></div>

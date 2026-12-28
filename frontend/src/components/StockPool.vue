@@ -42,14 +42,29 @@ defineEmits<{
                 {{ row.ts_code }}
               </button>
             </td>
-            <td>{{ row.name || "--" }}</td>
+            <td class="stock-name-cell">{{ row.name || "--" }}</td>
             <td><span class="state-pill" :class="{ warning }">{{ row.state }}</span></td>
-            <td>{{ formatNumber(row.opportunity_score, 1) }}</td>
-            <td>{{ formatNumber(row.right_side_score, 1) }}</td>
-            <td>{{ formatNumber(row.trend_score, 1) }}</td>
-            <td>{{ row.sector_name || row.industry || "--" }}</td>
+            <td class="score-cell">
+              <div class="score-inline">
+                <span>{{ formatNumber(row.opportunity_score, 1) }}</span>
+                <div class="score-bar"><i :style="{ width: `${Math.max(0, Math.min(Number(row.opportunity_score ?? 0), 100))}%` }"></i></div>
+              </div>
+            </td>
+            <td class="score-cell">
+              <div class="score-inline">
+                <span>{{ formatNumber(row.right_side_score, 1) }}</span>
+                <div class="score-bar score-bar-cyan"><i :style="{ width: `${Math.max(0, Math.min(Number(row.right_side_score ?? 0), 100))}%` }"></i></div>
+              </div>
+            </td>
+            <td class="score-cell">
+              <div class="score-inline">
+                <span>{{ formatNumber(row.trend_score, 1) }}</span>
+                <div class="score-bar score-bar-green"><i :style="{ width: `${Math.max(0, Math.min(Number(row.trend_score ?? 0), 100))}%` }"></i></div>
+              </div>
+            </td>
+            <td class="sector-tag-cell">{{ row.sector_name || row.industry || "--" }}</td>
             <td class="reason-cell">{{ reasonText(row.reason_codes) }}</td>
-            <td><button class="stock-code-button" type="button" title="带入智能研究" @click="$emit('research', { view: 'long', ts_code: row.ts_code, trade_date: row.trade_date, source_tool: 'ui.stock_pool' })">↗</button></td>
+            <td><button class="stock-code-button research-jump-btn" type="button" title="带入智能研究" @click="$emit('research', { view: 'long', ts_code: row.ts_code, trade_date: row.trade_date, source_tool: 'ui.stock_pool' })">↗</button></td>
           </tr>
           <tr v-if="!rows.length"><td colspan="9" class="empty-cell">{{ emptyText }}</td></tr>
         </tbody>

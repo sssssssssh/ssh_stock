@@ -626,14 +626,14 @@ function renderMarketChart() {
   marketChart ||= init(marketChartRef.value);
   const market = summary.value?.market;
   marketChart.setOption({
-    color: ["#34d399", "#fb7185", "#64748b"],
+    color: ["#059669", "#dc2626", "#94a3b8"],
     tooltip: {
       trigger: "item",
-      backgroundColor: "#141d30",
-      borderColor: "#2c3e5e",
-      textStyle: { color: "#eef2f8" }
+      backgroundColor: "#ffffff",
+      borderColor: "#dbe3ef",
+      textStyle: { color: "#0f172a" }
     },
-    legend: { bottom: 0, textStyle: { color: "#94a3b8" } },
+    legend: { bottom: 0, textStyle: { color: "#64748b" } },
     series: [
       {
         type: "pie",
@@ -656,26 +656,26 @@ function renderSectorChart() {
   sectorChart ||= init(sectorChartRef.value);
   const rows = sectorHeat.value.slice(0, 10).reverse();
   sectorChart.setOption({
-    color: ["#38bdf8"],
+    color: ["#2563eb"],
     grid: { left: 92, right: 18, top: 12, bottom: 24 },
     tooltip: {
       trigger: "axis",
-      backgroundColor: "#141d30",
-      borderColor: "#2c3e5e",
-      textStyle: { color: "#eef2f8" }
+      backgroundColor: "#ffffff",
+      borderColor: "#dbe3ef",
+      textStyle: { color: "#0f172a" }
     },
     xAxis: {
       type: "value",
       max: 100,
-      axisLabel: { color: "#8fa3bf" },
-      axisLine: { lineStyle: { color: "#273754" } },
-      splitLine: { lineStyle: { color: "#1d293e" } }
+      axisLabel: { color: "#64748b" },
+      axisLine: { lineStyle: { color: "#cbd5e1" } },
+      splitLine: { lineStyle: { color: "#e5eaf2" } }
     },
     yAxis: {
       type: "category",
       data: rows.map((row) => row.name || row.sector_name || `${row.sector_id}`),
-      axisLabel: { color: "#c7d2e4", width: 82, overflow: "truncate" },
-      axisLine: { lineStyle: { color: "#273754" } }
+      axisLabel: { color: "#334155", width: 82, overflow: "truncate" },
+      axisLine: { lineStyle: { color: "#cbd5e1" } }
     },
     series: [
       {
@@ -699,35 +699,35 @@ function renderKlineChart() {
   const candles = rows.map((row) => [row.open, row.close, row.low, row.high]);
   const closes = rows.map((row) => row.close);
   klineChart.setOption({
-    color: ["#38bdf8", "#fbbf24", "#a78bfa"],
+    color: ["#2563eb", "#0891b2", "#d97706"],
     animation: false,
     tooltip: {
       trigger: "axis",
       axisPointer: { type: "cross" },
-      backgroundColor: "#141d30",
-      borderColor: "#2c3e5e",
-      textStyle: { color: "#eef2f8" },
+      backgroundColor: "#ffffff",
+      borderColor: "#dbe3ef",
+      textStyle: { color: "#0f172a" },
       valueFormatter: (value: unknown) =>
         typeof value === "number" ? value.toFixed(2) : `${value ?? "--"}`
     },
     legend: {
       top: 0,
       data: ["K线", "MA5", "MA20", "MA60"],
-      textStyle: { color: "#94a3b8" }
+      textStyle: { color: "#64748b" }
     },
     grid: { left: 56, right: 20, top: 34, bottom: 54 },
     xAxis: {
       type: "category",
       data: dates,
       boundaryGap: true,
-      axisLabel: { color: "#8fa3bf" },
-      axisLine: { lineStyle: { color: "#273754" } }
+      axisLabel: { color: "#64748b" },
+      axisLine: { lineStyle: { color: "#cbd5e1" } }
     },
     yAxis: {
       type: "value",
       scale: true,
-      axisLabel: { color: "#8fa3bf" },
-      splitLine: { lineStyle: { color: "#1d293e" } }
+      axisLabel: { color: "#64748b" },
+      splitLine: { lineStyle: { color: "#e5eaf2" } }
     },
     dataZoom: [
       { type: "inside", start: 45, end: 100 },
@@ -737,10 +737,10 @@ function renderKlineChart() {
         bottom: 16,
         start: 45,
         end: 100,
-        borderColor: "#273754",
-        backgroundColor: "#0b111e",
-        fillerColor: "rgba(59, 130, 246, 0.18)",
-        textStyle: { color: "#8fa3bf" }
+        borderColor: "#dbe3ef",
+        backgroundColor: "#f8fafd",
+        fillerColor: "rgba(37, 99, 235, 0.14)",
+        textStyle: { color: "#64748b" }
       }
     ],
     series: [
@@ -749,10 +749,10 @@ function renderKlineChart() {
         type: "candlestick",
         data: candles,
         itemStyle: {
-          color: "#f43f5e",
-          color0: "#10b981",
-          borderColor: "#f43f5e",
-          borderColor0: "#10b981"
+          color: "#dc2626",
+          color0: "#059669",
+          borderColor: "#dc2626",
+          borderColor0: "#059669"
         }
       },
       lineSeries("MA5", movingAverage(closes, 5)),
@@ -1290,44 +1290,78 @@ function statusLabel(status: string) {
   <main v-else class="workspace-shell">
     <aside class="side-nav">
       <div class="brand-block">
-        <div class="brand-logo">空</div>
-        <div>
-          <h1>空间</h1>
+        <div class="brand-logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="12 2 21 7 21 17 12 22 3 17 3 7 12 2" />
+            <polyline points="3.3 7 12 12 20.7 7" />
+            <line x1="12" y1="22" x2="12" y2="12" />
+          </svg>
+        </div>
+        <div class="brand-copy">
+          <div class="brand-title-row">
+            <h1>空间</h1>
+            <span class="brand-ver">QUANT</span>
+          </div>
           <p>A 股机会研究工作台</p>
         </div>
       </div>
-      <div class="data-badges">
-        <span>raw {{ status?.latest_raw_date || "--" }}</span>
-        <span>factor {{ status?.latest_factor_date || "--" }}</span>
-      </div>
+
       <nav class="nav-menu" aria-label="功能目录">
         <button
           v-for="item in navItems"
           :key="item.key"
           class="nav-button"
-          :class="{ active: activeView === item.key }"
+          :class="[`nav-key-${item.key}`, { active: activeView === item.key }]"
           type="button"
           @click="setActiveView(item.key)"
         >
-          <span>{{ item.label }}</span>
-          <small>{{ item.description }}</small>
+          <span class="nav-icon" aria-hidden="true">
+            <svg v-if="item.key === 'overview'" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /></svg>
+            <svg v-else-if="item.key === 'data'" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3" /><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5" /><path d="M3 12c0 1.66 4 3 9 3s9-1.34 9-3" /></svg>
+            <svg v-else-if="item.key === 'long'" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17" /><polyline points="16 7 22 7 22 13" /></svg>
+            <svg v-else-if="item.key === 'short'" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" /></svg>
+            <svg v-else-if="item.key === 'analytics'" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18" /><path d="M7 16l4-5 4 3 5-7" /></svg>
+            <svg v-else-if="item.key === 'agent'" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.6L18.5 9l-4.7 1.4L12 15l-1.8-4.6L5.5 9l4.7-1.4L12 3z" /><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z" /></svg>
+            <svg v-else-if="item.key === 'reports'" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="16" y1="13" x2="8" y2="13" /><line x1="16" y1="17" x2="8" y2="17" /></svg>
+            <svg v-else viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2" /><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2" /><line x1="12" y1="12" x2="12" y2="16" /><line x1="10" y1="14" x2="14" y2="14" /></svg>
+          </span>
+          <span class="nav-text">
+            <span class="nav-label">{{ item.label }}</span>
+            <small>{{ item.description }}</small>
+          </span>
         </button>
       </nav>
-      <div class="nav-footer">
-        <span>状态日期</span>
-        <strong>{{ status?.latest_state_date || "--" }}</strong>
+
+      <div class="side-telemetry">
+        <div class="data-badges">
+          <span><b>RAW</b>{{ status?.latest_raw_date || "--" }}</span>
+          <span><b>FAC</b>{{ status?.latest_factor_date || "--" }}</span>
+        </div>
+        <div class="nav-footer">
+          <span>状态日期</span>
+          <strong>{{ status?.latest_state_date || "--" }}</strong>
+        </div>
       </div>
     </aside>
 
     <section class="content-shell">
       <header class="topbar">
         <div class="page-heading">
-          <span>当前页面</span>
-          <h2>{{ activeNav?.label || "总览" }}</h2>
-          <p>{{ activeNav?.description || "市场状态与后验表现" }}</p>
+          <div class="heading-inline">
+            <h2>{{ activeNav?.label || "总览" }}</h2>
+            <span class="heading-sep" aria-hidden="true">/</span>
+            <p>{{ activeNav?.description || "市场状态与后验表现" }}</p>
+          </div>
         </div>
         <div class="topbar-actions">
+          <div class="topbar-status-pills" aria-label="数据水位">
+            <span class="status-chip"><i class="dot dot-cyan"></i>RAW <b>{{ status?.latest_raw_date || "--" }}</b></span>
+            <span class="status-chip"><i class="dot dot-green"></i>FAC <b>{{ status?.latest_factor_date || "--" }}</b></span>
+          </div>
           <button class="refresh-button" :disabled="loading" @click="loadData">
+            <svg class="btn-icon" :class="{ spin: loading }" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="23 4 23 10 17 10" /><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
+            </svg>
             {{ loading ? "刷新中" : "刷新" }}
           </button>
           <UserMenu
@@ -1455,11 +1489,11 @@ function statusLabel(status: string) {
           </div>
           <div v-show="!collapsedDataPanels.recalc" class="panel-collapsible">
             <div class="recalc-flow">
-              <span>因子</span>
-              <span>市场</span>
-              <span>行业</span>
-              <span>状态</span>
-              <span>信号</span>
+              <span><i>01</i>因子</span>
+              <span><i>02</i>市场</span>
+              <span><i>03</i>行业</span>
+              <span><i>04</i>状态</span>
+              <span><i>05</i>信号</span>
             </div>
           </div>
         </article>

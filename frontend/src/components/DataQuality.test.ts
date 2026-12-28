@@ -89,13 +89,13 @@ describe("DataQuality calendar status classes", () => {
       readFileSync: (path: string, encoding: string) => string;
     };
     const styleCss = readFileSync("src/style.css", "utf-8");
-    const darkQuantCss = readFileSync("src/theme-dark-quant.css", "utf-8");
+    const themeCss = readFileSync("src/theme-quant-v2.css", "utf-8");
     for (const status of ALL_STATUSES) {
       const cls = status.toLowerCase();
       expect(styleCss).toContain(`.calendar-day.${cls}`);
       expect(styleCss).toContain(`.calendar-day.${cls} strong`);
-      expect(darkQuantCss).toContain(`.calendar-day.${cls}`);
-      expect(darkQuantCss).toContain(`.calendar-day.${cls} strong`);
+      expect(themeCss).toContain(`.calendar-day.${cls}`);
+      expect(themeCss).toContain(`.calendar-day.${cls} strong`);
     }
   });
 });

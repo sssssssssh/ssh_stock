@@ -21,33 +21,33 @@ function render() {
     props.summary.performance.max_drawdown_recovery_date
   ].filter((value): value is string => Boolean(value));
   chart.setOption({
-    color: ["#fb7185"],
+    color: ["#dc2626"],
     animation: false,
     tooltip: {
       trigger: "axis",
-      backgroundColor: "#141d30",
-      borderColor: "#2c3e5e",
-      textStyle: { color: "#eef2f8" },
+      backgroundColor: "#ffffff",
+      borderColor: "#dbe3ef",
+      textStyle: { color: "#0f172a" },
       valueFormatter: (value: unknown) => `${(Number(value) * 100).toFixed(2)}%`
     },
     grid: { left: 58, right: 22, top: 26, bottom: 34 },
     xAxis: {
       type: "time",
-      axisLabel: { color: "#8fa3bf" },
-      axisLine: { lineStyle: { color: "#273754" } }
+      axisLabel: { color: "#64748b" },
+      axisLine: { lineStyle: { color: "#cbd5e1" } }
     },
     yAxis: {
       type: "value",
-      axisLabel: { color: "#8fa3bf", formatter: (value: number) => `${(value * 100).toFixed(0)}%` },
-      splitLine: { lineStyle: { color: "#1d293e" } }
+      axisLabel: { color: "#64748b", formatter: (value: number) => `${(value * 100).toFixed(0)}%` },
+      splitLine: { lineStyle: { color: "#e5eaf2" } }
     },
     series: [{
       name: "Drawdown",
       type: "line",
       symbol: "none",
-      areaStyle: { opacity: 0.2 },
+      areaStyle: { opacity: 0.14 },
       data: buildDrawdownSeries(props.rows),
-      markLine: { symbol: "none", lineStyle: { color: "#fbbf24" }, data: markers.map((value) => ({ xAxis: value })) }
+      markLine: { symbol: "none", lineStyle: { color: "#d97706" }, data: markers.map((value) => ({ xAxis: value })) }
     }]
   });
 }
