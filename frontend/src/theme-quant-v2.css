@@ -1038,12 +1038,45 @@ a:focus-visible {
 }
 
 @media (max-width: 1180px) {
+  .workspace-shell { grid-template-columns: minmax(0, 1fr); }
+  .workspace-shell .side-nav {
+    position: static;
+    min-height: auto;
+    padding: 16px;
+    border-right: 0;
+    border-bottom: 1px solid var(--space-border);
+    box-shadow: none;
+  }
+  .side-nav .nav-menu {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .side-nav .nav-button.nav-key-long,
+  .side-nav .nav-button.nav-key-analytics,
+  .side-nav .nav-button.nav-key-data {
+    margin-top: 0;
+  }
+  .side-nav .side-telemetry { margin-top: 0; }
+  .side-nav .data-badges { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .topbar-status-pills { display: none; }
   .runtime-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .recalc-flow { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
 @media (max-width: 720px) {
+  .workspace-shell .side-nav { padding: 14px 12px; gap: 10px; }
+  .side-nav .nav-menu { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .side-nav .nav-button { min-height: 48px; padding: 8px; gap: 8px; }
+  .side-nav .nav-icon { width: 26px; height: 26px; }
+  .side-nav .data-badges { grid-template-columns: minmax(0, 1fr); }
+  .content-shell { padding: 14px 12px 28px; }
+  .topbar { gap: 10px; margin-bottom: 14px; padding-bottom: 12px; }
+  .page-heading h2 { font-size: 18px; }
+  .runtime-strip > div { min-width: 0; padding: 10px 12px; overflow-wrap: anywhere; }
   .job-telemetry-grid { grid-template-columns: minmax(0, 1fr); }
+  .job-hero-progress .job-progress-meta { flex-wrap: wrap; }
+  .job-pct-hero { font-size: 24px; }
   .recalc-flow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .coverage-calendar-layout { grid-template-columns: minmax(0, 1fr); }
 }
