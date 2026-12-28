@@ -626,9 +626,14 @@ function renderMarketChart() {
   marketChart ||= init(marketChartRef.value);
   const market = summary.value?.market;
   marketChart.setOption({
-    color: ["#16a34a", "#dc2626", "#94a3b8"],
-    tooltip: { trigger: "item" },
-    legend: { bottom: 0, textStyle: { color: "#64748b" } },
+    color: ["#34d399", "#fb7185", "#64748b"],
+    tooltip: {
+      trigger: "item",
+      backgroundColor: "#141d30",
+      borderColor: "#2c3e5e",
+      textStyle: { color: "#eef2f8" }
+    },
+    legend: { bottom: 0, textStyle: { color: "#94a3b8" } },
     series: [
       {
         type: "pie",
@@ -651,19 +656,26 @@ function renderSectorChart() {
   sectorChart ||= init(sectorChartRef.value);
   const rows = sectorHeat.value.slice(0, 10).reverse();
   sectorChart.setOption({
-    color: ["#2563eb"],
+    color: ["#38bdf8"],
     grid: { left: 92, right: 18, top: 12, bottom: 24 },
-    tooltip: { trigger: "axis" },
+    tooltip: {
+      trigger: "axis",
+      backgroundColor: "#141d30",
+      borderColor: "#2c3e5e",
+      textStyle: { color: "#eef2f8" }
+    },
     xAxis: {
       type: "value",
       max: 100,
-      axisLabel: { color: "#64748b" },
-      splitLine: { lineStyle: { color: "#e2e8f0" } }
+      axisLabel: { color: "#8fa3bf" },
+      axisLine: { lineStyle: { color: "#273754" } },
+      splitLine: { lineStyle: { color: "#1d293e" } }
     },
     yAxis: {
       type: "category",
       data: rows.map((row) => row.name || row.sector_name || `${row.sector_id}`),
-      axisLabel: { color: "#334155", width: 82, overflow: "truncate" }
+      axisLabel: { color: "#c7d2e4", width: 82, overflow: "truncate" },
+      axisLine: { lineStyle: { color: "#273754" } }
     },
     series: [
       {
@@ -687,36 +699,49 @@ function renderKlineChart() {
   const candles = rows.map((row) => [row.open, row.close, row.low, row.high]);
   const closes = rows.map((row) => row.close);
   klineChart.setOption({
-    color: ["#2563eb", "#16a34a", "#f97316"],
+    color: ["#38bdf8", "#fbbf24", "#a78bfa"],
     animation: false,
     tooltip: {
       trigger: "axis",
       axisPointer: { type: "cross" },
+      backgroundColor: "#141d30",
+      borderColor: "#2c3e5e",
+      textStyle: { color: "#eef2f8" },
       valueFormatter: (value: unknown) =>
         typeof value === "number" ? value.toFixed(2) : `${value ?? "--"}`
     },
     legend: {
       top: 0,
       data: ["K线", "MA5", "MA20", "MA60"],
-      textStyle: { color: "#64748b" }
+      textStyle: { color: "#94a3b8" }
     },
     grid: { left: 56, right: 20, top: 34, bottom: 54 },
     xAxis: {
       type: "category",
       data: dates,
       boundaryGap: true,
-      axisLabel: { color: "#64748b" },
-      axisLine: { lineStyle: { color: "#cbd5e1" } }
+      axisLabel: { color: "#8fa3bf" },
+      axisLine: { lineStyle: { color: "#273754" } }
     },
     yAxis: {
       type: "value",
       scale: true,
-      axisLabel: { color: "#64748b" },
-      splitLine: { lineStyle: { color: "#e2e8f0" } }
+      axisLabel: { color: "#8fa3bf" },
+      splitLine: { lineStyle: { color: "#1d293e" } }
     },
     dataZoom: [
       { type: "inside", start: 45, end: 100 },
-      { type: "slider", height: 22, bottom: 16, start: 45, end: 100 }
+      {
+        type: "slider",
+        height: 22,
+        bottom: 16,
+        start: 45,
+        end: 100,
+        borderColor: "#273754",
+        backgroundColor: "#0b111e",
+        fillerColor: "rgba(59, 130, 246, 0.18)",
+        textStyle: { color: "#8fa3bf" }
+      }
     ],
     series: [
       {
@@ -724,10 +749,10 @@ function renderKlineChart() {
         type: "candlestick",
         data: candles,
         itemStyle: {
-          color: "#dc2626",
-          color0: "#16a34a",
-          borderColor: "#dc2626",
-          borderColor0: "#16a34a"
+          color: "#f43f5e",
+          color0: "#10b981",
+          borderColor: "#f43f5e",
+          borderColor0: "#10b981"
         }
       },
       lineSeries("MA5", movingAverage(closes, 5)),

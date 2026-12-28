@@ -17,12 +17,29 @@ function render() {
   chart ||= init(chartRef.value);
   const series = buildNavSeries(props.rows);
   chart.setOption({
+    color: ["#22d3ee", "#94a3b8"],
     animation: false,
-    tooltip: { trigger: "axis" },
-    legend: { data: ["Strategy NAV", "Benchmark NAV"] },
+    tooltip: {
+      trigger: "axis",
+      backgroundColor: "#141d30",
+      borderColor: "#2c3e5e",
+      textStyle: { color: "#eef2f8" }
+    },
+    legend: { data: ["Strategy NAV", "Benchmark NAV"], textStyle: { color: "#94a3b8" } },
     grid: { left: 54, right: 22, top: 42, bottom: 34 },
-    xAxis: { type: "category", data: series.dates, boundaryGap: false },
-    yAxis: { type: "value", scale: true },
+    xAxis: {
+      type: "category",
+      data: series.dates,
+      boundaryGap: false,
+      axisLabel: { color: "#8fa3bf" },
+      axisLine: { lineStyle: { color: "#273754" } }
+    },
+    yAxis: {
+      type: "value",
+      scale: true,
+      axisLabel: { color: "#8fa3bf" },
+      splitLine: { lineStyle: { color: "#1d293e" } }
+    },
     series: [
       { name: "Strategy NAV", type: "line", symbol: "none", data: series.strategy },
       { name: "Benchmark NAV", type: "line", symbol: "none", data: series.benchmark }

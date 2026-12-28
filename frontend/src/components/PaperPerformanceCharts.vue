@@ -26,10 +26,11 @@ async function render() {
   if (error.value || !series[0]?.dates.length) return;
   try {
     instance = init(host.value, undefined, { renderer: "svg" });
-    instance.setOption({ animation: false, tooltip: { trigger: "axis", renderMode: "richText" },
-      legend: { bottom: 0 }, grid: { left: 16, right: 16, top: 20, bottom: 50, containLabel: true },
-      xAxis: { type: "category", data: series[0].dates, boundaryGap: false, axisLabel: { formatter: (value: string) => value.slice(5) } }, yAxis: { type: "value", scale: true },
-      color: ["#087f72", "#ca8a04"], series: series.map(row => ({ name: names[row.key], type: "line", data: row.values,
+    instance.setOption({ animation: false, tooltip: { trigger: "axis", renderMode: "richText", backgroundColor: "#141d30", borderColor: "#2c3e5e", textStyle: { color: "#eef2f8" } },
+      legend: { bottom: 0, textStyle: { color: "#94a3b8" } }, grid: { left: 16, right: 16, top: 20, bottom: 50, containLabel: true },
+      xAxis: { type: "category", data: series[0].dates, boundaryGap: false, axisLabel: { color: "#8fa3bf", formatter: (value: string) => value.slice(5) }, axisLine: { lineStyle: { color: "#273754" } } },
+      yAxis: { type: "value", scale: true, axisLabel: { color: "#8fa3bf" }, splitLine: { lineStyle: { color: "#1d293e" } } },
+      color: ["#22d3ee", "#fbbf24"], series: series.map(row => ({ name: names[row.key], type: "line", data: row.values,
         connectNulls: false, showSymbol: true, symbolSize: 4, smooth: false })) });
   } catch { instance?.dispose(); instance = null; error.value = "CHART_RENDER_FAILED"; }
 }
