@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { mount } from "@vue/test-utils";
 import { describe, expect, it } from "vitest";
 import DataQuality from "./DataQuality.vue";
@@ -44,6 +42,7 @@ function makeCalendarRow(
     signal_rows: 5,
     signal_eval_rows: 5,
     theme_daily_rows: 10,
+    theme_factor_rows: 10,
     opportunity_rows: 5
   };
 }
@@ -84,12 +83,19 @@ describe("DataQuality calendar status classes", () => {
     }
   });
 
-  it("defines explicit CSS rules for every DataCalendarRow coverage_status", () => {
-    const css = readFileSync(resolve(__dirname, "../style.css"), "utf-8");
+  it("defines explicit CSS rules for every DataCalendarRow coverage_status", async () => {
+    const fsModuleName = "node:fs";
+    const { readFileSync } = (await import(/* @vite-ignore */ fsModuleName)) as {
+      readFileSync: (path: string, encoding: string) => string;
+    };
+    const styleCss = readFileSync("src/style.css", "utf-8");
+    const darkQuantCss = readFileSync("src/theme-dark-quant.css", "utf-8");
     for (const status of ALL_STATUSES) {
       const cls = status.toLowerCase();
-      expect(css).toContain(`.calendar-day.${cls}`);
-      expect(css).toContain(`.calendar-day.${cls} strong`);
+      expect(styleCss).toContain(`.calendar-day.${cls}`);
+      expect(styleCss).toContain(`.calendar-day.${cls} strong`);
+      expect(darkQuantCss).toContain(`.calendar-day.${cls}`);
+      expect(darkQuantCss).toContain(`.calendar-day.${cls} strong`);
     }
   });
 });
