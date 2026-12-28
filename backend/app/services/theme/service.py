@@ -101,13 +101,23 @@ class ThemeFactorService:
                     "source_strategy_config_hash": strategy_hash,
                 }
             )
+        from app.services.data_publication import workspace
+
+        scope_filters = (
+            [
+                ThemeFactorDaily.trade_date >= start,
+                ThemeFactorDaily.trade_date <= end,
+            ]
+            if workspace(self.db)
+            else [
+                ThemeFactorDaily.trade_date.in_(output_dates),
+            ]
+        )
         count = replace_slice_rows(
             self.db,
             ThemeFactorDaily,
             payload,
-            scope_filters=[
-                ThemeFactorDaily.trade_date.in_(output_dates),
-            ],
+            scope_filters=scope_filters,
             key_columns=["trade_date", "theme_code"],
         )
         self.db.commit()
