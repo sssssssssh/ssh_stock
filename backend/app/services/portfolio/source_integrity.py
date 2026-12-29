@@ -96,6 +96,11 @@ def check_portfolio_source_integrity(
             strategy=settings.strategy,
             algo_version=settings.algo_version,
         )
+    raw_min_coverage = float(
+        settings.strategy.get("data_quality", {})
+        .get("daily", {})
+        .get("warning_coverage_rate", 0.98)
+    )
     return evaluate_portfolio_source_integrity(
         trade_date,
         expected_codes=expected_codes,
@@ -104,6 +109,7 @@ def check_portfolio_source_integrity(
         state_codes=state_codes,
         opportunity_codes=opportunity_codes,
         context_ready=context_ready,
+        raw_min_coverage_rate=raw_min_coverage,
     )
 
 
@@ -116,6 +122,7 @@ def evaluate_portfolio_source_integrity(
     state_codes: set[str],
     opportunity_codes: set[str],
     context_ready: bool,
+    raw_min_coverage_rate: float = 1.0,
 ) -> PortfolioSourceIntegrityResult:
     code_sets = (
         expected_codes,
@@ -166,6 +173,14 @@ def evaluate_portfolio_source_integrity(
         reasons.append("EXPECTED_UNIVERSE_UNAVAILABLE_OR_MISMATCH")
     for layer, expected, actual, reason in comparisons:
         if expected == actual:
+            continue
+        if (
+            layer == "stock_daily"
+            and raw_min_coverage_rate < 1.0
+            and len(expected) >= 100
+            and not (actual - expected)
+            and (len(actual & expected) / len(expected)) >= raw_min_coverage_rate
+        ):
             continue
         mismatch_layers.append(layer)
         reasons.append(reason)

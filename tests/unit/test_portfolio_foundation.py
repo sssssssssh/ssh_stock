@@ -455,6 +455,37 @@ def test_portfolio_source_integrity_diagnostics_are_sorted_and_bounded() -> None
     assert result.missing_code_samples["stock_daily"] == tuple(sorted(expected)[:20])
 
 
+def test_portfolio_source_integrity_tolerates_minor_raw_delist_gap_above_threshold() -> None:
+    expected = {f"{index:06d}.SZ" for index in range(200)}
+    actual = expected - {"000000.SZ"}  # 199/200 = 99.5% >= 98%
+    ready = evaluate_portfolio_source_integrity(
+        date(2025, 2, 10),
+        expected_codes=expected,
+        stock_daily_codes=actual,
+        factor_codes=actual,
+        state_codes=actual,
+        opportunity_codes=actual,
+        context_ready=True,
+        raw_min_coverage_rate=0.98,
+    )
+    assert ready.status == SourceReadinessStatus.READY
+    assert ready.reason is None
+
+    # Downstream layers must still match stock_daily 100% strictly
+    factor_mismatch = evaluate_portfolio_source_integrity(
+        date(2025, 2, 10),
+        expected_codes=expected,
+        stock_daily_codes=actual,
+        factor_codes=actual - {"000001.SZ"},
+        state_codes=actual,
+        opportunity_codes=actual,
+        context_ready=True,
+        raw_min_coverage_rate=0.98,
+    )
+    assert factor_mismatch.status == SourceReadinessStatus.INCOMPLETE
+    assert factor_mismatch.reason == "RAW_FACTOR_SET_MISMATCH"
+
+
 def test_backtest_engine_uses_open_close_after_close_phases() -> None:
     friday = date(2026, 9, 4)
     monday = date(2026, 9, 7)
