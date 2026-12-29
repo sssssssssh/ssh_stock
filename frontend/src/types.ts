@@ -342,6 +342,16 @@ export type StockPoolItem = {
   market_score: number | null;
   fast_transition: boolean;
   reason_codes: string[] | Record<string, unknown> | null;
+  rps120?: number | null;
+  ma20_extension_pct?: number | null;
+  amount_ratio20?: number | null;
+  turnover_rate_f?: number | null;
+  roe_dt?: number | null;
+  netprofit_yoy?: number | null;
+  or_yoy?: number | null;
+  debt_to_assets?: number | null;
+  ocfps?: number | null;
+  fina_end_date?: string | null;
 };
 
 export type RealtimeKlineRow = {

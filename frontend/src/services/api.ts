@@ -120,6 +120,10 @@ export function fetchTrendPool(): Promise<StockPoolItem[]> {
   return request<StockPoolItem[]>("/stocks/trends?states=S4,S5&limit=80");
 }
 
+export function fetchLongQualityPool(): Promise<StockPoolItem[]> {
+  return request<StockPoolItem[]>("/stocks/long-quality?limit=80");
+}
+
 export function fetchThemeHeat(): Promise<ThemeHeat[]> {
   return request<ThemeHeat[]>("/themes?limit=30");
 }

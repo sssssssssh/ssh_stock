@@ -43,6 +43,7 @@ import {
   fetchDecayPool,
   fetchJobs,
   fetchLeftReversal,
+  fetchLongQualityPool,
   fetchOpportunityRightSide,
   fetchOpportunityTrends,
   fetchRealtimeKline,
@@ -76,7 +77,7 @@ import { businessDaysAgoIso, businessTodayIso } from "./utils/businessTime";
 import { createJobPoller } from "./utils/jobPolling";
 
 type ViewKey = "overview" | "data" | "long" | "short" | "analytics" | "agent" | "reports" | "walk_forward" | "paper";
-type PoolTab = "right" | "trend";
+type PoolTab = "right" | "trend" | "quality";
 type DataPanelKey = "recalc" | "tasks" | "coverage";
 
 use([
@@ -139,6 +140,7 @@ const dataCalendar = ref<DataCalendarRow[]>([]);
 const jobs = ref<JobRun[]>([]);
 const rightSidePool = ref<StockPoolItem[]>([]);
 const trendPool = ref<StockPoolItem[]>([]);
+const longQualityPool = ref<StockPoolItem[]>([]);
 const decayPool = ref<StockPoolItem[]>([]);
 const researchStats = ref<ResearchStats | null>(null);
 const themeHeat = ref<ThemeHeat[]>([]);
@@ -184,7 +186,7 @@ const jobPoller = createJobPoller({
 const navItems: Array<{ key: ViewKey; label: string; description: string }> = [
   { key: "overview", label: "总览", description: "市场状态与后验表现" },
   { key: "data", label: "数据", description: "覆盖、拉取和任务进度" },
-  { key: "long", label: "长线", description: "右侧池、趋势池、行业热度" },
+  { key: "long", label: "长线", description: "V2精选、右侧池、趋势池、行业热度" },
   { key: "short", label: "短线", description: "风险池、信号和短期动量" },
   { key: "analytics", label: "回测分析", description: "收益、风险、交易与周期对比" },
   { key: "agent", label: "智能研究", description: "只读工具、证据与研究会话" },
@@ -199,6 +201,7 @@ const activeNav = computed(() => navItems.find((item) => item.key === activeView
 ));
 
 const currentPool = computed(() => {
+  if (activePool.value === "quality") return longQualityPool.value;
   if (activePool.value === "trend") return trendPool.value;
   return rightSidePool.value;
 });
@@ -326,6 +329,7 @@ async function loadData() {
       nextSummary,
       nextRightSide,
       nextTrend,
+      nextLongQuality,
       nextDecay,
       nextSectorHeat,
       nextResearchStats,
@@ -340,6 +344,7 @@ async function loadData() {
       fetchDashboardSummary(),
       fetchRightSidePool(),
       fetchTrendPool(),
+      fetchLongQualityPool().catch(() => []),
       fetchDecayPool(),
       fetchSectorHeat(),
       fetchResearchStats(),
@@ -357,6 +362,7 @@ async function loadData() {
     jobPoller.observe(jobs.value, coverageLoaded);
     rightSidePool.value = nextRightSide;
     trendPool.value = nextTrend;
+    longQualityPool.value = nextLongQuality;
     decayPool.value = nextDecay;
     sectorHeat.value = nextSectorHeat.length ? nextSectorHeat : nextSummary.sector_heat_top;
     researchStats.value = nextResearchStats;
@@ -1550,7 +1556,9 @@ function statusLabel(status: string) {
       <section v-show="activeView === 'long'" class="view-stack">
         <StockPool
           title="长线股票池"
+          :subtitle="activePool === 'quality' ? 'V2-C 技术质量 + 严格 PIT 财报精选' : undefined"
           :rows="currentPool"
+          :show-quality-columns="activePool === 'quality'"
           empty-text="暂无符合条件的股票"
           :format-number="formatNumber"
           :reason-text="reasonText"
@@ -1561,6 +1569,9 @@ function statusLabel(status: string) {
         >
           <template #actions>
             <div class="segmented">
+              <button :class="{ active: activePool === 'quality' }" @click="activePool = 'quality'">
+                V2精选 ({{ longQualityPool.length }})
+              </button>
               <button :class="{ active: activePool === 'right' }" @click="activePool = 'right'">
                 右侧
               </button>
