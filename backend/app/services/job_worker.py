@@ -658,6 +658,52 @@ def _run_worker_with_source() -> None:
         service_thread.join(timeout=5)
 
 
+def _maybe_auto_purge_terminal_publication_rows(
+    db: Session, worker_id: str,
+) -> dict[str, Any] | None:
+    settings = get_settings()
+    if not bool(getattr(settings, "auto_purge_terminal_publication_rows_enabled", False)):
+        return None
+    keep_latest = max(0, int(getattr(settings, "auto_purge_keep_published_latest", 0)))
+    try:
+        from app.services.publication_retention import purge_terminal_publication_rows
+
+        preview = purge_terminal_publication_rows(
+            db,
+            states=("ABORTED", "PUBLISHED"),
+            keep_published_latest=keep_latest,
+            dry_run=True,
+        )
+        if preview.get("active_preparing_count", 0) > 0:
+            return None
+        if preview.get("publications_with_rows", 0) <= 0:
+            return None
+        result = purge_terminal_publication_rows(
+            db,
+            states=("ABORTED", "PUBLISHED"),
+            keep_published_latest=keep_latest,
+            batch_size=50_000,
+            dry_run=False,
+            reclaim_space=True,
+            vacuum_full=False,
+        )
+        logger.info(
+            "worker auto purge publication rows id={} deleted_rows={} batches={} vacuum_mode={}",
+            worker_id,
+            result.get("deleted_rows", 0),
+            result.get("batches", 0),
+            result.get("vacuum_mode"),
+        )
+        return result
+    except Exception as exc:
+        logger.warning(
+            "worker auto purge publication rows skipped id={} error={}",
+            worker_id,
+            type(exc).__name__,
+        )
+        return None
+
+
 def _run_worker_loop() -> None:
     poll_seconds = float(scheduler_setting("worker_poll_seconds", 2))
     recovery_interval = float(scheduler_setting("stale_recovery_interval_seconds", 60))
@@ -743,6 +789,8 @@ def _run_worker_loop() -> None:
                         scheduler_setting("dirty_processing_timeout_minutes", 30)
                     ),
                 )
+                if not data_writer:
+                    _maybe_auto_purge_terminal_publication_rows(db, worker_id)
                 logger.info(
                     "worker recovery id={} recovered_jobs={} "
                     "recovered_research={} recovered_backtests={} "

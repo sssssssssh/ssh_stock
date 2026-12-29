@@ -54,6 +54,10 @@ class Settings(BaseSettings):
     publication_candidate_analyze_enabled: bool = False
     # FACTOR-09 FETCH-01-R1 entity_key + trade_date LATERAL OFFSET 0 optimization (opt-in, off).
     publication_entity_lookup_optimization_enabled: bool = False
+    # Automatic purge of terminal (ABORTED/PUBLISHED) data_publication_row staging payloads
+    # during idle worker recovery (opt-in, off by default; audit ledgers remain untouched).
+    auto_purge_terminal_publication_rows_enabled: bool = False
+    auto_purge_keep_published_latest: int = 0
     model_config = SettingsConfigDict(
         env_file=ROOT_DIR / ".env",
         env_file_encoding="utf-8",
