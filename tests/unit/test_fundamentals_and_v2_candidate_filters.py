@@ -67,6 +67,36 @@ def test_quarterly_periods_and_normalize_fina_indicator_frame():
     assert rows[0]["grossprofit_margin"] == Decimal("32.1")
 
 
+def test_sync_fina_indicators_passes_conflict_columns(monkeypatch):
+    captured: list[tuple[list[str], int]] = []
+
+    def fake_upsert(_db, _model, rows, conflict_columns):
+        captured.append((list(conflict_columns), len(rows)))
+        return len(rows)
+
+    monkeypatch.setattr(fundamentals, "upsert_rows", fake_upsert)
+
+    class _FakeProvider:
+        def get_fina_indicator(self, period: str) -> pd.DataFrame:
+            return pd.DataFrame([
+                {
+                    "ts_code": "000001.SZ", "end_date": period, "ann_date": period,
+                    "roe": 10.0, "roe_dt": 9.0,
+                }
+            ])
+
+    class _FakeDb:
+        def commit(self) -> None:
+            return None
+
+    res = fundamentals.sync_fina_indicators(
+        _FakeDb(), _FakeProvider(), start_year=2026, end_year=2026,
+    )
+    assert res["periods"] == 4
+    assert res["total_rows"] == 4
+    assert all(cols == ["ts_code", "end_date", "ann_date"] for cols, _ in captured)
+
+
 def test_load_pit_fundamentals_enforces_ann_date_lte_trade_date():
     from sqlalchemy.dialects import postgresql
 

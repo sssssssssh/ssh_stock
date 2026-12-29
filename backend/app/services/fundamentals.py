@@ -110,7 +110,7 @@ def sync_fina_indicators(
                 db,
                 StockFinaIndicator,
                 rows,
-                key_columns=["ts_code", "end_date", "ann_date"],
+                conflict_columns=["ts_code", "end_date", "ann_date"],
             )
             db.commit()
         total_rows += count
