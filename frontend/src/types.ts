@@ -352,6 +352,9 @@ export type StockPoolItem = {
   debt_to_assets?: number | null;
   ocfps?: number | null;
   fina_end_date?: string | null;
+  pe_ttm?: number | null;
+  pb?: number | null;
+  total_mv_yi?: number | null;
 };
 
 export type RealtimeKlineRow = {

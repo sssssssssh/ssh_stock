@@ -34,7 +34,7 @@ defineEmits<{
           <tr>
             <th>代码</th><th>名称</th><th>状态</th>
             <template v-if="showQualityColumns">
-              <th>RPS120</th><th>MA20乖离%</th><th>扣非ROE%</th><th>净利同比%</th><th>营收同比%</th>
+              <th>RPS120</th><th>MA20乖离%</th><th>扣非ROE%</th><th>净利同比%</th><th>营收同比%</th><th>PE(TTM)</th><th>PB</th>
             </template>
             <template v-else>
               <th>机会</th><th>右侧</th><th>趋势</th>
@@ -62,6 +62,8 @@ defineEmits<{
               <td>{{ formatNumber(row.roe_dt, 1) }}%</td>
               <td>{{ formatNumber(row.netprofit_yoy, 1) }}%</td>
               <td>{{ formatNumber(row.or_yoy, 1) }}%</td>
+              <td>{{ formatNumber(row.pe_ttm, 1) }}</td>
+              <td>{{ formatNumber(row.pb, 2) }}</td>
             </template>
             <template v-else>
               <td class="score-cell">
@@ -87,7 +89,7 @@ defineEmits<{
             <td class="reason-cell">{{ reasonText(row.reason_codes) }}</td>
             <td><button class="stock-code-button research-jump-btn" type="button" title="带入智能研究" @click="$emit('research', { view: 'long', ts_code: row.ts_code, trade_date: row.trade_date, source_tool: 'ui.stock_pool' })">↗</button></td>
           </tr>
-          <tr v-if="!rows.length"><td :colspan="showQualityColumns ? 11 : 9" class="empty-cell">{{ emptyText }}</td></tr>
+          <tr v-if="!rows.length"><td :colspan="showQualityColumns ? 13 : 9" class="empty-cell">{{ emptyText }}</td></tr>
         </tbody>
       </table>
     </div>

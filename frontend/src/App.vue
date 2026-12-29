@@ -1143,6 +1143,7 @@ function jobStageText(job: JobRun) {
     stock_basic: "同步股票基础信息",
     sector_metadata: "同步行业分类",
     sector_members: "同步行业成分",
+    fina_indicator: "同步近两期财报指标",
     daily: "拉取交易日数据",
     validate_data: "校验存量数据",
     factors: "计算个股因子",

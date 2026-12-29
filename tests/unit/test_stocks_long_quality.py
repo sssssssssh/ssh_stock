@@ -3,6 +3,7 @@ from decimal import Decimal
 from types import SimpleNamespace
 
 from app.api.v1 import stocks as stocks_api
+from app.services.fundamentals import recent_quarterly_periods
 
 
 class _FakeResult:
@@ -31,6 +32,9 @@ def _row(
     ma20: float = 10.0,
     rps120: float = 85.0,
     industry_lifecycle: str = "START",
+    pe_ttm: float = 25.0,
+    pb: float = 3.2,
+    total_mv: float = 2500000.0,
 ) -> dict:
     return {
         "trade_date": date(2026, 12, 25),
@@ -55,6 +59,9 @@ def _row(
         "rps120": Decimal(str(rps120)),
         "amount_ratio20": Decimal("1.4"),
         "turnover_rate_f": Decimal("4.2"),
+        "pe_ttm": Decimal(str(pe_ttm)),
+        "pb": Decimal(str(pb)),
+        "total_mv": Decimal(str(total_mv)),
         "industry_lifecycle": industry_lifecycle,
     }
 
@@ -101,6 +108,19 @@ def test_long_quality_filters_tech_and_pit_fundamentals(monkeypatch):
     assert [item["ts_code"] for item in data] == ["000005.SZ", "000001.SZ"]
     assert data[0]["ma20_extension_pct"] == 2.0
     assert data[0]["roe_dt"] == 18.0
+    assert data[0]["pe_ttm"] == 25.0
+    assert data[0]["pb"] == 3.2
+    assert data[0]["total_mv_yi"] == 250.0
     assert data[0]["fina_end_date"] == "2026-09-30"
     assert resp["meta"]["preset"] == "V2_C_TECH_PIT_QUALITY"
     assert resp["meta"]["total"] == 2
+
+    filtered = stocks_api.long_quality(
+        trade_date=date(2026, 12, 25), max_pe_ttm=20.0, db=_FakeDB(rows)
+    )
+    assert filtered["data"] == []
+
+
+def test_recent_quarterly_periods():
+    assert recent_quarterly_periods(date(2026, 12, 30), count=2) == ["20260630", "20260930"]
+    assert recent_quarterly_periods(date(2026, 4, 15), count=2) == ["20251231", "20260331"]

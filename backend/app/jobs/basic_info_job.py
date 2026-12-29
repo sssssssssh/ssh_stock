@@ -5,6 +5,7 @@ from app.core.clock import business_today
 from app.models.job import JobRun
 from app.providers.base import MarketDataProvider
 from app.repositories.job_run import start_job, update_job
+from app.services.fundamentals import sync_recent_fina_indicators
 from app.services.ingestion import IngestionService
 from app.services.job_execution import preserve_execution_on_disconnect
 from app.services.quality.theme_quality import theme_source_status
@@ -13,6 +14,7 @@ from app.services.quality.theme_quality import theme_source_status
 class BasicInfoJob:
     def __init__(self, db: Session, provider: MarketDataProvider) -> None:
         self.db = db
+        self.provider = provider
         self.ingestion = IngestionService(db, provider)
 
     def run(self, job: JobRun | None = None, *, source: str = "manual") -> None:
@@ -88,6 +90,39 @@ class BasicInfoJob:
                 logger.exception(
                     "THS theme snapshot sync failed without rolling back core basic data"
                 )
+
+            if hasattr(self.provider, "get_fina_indicator"):
+                update_job(
+                    self.db,
+                    job,
+                    step="28 sync recent PIT fina_indicator",
+                    row_count=total_rows,
+                    metadata={**metadata, "stage": "fina_indicator", "progress_pct": 95},
+                )
+                try:
+                    fina_result = sync_recent_fina_indicators(
+                        self.db,
+                        self.provider,
+                        as_of=snapshot_date,
+                        count=2,
+                    )
+                    total_rows += int(fina_result.get("total_rows", 0))
+                    metadata = {
+                        **metadata,
+                        "fina_sync_status": "OK",
+                        "fina_sync_rows": int(fina_result.get("total_rows", 0)),
+                    }
+                except Exception as exc:
+                    preserve_execution_on_disconnect(exc)
+                    self.db.rollback()
+                    metadata = {
+                        **metadata,
+                        "fina_sync_status": "ERROR",
+                        "fina_sync_error": str(exc)[:1000],
+                    }
+                    logger.exception(
+                        "PIT fina_indicator sync failed without rolling back core basic data"
+                    )
 
             update_job(
                 self.db,

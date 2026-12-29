@@ -90,15 +90,26 @@ def normalize_fina_indicator_frame(
     return list(deduped.values())
 
 
-def sync_fina_indicators(
+def recent_quarterly_periods(as_of: date, count: int = 2) -> list[str]:
+    """Return the most recent `count` ended quarterly reporting periods <= as_of."""
+    if count <= 0:
+        return []
+    candidates: list[tuple[date, str]] = []
+    for year in range(as_of.year - 2, as_of.year + 1):
+        for suffix in QUARTER_END_SUFFIXES:
+            end_dt = date(year, int(suffix[:2]), int(suffix[2:]))
+            if end_dt <= as_of:
+                candidates.append((end_dt, f"{year}{suffix}"))
+    candidates.sort(key=lambda item: item[0])
+    return [period for _, period in candidates[-count:]]
+
+
+def sync_fina_periods(
     db: Session,
     provider: Any,
-    *,
-    start_year: int,
-    end_year: int,
+    periods: Sequence[str],
 ) -> dict[str, Any]:
-    """Ingest quarterly PIT financial indicators via provider.get_fina_indicator(period)."""
-    periods = quarterly_periods(start_year, end_year)
+    """Ingest specific quarterly PIT financial indicator periods."""
     total_rows = 0
     synced_periods: list[dict[str, Any]] = []
     for period in periods:
@@ -117,11 +128,38 @@ def sync_fina_indicators(
         synced_periods.append({"period": period, "rows": count})
         logger.info("synced stock_fina_indicator period={} rows={}", period, count)
     return {
-        "start_year": start_year,
-        "end_year": end_year,
         "periods": len(periods),
         "total_rows": total_rows,
         "details": synced_periods,
+    }
+
+
+def sync_recent_fina_indicators(
+    db: Session,
+    provider: Any,
+    *,
+    as_of: date,
+    count: int = 2,
+) -> dict[str, Any]:
+    """Ingest the most recent `count` ended quarterly reporting periods <= as_of."""
+    periods = recent_quarterly_periods(as_of, count=count)
+    return sync_fina_periods(db, provider, periods)
+
+
+def sync_fina_indicators(
+    db: Session,
+    provider: Any,
+    *,
+    start_year: int,
+    end_year: int,
+) -> dict[str, Any]:
+    """Ingest quarterly PIT financial indicators via provider.get_fina_indicator(period)."""
+    periods = quarterly_periods(start_year, end_year)
+    result = sync_fina_periods(db, provider, periods)
+    return {
+        "start_year": start_year,
+        "end_year": end_year,
+        **result,
     }
 
 

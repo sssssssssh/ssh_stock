@@ -98,6 +98,7 @@ def long_quality(
     trade_date: date | None = None,
     limit: int = 80,
     offset: int = 0,
+    max_pe_ttm: float | None = None,
     algo_version: str | None = None,
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
@@ -144,6 +145,9 @@ def long_quality(
             StockFactorDaily.rps120,
             StockFactorDaily.amount_ratio20,
             StockDailyBasic.turnover_rate_f,
+            StockDailyBasic.pe_ttm,
+            StockDailyBasic.pb,
+            StockDailyBasic.total_mv,
             StockOpportunityDaily.industry_lifecycle,
         )
         .select_from(StockStateDaily)
@@ -198,6 +202,16 @@ def long_quality(
             continue
         item = _mapping_payload(dict(row))
         item["ma20_extension_pct"] = round(ext * 100.0, 2)
+        pe_val = row.get("pe_ttm")
+        if max_pe_ttm is not None and (
+            pe_val is None or float(pe_val) <= 0 or float(pe_val) > max_pe_ttm
+        ):
+            continue
+        item["pe_ttm"] = round(float(pe_val), 2) if pe_val is not None else None
+        pb_val = row.get("pb")
+        item["pb"] = round(float(pb_val), 2) if pb_val is not None else None
+        total_mv = row.get("total_mv")
+        item["total_mv_yi"] = round(float(total_mv) / 10000.0, 1) if total_mv is not None else None
         tech_passed.append(item)
 
     fina_by_code = load_pit_fundamentals(db, target, [r["ts_code"] for r in tech_passed])
