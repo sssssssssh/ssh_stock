@@ -78,7 +78,7 @@ def transformed_job(name, key, original):
             step["run"] = step["run"].replace(
                 'assert heads == [current] == ["0058_data_publication"], '
                 '"CI_MIGRATION_HEAD_MISMATCH"',
-                'assert heads == [current] == ["0059_publication_row_retention"], '
+                'assert heads == [current] == ["0060_stock_fina_indicator"], '
                 '"CI_MIGRATION_HEAD_MISMATCH"',
             )
         steps.append(step)

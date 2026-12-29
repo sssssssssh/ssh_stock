@@ -459,6 +459,16 @@ class TushareProvider:
             fields="ts_code,name,trade_date,days,up_stat,cons_nums,up_nums,pct_chg,rank",
         )
 
+    def get_fina_indicator(self, period: str) -> pd.DataFrame:
+        return self._call(
+            "fina_indicator_vip",
+            period=period,
+            fields=(
+                "ts_code,ann_date,end_date,roe,roe_dt,netprofit_yoy,or_yoy,"
+                "debt_to_assets,ocfps,grossprofit_margin,profit_dedt"
+            ),
+        )
+
     def _get_sector_member_batches(
         self,
         classification: pd.DataFrame,

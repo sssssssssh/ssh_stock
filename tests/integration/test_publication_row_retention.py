@@ -186,5 +186,5 @@ def test_0059_downgrade_and_reupgrade_roundtrip(publication_db):
     with factory() as db:
         assert (
             db.scalar(text("SELECT version_num FROM alembic_version"))
-            == "0059_publication_row_retention"
+            == "0060_stock_fina_indicator"
         )

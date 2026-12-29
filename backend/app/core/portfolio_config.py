@@ -20,10 +20,24 @@ class StrictPortfolioConfig(BaseModel):
 class CandidateConfig(StrictPortfolioConfig):
     source: Literal["STOCK_OPPORTUNITY_DAILY"]
     allowed_stages: list[AllowedOpportunityStage] = Field(min_length=1)
-    ranking_field: Literal["opportunity_score"]
+    ranking_field: Literal["opportunity_score", "trend_rank_score", "trend_score"]
     ranking_direction: Literal["DESC"]
     min_score: Decimal = Field(ge=0)
     top_n: int = Field(gt=0)
+    # Optional long-term technical / liquidity / industry quality gates (off by default)
+    min_rps120: Decimal | None = Field(default=None, ge=0, le=100)
+    max_ma20_extension: Decimal | None = Field(default=None, gt=0)
+    max_amount_ratio20: Decimal | None = Field(default=None, gt=0)
+    max_turnover_rate_f: Decimal | None = Field(default=None, gt=0)
+    excluded_industry_lifecycles: list[str] = Field(default_factory=list)
+    require_positive_pe: bool = False
+    max_pe_ttm: Decimal | None = Field(default=None, gt=0)
+    # Optional strict PIT fundamental gates (ann_date <= trade_date; off by default)
+    min_roe_dt: Decimal | None = None
+    min_netprofit_yoy: Decimal | None = None
+    min_or_yoy: Decimal | None = None
+    max_debt_to_assets: Decimal | None = Field(default=None, gt=0, le=100)
+    require_positive_ocfps: bool = False
 
     @field_validator("allowed_stages")
     @classmethod

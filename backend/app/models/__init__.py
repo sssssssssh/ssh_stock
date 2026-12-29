@@ -24,6 +24,7 @@ from app.models.experiment_evaluation import (
     PortfolioExperimentParameterSensitivity,
     PortfolioExperimentTrialEvaluation,
 )
+from app.models.fundamentals import StockFinaIndicator
 from app.models.job import JobRun, ProviderApiLog, ServiceHeartbeat
 from app.models.market_data import (
     IndexDaily,
@@ -175,6 +176,7 @@ __all__ = [
     "StockDaily",
     "StockDailyBasic",
     "StockFactorDaily",
+    "StockFinaIndicator",
     "StockLimitDaily",
     "StockStateDaily",
     "StockStDaily",

@@ -271,7 +271,7 @@ def test_T11_exact_workflow_projection_preserves_every_old_command_and_authoriza
                 expected_run = expected_run.replace(
                     'assert heads == [current] == ["0058_data_publication"], '
                     '"CI_MIGRATION_HEAD_MISMATCH"',
-                    'assert heads == [current] == ["0059_publication_row_retention"], '
+                    'assert heads == [current] == ["0060_stock_fina_indicator"], '
                     '"CI_MIGRATION_HEAD_MISMATCH"',
                 )
             assert expected_run == new.get("run")

@@ -461,6 +461,29 @@ def recalculate(
     typer.echo(f"FULL recalculation queued job_id={job.id}; run worker to execute")
 
 
+@cli.command("sync-fina-indicator")
+def sync_fina_indicator(
+    start_year: int = typer.Option(2022, "--start-year"),
+    end_year: int = typer.Option(2026, "--end-year"),
+) -> None:
+    """Ingest PIT quarterly financial indicators (stock_fina_indicator)."""
+    import json
+
+    from app.providers.tushare_provider import TushareProvider
+    from app.services.fundamentals import sync_fina_indicators
+
+    configure_logging()
+    provider = TushareProvider()
+    with SessionLocal() as db:
+        result = sync_fina_indicators(
+            db,
+            provider,
+            start_year=start_year,
+            end_year=end_year,
+        )
+    typer.echo(json.dumps(result, ensure_ascii=False))
+
+
 @cli.command()
 def scheduler() -> None:
     configure_logging()
