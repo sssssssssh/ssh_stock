@@ -124,3 +124,35 @@ def test_long_quality_filters_tech_and_pit_fundamentals(monkeypatch):
 def test_recent_quarterly_periods():
     assert recent_quarterly_periods(date(2026, 12, 30), count=2) == ["20260630", "20260930"]
     assert recent_quarterly_periods(date(2026, 4, 15), count=2) == ["20251231", "20260331"]
+
+
+def test_classify_long_monitor_action():
+    t = date(2026, 12, 25)
+    prev = date(2026, 12, 10)
+    ok_fina = _fina(netprofit_yoy=20.0)
+    bad_fina = _fina(netprofit_yoy=-5.0)
+
+    assert stocks_api._classify_long_monitor_action(
+        entry_date=t, target_date=t, state="S4", adj_close=11.0, ma20=10.5, ma60=10.0,
+        rps120=85.0, latest_fina=ok_fina,
+    )[0] == "NEW"
+    assert stocks_api._classify_long_monitor_action(
+        entry_date=prev, target_date=t, state="S5", adj_close=11.0, ma20=10.5, ma60=10.0,
+        rps120=88.0, latest_fina=ok_fina,
+    )[0] == "HOLD"
+    assert stocks_api._classify_long_monitor_action(
+        entry_date=prev, target_date=t, state="S4", adj_close=10.2, ma20=10.5, ma60=10.0,
+        rps120=80.0, latest_fina=ok_fina,
+    )[0] == "WARN"
+    assert stocks_api._classify_long_monitor_action(
+        entry_date=prev, target_date=t, state="S6", adj_close=11.0, ma20=10.5, ma60=10.0,
+        rps120=80.0, latest_fina=ok_fina,
+    )[0] == "EXIT"
+    assert stocks_api._classify_long_monitor_action(
+        entry_date=prev, target_date=t, state="S4", adj_close=9.8, ma20=10.5, ma60=10.0,
+        rps120=80.0, latest_fina=ok_fina,
+    )[0] == "EXIT"
+    assert stocks_api._classify_long_monitor_action(
+        entry_date=prev, target_date=t, state="S4", adj_close=11.0, ma20=10.5, ma60=10.0,
+        rps120=80.0, latest_fina=bad_fina,
+    )[0] == "EXIT"

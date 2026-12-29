@@ -1,3 +1,5 @@
+from bisect import bisect_right
+from collections import defaultdict
 from datetime import date, timedelta
 from typing import Any
 
@@ -9,6 +11,7 @@ from app.api.v1.common import clamp_limit, clamp_offset, envelope, iso, latest_d
 from app.core.clock import business_today
 from app.core.config import get_settings
 from app.core.published_db import get_published_db as get_db
+from app.models.fundamentals import StockFinaIndicator
 from app.models.market_data import (
     Sector,
     StockBasic,
@@ -250,6 +253,350 @@ def long_quality(
             "algo_version": version,
             "limit": row_limit,
             "offset": row_offset,
+            "total": total,
+        },
+    )
+
+
+def _passes_v2c_fina(fina: StockFinaIndicator | None) -> bool:
+    if fina is None:
+        return False
+    return not (
+        fina.roe_dt is None
+        or fina.roe_dt < 5
+        or fina.netprofit_yoy is None
+        or fina.netprofit_yoy < 10
+        or fina.or_yoy is None
+        or fina.or_yoy < 5
+        or fina.ocfps is None
+        or fina.ocfps <= 0
+        or fina.debt_to_assets is None
+        or fina.debt_to_assets > 65
+    )
+
+
+def _classify_long_monitor_action(
+    *,
+    entry_date: date,
+    target_date: date,
+    state: str | None,
+    adj_close: float | None,
+    ma20: float | None,
+    ma60: float | None,
+    rps120: float | None,
+    latest_fina: StockFinaIndicator | None,
+) -> tuple[str, str]:
+    exit_reasons: list[str] = []
+    if state == "S6":
+        exit_reasons.append("转S6衰退")
+    if adj_close is not None and ma60 is not None and ma60 > 0 and adj_close < ma60:
+        exit_reasons.append("跌破MA60")
+    if (
+        latest_fina is not None
+        and latest_fina.netprofit_yoy is not None
+        and latest_fina.netprofit_yoy < 0
+    ):
+        exit_reasons.append("净利同比转负")
+    if exit_reasons:
+        return "EXIT", " / ".join(exit_reasons)
+
+    warn_reasons: list[str] = []
+    if adj_close is not None and ma20 is not None and ma20 > 0 and adj_close < ma20:
+        warn_reasons.append("跌破MA20")
+    if rps120 is not None and rps120 < 70:
+        warn_reasons.append("RPS120转弱")
+    if warn_reasons:
+        return "WARN", " / ".join(warn_reasons)
+
+    if entry_date == target_date:
+        return "NEW", "今日首次入池"
+    return "HOLD", "站稳MA20/MA60趋势延续"
+
+
+@router.get("/long-quality/monitor")
+def long_quality_monitor(
+    trade_date: date | None = None,
+    lookback_days: int = 40,
+    limit: int = 120,
+    algo_version: str | None = None,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Track recent V2-C long-term entries and emit HOLD / WARN / EXIT / NEW signals."""
+    settings = get_settings()
+    version = algo_version or settings.algo_version
+    hash_value = analysis_strategy_hash(settings.strategy)
+    target = trade_date or latest_date(
+        db,
+        StockStateDaily.trade_date,
+        StockStateDaily.algo_version == version,
+        StockStateDaily.calc_version == TREND_CALC_VERSION,
+        StockStateDaily.config_hash == hash_value,
+    )
+    empty_counts = {"new": 0, "hold": 0, "warn": 0, "exit": 0, "total": 0}
+    if not target:
+        return envelope([], {"trade_date": None, "counts": empty_counts})
+
+    window_days = max(5, min(lookback_days, 120))
+    row_limit = clamp_limit(limit)
+    recent_dates = list(
+        db.scalars(
+            select(StockStateDaily.trade_date)
+            .where(
+                StockStateDaily.trade_date <= target,
+                StockStateDaily.algo_version == version,
+                StockStateDaily.calc_version == TREND_CALC_VERSION,
+                StockStateDaily.config_hash == hash_value,
+            )
+            .distinct()
+            .order_by(desc(StockStateDaily.trade_date))
+            .limit(window_days)
+        ).all()
+    )
+    if not recent_dates:
+        return envelope([], {"trade_date": target.isoformat(), "counts": empty_counts})
+
+    window_start = recent_dates[-1]
+    date_index = {dt: idx for idx, dt in enumerate(reversed(recent_dates))}
+    target_idx = date_index[recent_dates[0]]
+    excluded_lifecycles = {"CLIMAX", "DIVERGENCE", "COLD"}
+
+    entry_stmt = (
+        select(
+            StockStateDaily.trade_date,
+            StockStateDaily.ts_code,
+            StockFactorDaily.adj_close,
+            StockFactorDaily.ma20,
+            StockOpportunityDaily.industry_lifecycle,
+        )
+        .select_from(StockStateDaily)
+        .join(
+            StockFactorDaily,
+            (StockFactorDaily.trade_date == StockStateDaily.trade_date)
+            & (StockFactorDaily.ts_code == StockStateDaily.ts_code)
+            & (StockFactorDaily.calc_version == FACTOR_CALC_VERSION)
+            & (StockFactorDaily.config_hash == hash_value),
+        )
+        .join(
+            StockDailyBasic,
+            (StockDailyBasic.trade_date == StockStateDaily.trade_date)
+            & (StockDailyBasic.ts_code == StockStateDaily.ts_code),
+        )
+        .outerjoin(
+            StockOpportunityDaily,
+            and_(
+                StockOpportunityDaily.trade_date == StockStateDaily.trade_date,
+                StockOpportunityDaily.ts_code == StockStateDaily.ts_code,
+                *opportunity_identity_filters(
+                    settings, algo_version=version, strategy_hash=hash_value
+                ),
+            ),
+        )
+        .where(
+            StockStateDaily.trade_date >= window_start,
+            StockStateDaily.trade_date <= target,
+            StockStateDaily.algo_version == version,
+            StockStateDaily.calc_version == TREND_CALC_VERSION,
+            StockStateDaily.config_hash == hash_value,
+            StockStateDaily.state.in_(["S3", "S4", "S5"]),
+            StockFactorDaily.rps120 >= 75,
+            StockFactorDaily.ma20 > 0,
+            StockFactorDaily.amount_ratio20 < 2.5,
+            StockDailyBasic.turnover_rate_f < 10,
+        )
+        .order_by(StockStateDaily.trade_date.asc())
+    )
+    tech_events: list[tuple[date, str, float]] = []
+    candidate_codes: set[str] = set()
+    for row in db.execute(entry_stmt).mappings().all():
+        close = row["adj_close"]
+        ma20 = row["ma20"]
+        if close is None or ma20 is None or float(ma20) <= 0:
+            continue
+        if (float(close) - float(ma20)) / float(ma20) >= 0.08:
+            continue
+        if (row["industry_lifecycle"] or "").upper() in excluded_lifecycles:
+            continue
+        code = row["ts_code"]
+        tech_events.append((row["trade_date"], code, float(close)))
+        candidate_codes.add(code)
+
+    if not candidate_codes:
+        return envelope(
+            [],
+            {
+                "trade_date": target.isoformat(),
+                "window_start": window_start.isoformat(),
+                "counts": empty_counts,
+            },
+        )
+
+    fina_rows = db.scalars(
+        select(StockFinaIndicator)
+        .where(
+            StockFinaIndicator.ts_code.in_(sorted(candidate_codes)),
+            StockFinaIndicator.ann_date <= target,
+        )
+        .order_by(
+            StockFinaIndicator.ts_code.asc(),
+            StockFinaIndicator.ann_date.asc(),
+            StockFinaIndicator.end_date.asc(),
+        )
+    ).all()
+    fina_by_code: dict[str, list[StockFinaIndicator]] = defaultdict(list)
+    fina_ann_dates: dict[str, list[date]] = defaultdict(list)
+    for row in fina_rows:
+        fina_by_code[row.ts_code].append(row)
+        fina_ann_dates[row.ts_code].append(row.ann_date)
+
+    first_entry: dict[str, tuple[date, float]] = {}
+    for dt, code, entry_close in tech_events:
+        if code in first_entry:
+            continue
+        ann_list = fina_ann_dates.get(code)
+        if not ann_list:
+            continue
+        idx = bisect_right(ann_list, dt) - 1
+        if idx < 0:
+            continue
+        if _passes_v2c_fina(fina_by_code[code][idx]):
+            first_entry[code] = (dt, entry_close)
+
+    if not first_entry:
+        return envelope(
+            [],
+            {
+                "trade_date": target.isoformat(),
+                "window_start": window_start.isoformat(),
+                "counts": empty_counts,
+            },
+        )
+
+    tracked_codes = sorted(first_entry.keys())
+    latest_stmt = (
+        select(
+            StockStateDaily.trade_date,
+            StockStateDaily.ts_code,
+            StockBasic.name,
+            StockBasic.industry,
+            StockStateDaily.state,
+            StockStateDaily.previous_state,
+            StockStateDaily.state_day_count,
+            StockStateDaily.is_new_state,
+            StockStateDaily.right_side_score,
+            StockStateDaily.trend_score,
+            StockStateDaily.opportunity_score,
+            StockStateDaily.primary_sector_id,
+            Sector.name.label("sector_name"),
+            StockStateDaily.sector_heat,
+            StockStateDaily.market_score,
+            StockStateDaily.fast_transition,
+            StockStateDaily.reason_codes,
+            StockFactorDaily.adj_close,
+            StockFactorDaily.ma20,
+            StockFactorDaily.ma60,
+            StockFactorDaily.rps120,
+            StockDailyBasic.pe_ttm,
+            StockDailyBasic.pb,
+        )
+        .select_from(StockStateDaily)
+        .join(
+            StockFactorDaily,
+            (StockFactorDaily.trade_date == StockStateDaily.trade_date)
+            & (StockFactorDaily.ts_code == StockStateDaily.ts_code)
+            & (StockFactorDaily.calc_version == FACTOR_CALC_VERSION)
+            & (StockFactorDaily.config_hash == hash_value),
+        )
+        .outerjoin(
+            StockDailyBasic,
+            (StockDailyBasic.trade_date == StockStateDaily.trade_date)
+            & (StockDailyBasic.ts_code == StockStateDaily.ts_code),
+        )
+        .outerjoin(StockBasic, StockStateDaily.ts_code == StockBasic.ts_code)
+        .outerjoin(Sector, StockStateDaily.primary_sector_id == Sector.sector_id)
+        .where(
+            StockStateDaily.trade_date == target,
+            StockStateDaily.ts_code.in_(tracked_codes),
+            StockStateDaily.algo_version == version,
+            StockStateDaily.calc_version == TREND_CALC_VERSION,
+            StockStateDaily.config_hash == hash_value,
+        )
+    )
+    items: list[dict[str, Any]] = []
+    counts = {"new": 0, "hold": 0, "warn": 0, "exit": 0}
+    for row in db.execute(latest_stmt).mappings().all():
+        code = row["ts_code"]
+        entry_dt, entry_close = first_entry[code]
+        adj_close = float(row["adj_close"]) if row["adj_close"] is not None else None
+        ma20 = float(row["ma20"]) if row["ma20"] is not None else None
+        ma60 = float(row["ma60"]) if row["ma60"] is not None else None
+        rps120 = float(row["rps120"]) if row["rps120"] is not None else None
+        latest_fina = fina_by_code[code][-1] if fina_by_code.get(code) else None
+
+        action_status, action_reason = _classify_long_monitor_action(
+            entry_date=entry_dt,
+            target_date=target,
+            state=row["state"],
+            adj_close=adj_close,
+            ma20=ma20,
+            ma60=ma60,
+            rps120=rps120,
+            latest_fina=latest_fina,
+        )
+        counts[action_status.lower()] += 1
+        ret_pct = (
+            round((adj_close / entry_close - 1.0) * 100.0, 2)
+            if adj_close is not None and entry_close > 0
+            else None
+        )
+        ma20_gap = (
+            round((adj_close / ma20 - 1.0) * 100.0, 2)
+            if adj_close is not None and ma20 is not None and ma20 > 0
+            else None
+        )
+        ma60_gap = (
+            round((adj_close / ma60 - 1.0) * 100.0, 2)
+            if adj_close is not None and ma60 is not None and ma60 > 0
+            else None
+        )
+        item = _mapping_payload(dict(row))
+        item["entry_date"] = entry_dt.isoformat()
+        item["holding_days"] = max(1, target_idx - date_index.get(entry_dt, target_idx) + 1)
+        item["return_pct"] = ret_pct
+        item["ma20_gap_pct"] = ma20_gap
+        item["ma60_gap_pct"] = ma60_gap
+        item["rps120"] = round(rps120, 2) if rps120 is not None else None
+        item["pe_ttm"] = round(float(row["pe_ttm"]), 2) if row["pe_ttm"] is not None else None
+        item["pb"] = round(float(row["pb"]), 2) if row["pb"] is not None else None
+        item["roe_dt"] = (
+            float(latest_fina.roe_dt)
+            if latest_fina is not None and latest_fina.roe_dt is not None
+            else None
+        )
+        item["netprofit_yoy"] = (
+            float(latest_fina.netprofit_yoy)
+            if latest_fina is not None and latest_fina.netprofit_yoy is not None
+            else None
+        )
+        item["action_status"] = action_status
+        item["action_reason"] = action_reason
+        items.append(item)
+
+    priority = {"NEW": 0, "EXIT": 1, "WARN": 2, "HOLD": 3}
+    items.sort(
+        key=lambda r: (
+            priority.get(r["action_status"], 9),
+            -(r["return_pct"] if r["return_pct"] is not None else -999.0),
+        )
+    )
+    total = len(items)
+    return envelope(
+        items[:row_limit],
+        {
+            "trade_date": target.isoformat(),
+            "window_start": window_start.isoformat(),
+            "lookback_days": len(recent_dates),
+            "algo_version": version,
+            "counts": {**counts, "total": total},
             "total": total,
         },
     )

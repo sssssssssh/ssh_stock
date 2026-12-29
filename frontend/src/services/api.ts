@@ -4,6 +4,7 @@ import type {
   DataCoverageRow,
   DashboardSummary,
   JobRun,
+  LongMonitorItem,
   OpportunityItem,
   RealtimeKlineResponse,
   ResearchStats,
@@ -122,6 +123,10 @@ export function fetchTrendPool(): Promise<StockPoolItem[]> {
 
 export function fetchLongQualityPool(): Promise<StockPoolItem[]> {
   return request<StockPoolItem[]>("/stocks/long-quality?limit=80");
+}
+
+export function fetchLongQualityMonitor(): Promise<LongMonitorItem[]> {
+  return request<LongMonitorItem[]>("/stocks/long-quality/monitor?lookback_days=40&limit=120");
 }
 
 export function fetchThemeHeat(): Promise<ThemeHeat[]> {

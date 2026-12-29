@@ -357,6 +357,18 @@ export type StockPoolItem = {
   total_mv_yi?: number | null;
 };
 
+export type LongMonitorAction = "NEW" | "HOLD" | "WARN" | "EXIT";
+
+export type LongMonitorItem = StockPoolItem & {
+  entry_date: string;
+  holding_days: number;
+  return_pct: number | null;
+  ma20_gap_pct: number | null;
+  ma60_gap_pct: number | null;
+  action_status: LongMonitorAction;
+  action_reason: string;
+};
+
 export type RealtimeKlineRow = {
   ts_code: string;
   trade_date: string;

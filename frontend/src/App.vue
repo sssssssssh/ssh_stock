@@ -18,6 +18,7 @@ import ResearchSummary from "./components/ResearchSummary.vue";
 import ResearchLab from "./components/ResearchLab.vue";
 import SectorHeatPanel from "./components/SectorHeat.vue";
 import StockPool from "./components/StockPool.vue";
+import LongMonitorPanel from "./components/LongMonitorPanel.vue";
 import ThemeDetail from "./components/ThemeDetail.vue";
 import ThemeHeatTable from "./components/ThemeHeatTable.vue";
 import LoginView from "./components/LoginView.vue";
@@ -43,6 +44,7 @@ import {
   fetchDecayPool,
   fetchJobs,
   fetchLeftReversal,
+  fetchLongQualityMonitor,
   fetchLongQualityPool,
   fetchOpportunityRightSide,
   fetchOpportunityTrends,
@@ -61,6 +63,7 @@ import type {
   DataCalendarRow,
   DataCoverageRow,
   JobRun,
+  LongMonitorItem,
   OpportunityItem,
   RealtimeKlineResponse,
   RealtimeKlineRow,
@@ -141,6 +144,7 @@ const jobs = ref<JobRun[]>([]);
 const rightSidePool = ref<StockPoolItem[]>([]);
 const trendPool = ref<StockPoolItem[]>([]);
 const longQualityPool = ref<StockPoolItem[]>([]);
+const longMonitorRows = ref<LongMonitorItem[]>([]);
 const decayPool = ref<StockPoolItem[]>([]);
 const researchStats = ref<ResearchStats | null>(null);
 const themeHeat = ref<ThemeHeat[]>([]);
@@ -330,6 +334,7 @@ async function loadData() {
       nextRightSide,
       nextTrend,
       nextLongQuality,
+      nextLongMonitor,
       nextDecay,
       nextSectorHeat,
       nextResearchStats,
@@ -345,6 +350,7 @@ async function loadData() {
       fetchRightSidePool(),
       fetchTrendPool(),
       fetchLongQualityPool().catch(() => []),
+      fetchLongQualityMonitor().catch(() => []),
       fetchDecayPool(),
       fetchSectorHeat(),
       fetchResearchStats(),
@@ -363,6 +369,7 @@ async function loadData() {
     rightSidePool.value = nextRightSide;
     trendPool.value = nextTrend;
     longQualityPool.value = nextLongQuality;
+    longMonitorRows.value = nextLongMonitor;
     decayPool.value = nextDecay;
     sectorHeat.value = nextSectorHeat.length ? nextSectorHeat : nextSummary.sector_heat_top;
     researchStats.value = nextResearchStats;
@@ -1582,6 +1589,12 @@ function statusLabel(status: string) {
             </div>
           </template>
         </StockPool>
+        <LongMonitorPanel
+          :rows="longMonitorRows"
+          :format-number="formatNumber"
+          @select="openRealtimeKline"
+          @research="openAgentResearch"
+        />
         <SectorHeatPanel
           title="长线行业"
           subtitle="按热度排序"
