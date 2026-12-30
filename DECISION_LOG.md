@@ -1139,3 +1139,11 @@ Wave只负责唯一批次、计划、样本追溯及防重复；Lease只负责�
 - **P0-2（`backend/app/services/factors/engine.py:_max_drawdown60_output_only()`）**：在锁定 App 镜像 `ssh-stock-factor-recovery-app:20261117-01`（`pandas 3.0.5 / numpy 2.3.3`，`cpu=False/True`）RED 复现 `+inf → -1.0`、`-inf → -inf`（vs OFF `None`）；将 `not np.isnan(window).any()` 最小替换为 `np.isfinite(window).all()`，新增首/中/尾/滑出/零值/负值/59-60-61 行/跳过内核/取消/S5 边界回归，锁定容器套件 `42 passed`（`check_exact=True`）。
 - **P1（Wave `c4b47157` 只读 PG CPU & `memory.peak` 勘误）**：12 轮原始文件原字节不变；确认 12 轮共享 PG 容器 `7719744337160450086`，正式撤回原“Medium ON PG CPU `+21.82%`”累计口径结论，给出相邻 Arm 近似差值（Medium OFF `38.210s` vs ON `37.777s`，`-1.13%`；Small OFF `8.282s` vs ON `8.349s`，`+0.81%`，附跨轮活动限制声明），并明确共享 PG cgroup `memory.peak`（`490.58 → 1,229.50 MiB`）不可独立判定单轮峰值，据此限定原“五层门禁全部通过”适用范围。
 - 合同接续至 `v26` 与 `AST v16`（9 模块 210 函数，0 删除），`v25`、`AST v15`、`R1 v9`（未列 `factors/engine.py`）与全部历史合同原字节不变。代码提交与文档提交严格分开并各自核验 4/4 GitHub Actions CI；生产默认开关全保持 `False`，用户现场状态 `UNKNOWN`，`PERFORMANCE_OPEN`、`S3/S4 BLOCKED`、`W05 HOLD_REAL_EXECUTION`、`C2 NOT_ADMITTED`、`R1 V4–V9 execution_authorized=false` 保持。
+
+<a id="dec-20261231-docs-cleanup"></a>
+
+## DEC-20261231-DOCS-CLEANUP：按负责人指令执行方案 B 精简 `docs/` 与退役历史验收封条测试
+
+- 负责人明确要求精简 `docs/`，仅保留根目录五份核心项目治理文档以及 `docs/股票机会发现系统_PRD_V1.0.md`、`docs/股票机会发现系统_系统设计_V1.0.md`。
+- 执行范围：删除 `docs/` 下全部历史验收留档、阶段收口文档、历史任务书与草图（共 593 个文件，约 21.8 MB），同步退役依赖上述历史留档的 A4/BIZ-PERF/FACTOR-02/R1 一次性封条审计单测，并清理 `.github/workflows/ci.yml` 中对已退役封条单测的显式引用。
+- 业务与质量边界：所有真实业务源码、数据库迁移、业务单元测试、PG17 集成测试与前端测试 100% 保留；历史留档仍完整保存于 Git 提交历史中。
