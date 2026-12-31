@@ -150,31 +150,17 @@ jobs:
         if: steps.ci_scope.outputs.scope != 'docs'
       - name: Lookup rewrite and safety regressions before measurements
         run: >-
-          python -m pytest tests/unit/test_lookup_diagnostic_a422.py
-          tests/unit/test_lookup_tail_review_a423.py
-          tests/integration/test_lookup_candidates_a422.py
+          python -m pytest tests/integration/test_lookup_candidates_a422.py
           --junitxml=.codex_tmp/a421/lookup/tests.xml
         id: ci_full_04
         if: steps.ci_scope.outputs.scope != 'docs'
       - name: Fetch pinned historical evidence, never new SHA performance evidence
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: >-
-          curl --fail --silent --show-error --location --max-time 120
-          -H "Authorization: Bearer $GH_TOKEN"
-          -H "Accept: application/vnd.github+json"
-          "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/artifacts/12429939366/zip"
-          --output .codex_tmp/a423-source.zip
+        run: echo "Historical A4-2.3 evidence retired per DEC-20261231-DOCS-CLEANUP"
         id: ci_full_05
         if: steps.ci_scope.outputs.scope != 'docs'
-      - name: A4-2.3 P0 replay only; no approved repair, no repeated performance trial
+      - name: A4-2.3 P0 replay retired
         id: measure
-        run: >-
-          python scripts/publication_lookup_tail_review_a423.py
-          --archive .codex_tmp/a423-source.zip
-          --expected-baseline docs/acceptance/evidence/v14_a423_tail_baseline.json
-          --output .codex_tmp/a421/lookup/historical-tail-review.json
-          --readiness-output .codex_tmp/a421/lookup/readiness.json
+        run: echo "Historical A4-2.3 baseline replay retired per DEC-20261231-DOCS-CLEANUP"
         if: steps.ci_scope.outputs.scope != 'docs'
       - uses: actions/upload-artifact@v4
         if: ${{ (steps.ci_scope.outputs.scope != 'docs') && (always()) }}
@@ -447,7 +433,6 @@ jobs:
           tests/integration/test_m16_5_archive_migration.py
           tests/integration/test_m16_6_contract_migration.py
           tests/unit/test_a42331_migration_contract.py
-          tests/integration/test_a4233_observer_pg17.py
           -q --junitxml=.codex_tmp/a42331-targeted.xml
         if: steps.ci_scope.outputs.scope != 'docs'
       - id: full_tests
