@@ -104,8 +104,14 @@ def test_worker_auto_purge_executes_batched_nonblocking_vacuum_and_handles_error
 
 def test_manual_recalculation_resolves_covered_open_dirty_ranges(monkeypatch):
     covered_dirty = SimpleNamespace(id=101, status="OPEN")
+    processing_batches: list[list[object]] = []
     resolved_batches: list[list[object]] = []
 
+    monkeypatch.setattr(
+        recalculation,
+        "mark_dirty_ranges_processing",
+        lambda _db, rows: processing_batches.append(list(rows)),
+    )
     monkeypatch.setattr(
         recalculation,
         "mark_dirty_ranges_resolved",
@@ -210,4 +216,5 @@ def test_manual_recalculation_resolves_covered_open_dirty_ranges(monkeypatch):
         mode="manual",
         dirty_ranges=[],
     )
+    assert processing_batches == [[covered_dirty]]
     assert resolved_batches == [[covered_dirty]]

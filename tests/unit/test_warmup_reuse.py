@@ -16,14 +16,12 @@ class _FakeDb:
         warmup_dates=None,
         derived_results=None,
         boundary_counts=(10, 10),
-        raw_timestamps=(None, None, None, None),
+        raw_results=None,
     ):
         self._dirty_id = dirty_id
         self._warmup_dates = warmup_dates if warmup_dates is not None else [date(2026, 1, 2)]
-        self._derived_iter = iter(derived_results or [])
-        self._scalar_iter = iter(
-            [dirty_id, boundary_counts[0], boundary_counts[1], *raw_timestamps]
-        )
+        self._execute_iter = iter([*(derived_results or []), *(raw_results or [])])
+        self._scalar_iter = iter([dirty_id, boundary_counts[0], boundary_counts[1]])
         self.scalar_stmts: list[object] = []
 
     def scalar(self, _stmt):
@@ -34,8 +32,8 @@ class _FakeDb:
         return list(self._warmup_dates)
 
     def execute(self, _stmt):
-        val = next(self._derived_iter)
-        return SimpleNamespace(one=lambda: val)
+        val = next(self._execute_iter)
+        return SimpleNamespace(all=lambda: list(val))
 
 
 def _call(db, **overrides):
@@ -83,7 +81,10 @@ def test_warmup_reuse_fails_closed_on_unresolved_dirty_or_incomplete_derived():
     d2 = _call(
         _FakeDb(
             warmup_dates=[date(2026, 1, 2), date(2026, 1, 3)],
-            derived_results=[(2, t0), (1, t0)],
+            derived_results=[
+                [(date(2026, 1, 2), t0), (date(2026, 1, 3), t0)],
+                [(date(2026, 1, 2), t0)],
+            ],
         )
     )
     assert (d2.reused, d2.reason) == (False, "incomplete_stock_factor_daily")
@@ -92,11 +93,12 @@ def test_warmup_reuse_fails_closed_on_unresolved_dirty_or_incomplete_derived():
 def test_warmup_reuse_fails_closed_on_boundary_mismatch_or_newer_raw():
     t0 = datetime(2026, 1, 31, 10, 0, tzinfo=UTC)
     t_newer = datetime(2026, 1, 31, 12, 0, tzinfo=UTC)
-    all_derived = [(2, t0)] * 5
+    days = [date(2026, 1, 2), date(2026, 1, 3)]
+    all_derived = [[(days[0], t0), (days[1], t0)]] * 5
 
     d1 = _call(
         _FakeDb(
-            warmup_dates=[date(2026, 1, 2), date(2026, 1, 3)],
+            warmup_dates=days,
             derived_results=all_derived,
             boundary_counts=(10, 9),
         )
@@ -105,24 +107,27 @@ def test_warmup_reuse_fails_closed_on_boundary_mismatch_or_newer_raw():
 
     d2 = _call(
         _FakeDb(
-            warmup_dates=[date(2026, 1, 2), date(2026, 1, 3)],
+            warmup_dates=days,
             derived_results=all_derived,
             boundary_counts=(10, 10),
-            raw_timestamps=(t_newer, None, None, None),
+            raw_results=[[(days[1], t_newer)], [], [], []],
         )
     )
     assert (d2.reused, d2.reason) == (False, "raw_newer_than_derived_stock_daily")
 
 
-def test_warmup_reuse_succeeds_when_all_five_tables_verified_and_fresh():
-    t_raw = datetime(2026, 1, 31, 8, 0, tzinfo=UTC)
-    t_derived = datetime(2026, 1, 31, 10, 0, tzinfo=UTC)
+def test_warmup_reuse_succeeds_per_day_even_when_later_day_raw_newer_than_earlier_day_derived():
+    days = [date(2026, 1, 2), date(2026, 1, 3)]
+    t_day1_raw = datetime(2026, 1, 2, 18, 0, tzinfo=UTC)
+    t_day1_derived = datetime(2026, 1, 2, 19, 0, tzinfo=UTC)
+    t_day2_raw = datetime(2026, 1, 3, 18, 0, tzinfo=UTC)  # newer than t_day1_derived!
+    t_day2_derived = datetime(2026, 1, 3, 19, 0, tzinfo=UTC)
     d = _call(
         _FakeDb(
-            warmup_dates=[date(2026, 1, 2), date(2026, 1, 3)],
-            derived_results=[(2, t_derived)] * 5,
+            warmup_dates=days,
+            derived_results=[[(days[0], t_day1_derived), (days[1], t_day2_derived)]] * 5,
             boundary_counts=(10, 10),
-            raw_timestamps=(t_raw, t_raw, t_raw, t_raw),
+            raw_results=[[(days[0], t_day1_raw), (days[1], t_day2_raw)]] * 4,
         )
     )
     assert d.reused is True

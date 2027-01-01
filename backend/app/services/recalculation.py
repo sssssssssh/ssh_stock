@@ -128,6 +128,23 @@ def run_recalculation(
                 stage_start,
                 warmup_decision.warmup_days,
             )
+        if (
+            not dirty_ranges
+            and mode == "manual"
+            and getattr(job, "started_at", None) is not None
+        ):
+            dirty_ranges = list(
+                db.scalars(
+                    select(DataDirtyRange).where(
+                        DataDirtyRange.status == "OPEN",
+                        DataDirtyRange.dirty_start_date >= start,
+                        DataDirtyRange.dirty_end_date <= end,
+                        DataDirtyRange.created_at <= job.started_at,
+                    )
+                )
+            )
+            if dirty_ranges:
+                metadata = {**metadata, "dirty_range_ids": [row.id for row in dirty_ranges]}
         if dirty_ranges:
             mark_dirty_ranges_processing(db, dirty_ranges)
         metadata = {**metadata, "stage": "trade_status", "progress_pct": 4}
@@ -345,24 +362,8 @@ def run_recalculation(
             }
             total_rows += signal_eval_rows["evaluated"]
 
-        resolved_ranges = list(dirty_ranges)
-        if (
-            not resolved_ranges
-            and mode == "manual"
-            and getattr(job, "started_at", None) is not None
-        ):
-            resolved_ranges = list(
-                db.scalars(
-                    select(DataDirtyRange).where(
-                        DataDirtyRange.status == "OPEN",
-                        DataDirtyRange.dirty_start_date >= start,
-                        DataDirtyRange.dirty_end_date <= end,
-                        DataDirtyRange.created_at <= job.started_at,
-                    )
-                )
-            )
-        if resolved_ranges:
-            mark_dirty_ranges_resolved(db, resolved_ranges)
+        if dirty_ranges:
+            mark_dirty_ranges_resolved(db, dirty_ranges)
         update_job(
             db,
             job,

@@ -110,7 +110,7 @@ def resolve_recalculation_warmup_start(
         (StockStateDaily, TREND_CALC_VERSION, algo_version),
     )
 
-    oldest_derived_at: datetime | None = None
+    per_day_oldest_derived: dict[date, datetime] = {}
     for model, expected_version, expected_algo in derived_checks:
         tbl = published_table(model)
         filters = [
@@ -121,21 +121,22 @@ def resolve_recalculation_warmup_start(
         ]
         if expected_algo is not None:
             filters.append(tbl.c.algo_version == expected_algo)
-        day_cnt, min_calc_at = db.execute(
-            select(
-                func.count(func.distinct(tbl.c.trade_date)),
-                func.min(tbl.c.calculated_at),
-            ).where(*filters)
-        ).one()
-        if int(day_cnt or 0) != expected_days or min_calc_at is None:
+        per_day_rows = db.execute(
+            select(tbl.c.trade_date, func.min(tbl.c.calculated_at))
+            .where(*filters)
+            .group_by(tbl.c.trade_date)
+        ).all()
+        if len(per_day_rows) != expected_days or any(ts is None for _, ts in per_day_rows):
             return WarmupReuseDecision(
                 analysis_start,
                 False,
                 f"incomplete_{model.__tablename__}",
                 expected_days,
             )
-        if oldest_derived_at is None or min_calc_at < oldest_derived_at:
-            oldest_derived_at = min_calc_at
+        for day, min_calc_at in per_day_rows:
+            prev = per_day_oldest_derived.get(day)
+            if prev is None or min_calc_at < prev:
+                per_day_oldest_derived[day] = min_calc_at
 
     # Boundary parity check on the last warmup day right before `start`.
     factor_tbl = published_table(StockFactorDaily)
@@ -173,29 +174,32 @@ def resolve_recalculation_warmup_start(
             expected_days,
         )
 
-    # Raw freshness check: if any daily raw row in [analysis_start, warmup_end]
-    # was updated after the oldest derived warmup row was computed, fail closed.
+    # Per-day raw freshness check: fail closed if any warmup date's raw row was
+    # updated after THAT SAME date's derived rows were computed.
     raw_checks = (
         (StockDaily, "source_updated_at"),
         (StockStDaily, "updated_at"),
         (StockSuspendDaily, "updated_at"),
         (StockLimitDaily, "updated_at"),
     )
-    assert oldest_derived_at is not None
     for raw_model, ts_col in raw_checks:
-        max_raw_ts = db.scalar(
-            select(func.max(getattr(raw_model, ts_col))).where(
+        raw_day_rows = db.execute(
+            select(raw_model.trade_date, func.max(getattr(raw_model, ts_col)))
+            .where(
                 raw_model.trade_date >= analysis_start,
                 raw_model.trade_date <= warmup_end,
             )
-        )
-        if max_raw_ts is not None and max_raw_ts > oldest_derived_at:
-            return WarmupReuseDecision(
-                analysis_start,
-                False,
-                f"raw_newer_than_derived_{raw_model.__tablename__}",
-                expected_days,
-            )
+            .group_by(raw_model.trade_date)
+        ).all()
+        for day, max_raw_ts in raw_day_rows:
+            derived_at = per_day_oldest_derived.get(day)
+            if max_raw_ts is not None and derived_at is not None and max_raw_ts > derived_at:
+                return WarmupReuseDecision(
+                    analysis_start,
+                    False,
+                    f"raw_newer_than_derived_{raw_model.__tablename__}",
+                    expected_days,
+                )
 
     return WarmupReuseDecision(
         effective_start=start,
